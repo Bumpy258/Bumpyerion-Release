@@ -1440,6 +1440,14 @@ impl App {
         }
     }
 
+    /// Everything that floats goes in front of the pages, in this order.
+    fn restack(&self) {
+        let side = self.side.as_ref().map(|s| &s.view);
+        for v in [side, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.menu_view.as_ref(), self.toast_view.as_ref()].into_iter().flatten() {
+            raise(v);
+        }
+    }
+
     fn head_rect(&self) -> Rect {
         Self::mk_rect(self.side_w(), self.top_h(), self.settings.side_panel_w as f64, SIDE_HEAD_H)
     }
@@ -1560,6 +1568,7 @@ impl App {
         };
         if let Some(v) = view {
             focus_webview(v);
+            self.restack(); // on Linux this also pulls the page to the front
             self.focused = which.to_string();
         }
     }
@@ -1614,6 +1623,7 @@ impl App {
         if let Some(sp) = &self.side {
             let _ = sp.view.set_visible(vis);
         }
+        self.restack();
     }
 
     fn set_status(&mut self, msg: impl Into<String>) {
@@ -1752,6 +1762,7 @@ impl App {
             linux_download_unshowable(v);
             linux_popups(&wry::WebViewExtUnix::webview(v), ev_new);
         }
+        self.restack(); // a new page starts out in front of everything
         built
     }
 
@@ -1853,6 +1864,7 @@ impl App {
                 }
             }
         }
+        self.restack();
         self.push_state();
     }
 
@@ -3000,6 +3012,7 @@ impl App {
             let _ = sp.view.set_visible(true);
             let _ = sp.view.focus();
             self.side = Some(sp);
+            self.restack(); // pages opened since then are in front of it
             self.make_head();
             self.relayout();
             self.push_state();
@@ -5133,6 +5146,35 @@ fn percent_encode(s: &str) -> String {
     }
     out
 }
+
+/// Move a webview in front of the others in the window, without giving it the keyboard.
+#[cfg(windows)]
+fn raise(v: &WebView) {
+    use wry::WebViewExtWindows;
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowPos(h: isize, after: isize, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
+    }
+    let mut h = Default::default();
+    unsafe {
+        if v.controller().ParentWindow(&mut h).is_ok() {
+            // HWND_TOP; keep size and place, don't activate.
+            SetWindowPos(h.0 as isize, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn raise(v: &WebView) {
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+    if let Some(w) = v.webview().toplevel().and_then(|t| t.window()) {
+        w.raise();
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn raise(_v: &WebView) {}
 
 /// Linux: give keyboard focus to one of the child webviews. Each webview is its own X11 child window,
 /// and nothing moves the X input focus into it when you click, so typing would go nowhere.

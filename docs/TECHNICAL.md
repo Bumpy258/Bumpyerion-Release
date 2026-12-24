@@ -276,6 +276,11 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - **No empty tab** (`leave_empty_tab`): pages report that they are on screen (`shown`). A tab that never did and starts a download is closed. Its hidden page lives on until the download ends.
 - `tests/windows/downloads.ps1` checks this with the real program on GitHub.
 
+## v0.2.0.20: side panels in front
+
+- Every page and panel is its own window, and a new one starts in front of the others. `restack()` puts them back in order (page, side panel, its header, panels, menu, pop-up) after a page is created, shown or focused and when a kept panel comes back. A new floating view must be added to its list.
+- `tests/windows/panel_order.ps1` checks the order with the real program on GitHub.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
