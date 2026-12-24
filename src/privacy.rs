@@ -11,6 +11,8 @@ pub struct Flags {
     pub block_mic: AtomicBool,
     pub block_location: AtomicBool,
     pub block_notifications: AtomicBool,
+    /// Where downloads go. Empty: the Downloads folder.
+    pub download_dir: std::sync::Mutex<String>,
 }
 
 /// Query parameters that only exist to follow you around.

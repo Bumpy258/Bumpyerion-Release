@@ -24,5 +24,7 @@ const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
   ok(click('[data-free="epic"]')[0].free_alerts.join() === "steam,gog,epic" && click('[data-free="steam"]')[0].free_alerts.join() === "gog", "pick stores for free games");
   ok(!click("#goback").length && click("#goback")[0].cmd === "update_back", "going back asks twice");
   ok(click("#report")[0].cmd === "report", "problem report");
+  ok(click("#dldir")[0].cmd === "dl_folder" && !d.querySelector("#dldef") && click('[data-bool="download_ask"]')[0].download_ask === true, "choose a download folder, or ask each time");
+  w.ferrox.state({ ...S, settings: { ...S.settings, download_dir: "D:\\Games\\<b>Mods</b>" } }); w.ferrox.panelSet(null); w.ferrox.panelSet("settings"); ok(/D:\\Games\\<b>Mods<\/b>/.test(d.querySelector("#panel").textContent) && click("#dldef")[0].download_dir === "", "shows the folder, and back to Downloads");
 }
 process.exit(0);

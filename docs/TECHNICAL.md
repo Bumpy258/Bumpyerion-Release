@@ -288,6 +288,12 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - **Mute** on a side panel uses the web engine's own mute, so it also covers sounds that aren't a player on the page. Remembered in `muted_panels`.
 - **Games you follow** is a start page section (`v: 4` in the setup adds it once).
 
+## v0.2.0.22: download folder, Back and Forward
+
+- **Download folder** (`download_dir`, `store::download_folder`): when it isn't there (a drive that is out), Downloads is used. Only the folder window can set it. "Ask for each file" downloads first and moves the finished file (`store::move_into`), also to another drive, never over another file.
+- **Back and Forward** ask the web engine (`can_go`). The page's own `navigation.canGoBack` only knows its own site, so the buttons went grey after changing sites.
+- `tests/windows/back_forward.ps1` checks both on GitHub.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

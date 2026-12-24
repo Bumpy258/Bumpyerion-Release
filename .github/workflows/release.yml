@@ -39,6 +39,9 @@ jobs:
       - name: Side panel in front of the page
         shell: pwsh
         run: ./tests/windows/panel_order.ps1
+      - name: Back, Forward and the download folder
+        shell: pwsh
+        run: ./tests/windows/back_forward.ps1
       - name: Install over the last release, and back
         shell: pwsh
         run: |

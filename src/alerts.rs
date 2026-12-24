@@ -40,6 +40,8 @@ pub enum Go {
     Update,
     /// Let this download replace the older file with the same name.
     Replace(u32),
+    /// Pick a folder for this download.
+    Folder(u32),
 }
 
 /// A small pop-up.

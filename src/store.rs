@@ -459,6 +459,37 @@ pub fn same_name(dir: &Path, name: &str, url: &str) -> Option<PathBuf> {
     is_file(&old).then_some(old)
 }
 
+/// The folder for downloads: the chosen one, or Downloads when that one is not there right now
+/// (a USB stick that is out, for example).
+pub fn download_folder(chosen: &str) -> PathBuf {
+    let p = Path::new(chosen);
+    if !chosen.is_empty() && p.is_absolute() && p.is_dir() { p.to_path_buf() } else { downloads_dir() }
+}
+
+/// Move a finished download to another folder, also to another drive. The file only gets its
+/// final name once it is complete, and the original goes last.
+pub fn move_into(file: &Path, dir: &Path) -> Option<PathBuf> {
+    let name = file.file_name()?.to_str()?;
+    if !file.is_file() || !dir.is_dir() {
+        return None;
+    }
+    if file.parent() == Some(dir) {
+        return Some(file.to_path_buf());
+    }
+    let to = unique_path(dir, name);
+    if std::fs::rename(file, &to).is_ok() {
+        return Some(to);
+    }
+    let part = dir.join(format!("{name}.ferrox-part"));
+    let ok = std::fs::copy(file, &part).is_ok() && std::fs::rename(&part, &to).is_ok();
+    if !ok {
+        let _ = std::fs::remove_file(&part);
+        return None;
+    }
+    let _ = std::fs::remove_file(file);
+    Some(to)
+}
+
 /// Put a finished download in the place of an older file, in one step. When that fails (the old
 /// file is open in another program, for example) both files stay as they are.
 pub fn replace_file(new: &Path, old: &Path) -> bool {
@@ -501,6 +532,25 @@ pub fn is_risky_ext(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn download_folders() {
+        let d = std::env::temp_dir().join(format!("ferrox-dir-{}", std::process::id()));
+        let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        assert_eq!(super::download_folder(a.to_str().unwrap()), a);
+        for bad in ["", "relative", d.join("gone").to_str().unwrap()] {
+            assert_eq!(super::download_folder(bad), super::downloads_dir(), "{bad}");
+        }
+        std::fs::write(a.join("x.zip"), "new").unwrap();
+        std::fs::write(b.join("x.zip"), "old").unwrap();
+        assert_eq!(super::move_into(&a.join("x.zip"), &b), Some(b.join("x (1).zip")), "never over another file");
+        assert!(!a.join("x.zip").exists() && std::fs::read_to_string(b.join("x.zip")).unwrap() == "old");
+        assert_eq!(super::move_into(&b.join("x.zip"), &b), Some(b.join("x.zip")), "already there");
+        assert!(super::move_into(&a.join("gone"), &b).is_none() && super::move_into(&b.join("x.zip"), &d.join("gone")).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn downloads_with_the_same_name() {
         let d = std::env::temp_dir().join(format!("ferrox-same-{}", std::process::id()));

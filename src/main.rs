@@ -732,10 +732,9 @@ const TAB_SCRIPT: &str = r#"
     else if (e.altKey && e.key === "ArrowRight") { k = "forward"; }
     if (k) { e.preventDefault(); e.stopPropagation(); send({ k: k }); }
   }, true);
-  function nav() {
-    var n = window.navigation;
-    send({ k: "nav", b: n ? n.canGoBack : true, f: n ? n.canGoForward : true });
-  }
+  // The page moved: Ferrox looks up in the web engine whether Back and Forward work. (A page itself
+  // only knows about its own site.)
+  function nav() { send({ k: "nav" }); }
   // Sign-in capture: the page only reports what was typed; Rust decides what to do.
   function grab(root) {
     var pw = root.querySelector('input[type=password]');
@@ -893,6 +892,10 @@ enum UserEvent {
     /// A tab asked to open a new window (target=_blank / window.open).
     OpenUrl(String),
     /// A download started: (source url, destination path).
+    /// A folder was picked: for this download, or (None) for all of them.
+    Folder(Option<u32>, PathBuf),
+    /// A download was moved to the folder picked for it (or not).
+    Moved(u32, Option<PathBuf>),
     /// (tab, address, file, older file with the same name)
     DlStart(u32, String, PathBuf, Option<PathBuf>),
     /// A download finished: (source url, path, success).
@@ -999,8 +1002,6 @@ struct Tab {
     url: String,
     view: Option<WebView>,
     last_active: Instant,
-    can_back: bool,
-    can_forward: bool,
     zoom: f64,
     /// Private tabs use an in-private session and leave no history, session or saved passwords.
     private: bool,
@@ -1043,6 +1044,8 @@ struct Download {
     old: Option<PathBuf>,
     /// The answer to "replace it?". None: not answered, so both stay.
     replace: Option<bool>,
+    /// The folder picked for this one while it was still running.
+    to: Option<PathBuf>,
 }
 
 impl Download {
@@ -1693,6 +1696,7 @@ impl App {
         let ev_nav = self.events.clone();
         let flags_nav = self.flags.clone();
         let flags_perm = self.flags.clone();
+        let flags_dl = self.flags.clone();
         let ev_title = self.events.clone();
         let ev_load = self.events.clone();
         let ev_new = self.events.clone();
@@ -1757,10 +1761,12 @@ impl App {
                     .and_then(|n| n.to_str())
                     .map(store::sanitize_filename)
                     .unwrap_or_else(|| store::filename_from_url(&src));
-                let dir = store::downloads_dir();
+                let dir = store::download_folder(&flags_dl.download_dir.lock().map(|d| d.clone()).unwrap_or_default());
                 let _ = std::fs::create_dir_all(&dir);
-                let old = store::same_name(&dir, &name, &src);
-                *path = store::unique_path(&dir, old.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or(&name));
+                // The engine picked its name for its own folder; find the real one, then look in ours.
+                let base = path.parent().and_then(|p| store::same_name(p, &name, &src)).and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or(name);
+                let old = store::same_name(&dir, &base, &src);
+                *path = store::unique_path(&dir, old.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or(&base));
                 let _ = ev_dl.send_event(UserEvent::DlStart(id, src, path.clone(), old));
                 true
             })
@@ -1806,8 +1812,6 @@ impl App {
             url: url.to_string(),
             view,
             last_active: Instant::now(),
-            can_back: false,
-            can_forward: false,
             zoom: 1.0,
             from: None,
             shown: false,
@@ -3361,8 +3365,8 @@ impl App {
                 url: &t.url,
                 active: Some(t.id) == self.active,
                 hibernated: t.hibernated(),
-                can_back: t.can_back,
-                can_forward: t.can_forward,
+                can_back: t.view.as_ref().map_or(false, |v| can_go(v).0),
+                can_forward: t.view.as_ref().map_or(false, |v| can_go(v).1),
                 private: t.private,
                 zoom: t.zoom,
                 pinned: t.pinned,
@@ -3545,10 +3549,6 @@ impl App {
             return;
         }
         if k == "nav" {
-            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                t.can_back = msg["b"].as_bool().unwrap_or(true);
-                t.can_forward = msg["f"].as_bool().unwrap_or(true);
-            }
             if self.active == Some(id) {
                 self.push_state();
             }
@@ -4638,6 +4638,7 @@ impl App {
                     self.push_state();
                 }
             }
+            "dl_folder" => self.pick_folder(None),
             "dl_same" => {
                 if let Some(id) = id {
                     self.dl_same(id, msg["replace"].as_bool().unwrap_or(false));
@@ -4731,6 +4732,12 @@ impl App {
                 }
                 if let Some(v) = msg["free_alerts"].as_array() {
                     s.free_alerts = alerts::STORES.iter().map(|(k, _)| k.to_string()).filter(|k| v.iter().any(|x| x == k.as_str())).collect();
+                }
+                if msg["download_dir"].as_str() == Some("") {
+                    s.download_dir.clear(); // a folder itself is only set by the folder window
+                }
+                if let Some(v) = msg["download_ask"].as_bool() {
+                    s.download_ask = v;
                 }
                 if let Some(v) = msg["same_name"].as_str().filter(|v| ["ask", "replace", "keep"].contains(v)) {
                     s.same_name = v.to_string();
@@ -4984,8 +4991,51 @@ impl App {
         self.push_state();
     }
 
+    /// Show the system's folder window. The answer comes back as an event.
+    fn pick_folder(&self, download: Option<u32>) {
+        let ev = self.events.clone();
+        let start = store::download_folder(&self.settings.download_dir);
+        #[cfg(windows)]
+        std::thread::spawn(move || {
+            if let Some(dir) = rfd::FileDialog::new().set_title("Choose a folder for downloads").set_directory(start).pick_folder() {
+                let _ = ev.send_event(UserEvent::Folder(download, dir));
+            }
+        });
+        #[cfg(target_os = "linux")]
+        {
+            use gtk::prelude::*;
+            let d = gtk::FileChooserDialog::new(Some("Choose a folder for downloads"), None::<&gtk::Window>, gtk::FileChooserAction::SelectFolder);
+            d.add_button("Cancel", gtk::ResponseType::Cancel);
+            d.add_button("Choose", gtk::ResponseType::Accept);
+            d.set_current_folder(start);
+            d.connect_response(move |d, r| {
+                if let Some(dir) = d.filename().filter(|_| r == gtk::ResponseType::Accept) {
+                    let _ = ev.send_event(UserEvent::Folder(download, dir));
+                }
+                d.close();
+            });
+            d.show_all();
+        }
+    }
+
+    /// Move a complete download to the folder picked for it. In the background: it can be big.
+    fn dl_move(&mut self, id: u32) {
+        let Some(d) = self.downloads.iter_mut().find(|d| d.id == id && d.done && d.ok) else { return };
+        let Some(dir) = d.to.take() else { return };
+        d.old = None; // it leaves the folder where the older file is
+        self.notes.retain(|n| n.act != alerts::Go::Replace(id));
+        let (ev, file) = (self.events.clone(), d.path.clone());
+        self.set_status("Moving the download...");
+        std::thread::spawn(move || {
+            let _ = ev.send_event(UserEvent::Moved(id, store::move_into(&file, &dir)));
+        });
+    }
+
     /// Put a complete download in the place of the older file, if that was the answer.
     fn dl_swap(&mut self, id: u32) {
+        if self.downloads.iter().any(|d| d.id == id && d.done && d.ok && d.to.is_some()) {
+            return self.dl_move(id);
+        }
         let Some(d) = self.downloads.iter_mut().find(|d| d.id == id && d.done) else { return };
         if !d.ok {
             d.old = None; // failed or cancelled: the older file is untouched
@@ -5071,7 +5121,7 @@ impl App {
         let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.id).collect();
         self.parked.retain(|(id, _)| busy.contains(id));
         if self.track_downloads() {
-            let done: Vec<u32> = self.downloads.iter().filter(|d| d.done && d.old.is_some()).map(|d| d.id).collect();
+            let done: Vec<u32> = self.downloads.iter().filter(|d| d.done && (d.old.is_some() || d.to.is_some())).map(|d| d.id).collect();
             done.into_iter().for_each(|id| self.dl_swap(id));
             self.push_state();
         } else if self.panel_open && self.panel_name == "downloads" && self.ticks % 2 == 0 {
@@ -5189,6 +5239,9 @@ fn sync_flags(f: &privacy::Flags, s: &Settings) {
     f.block_mic.store(s.block_mic, Ordering::Relaxed);
     f.block_location.store(s.block_location, Ordering::Relaxed);
     f.block_notifications.store(s.block_notifications, Ordering::Relaxed);
+    if let Ok(mut d) = f.download_dir.lock() {
+        d.clone_from(&s.download_dir);
+    }
 }
 
 /// Turn whatever the user typed into a URL. Empty input means the start page.
@@ -5241,6 +5294,30 @@ fn mute_view(v: &WebView, on: bool) {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn mute_view(_v: &WebView, _on: bool) {}
+
+/// Can this page go back and forward? The web engine knows, across all sites.
+#[cfg(windows)]
+fn can_go(v: &WebView) -> (bool, bool) {
+    use wry::WebViewExtWindows;
+    let (mut b, mut f) = (Default::default(), Default::default());
+    unsafe {
+        let _ = v.webview().CanGoBack(&mut b);
+        let _ = v.webview().CanGoForward(&mut f);
+    }
+    (b.as_bool(), f.as_bool())
+}
+
+#[cfg(target_os = "linux")]
+fn can_go(v: &WebView) -> (bool, bool) {
+    use webkit2gtk::WebViewExt;
+    let w = wry::WebViewExtUnix::webview(v);
+    (w.can_go_back(), w.can_go_forward())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn can_go(_v: &WebView) -> (bool, bool) {
+    (true, true)
+}
 
 /// Move a webview in front of the others in the window, without giving it the keyboard.
 #[cfg(windows)]
@@ -6128,6 +6205,23 @@ fn main() -> wry::Result<()> {
                         app.push_state();
                     }
                 }
+                // Back to the very beginning: the start page has no address, so build it again.
+                UserEvent::Loaded(id, url)
+                    if (is_blank(&url) || url.starts_with("data:")) && app.tabs.iter().any(|t| t.id == id && t.shown && !t.url.is_empty()) =>
+                {
+                    let private = app.tabs.iter().any(|t| t.id == id && t.private);
+                    let view = app.build_view(id, "", private).ok();
+                    if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
+                        t.url.clear();
+                        t.title = "Fer Corner".into();
+                        t.shown = false;
+                        t.view = view;
+                    }
+                    match app.active {
+                        Some(a) => app.activate(a),
+                        None => app.push_state(),
+                    }
+                }
                 UserEvent::Loaded(id, url) => {
                     app.on_loaded(id, &url);
                     app.run_scripts(id, &url);
@@ -6151,6 +6245,32 @@ fn main() -> wry::Result<()> {
                     if !url.is_empty() && !app.locked {
                         app.new_tab(&url);
                     }
+                }
+                UserEvent::Folder(None, dir) => {
+                    app.settings.download_dir = dir.to_string_lossy().to_string();
+                    app.apply_settings();
+                    app.set_status(format!("Downloads now go to {}", dir.display()));
+                    app.push_state();
+                }
+                UserEvent::Folder(Some(id), dir) => {
+                    if let Some(d) = app.downloads.iter_mut().find(|d| d.id == id) {
+                        d.to = Some(dir);
+                    }
+                    app.dl_move(id);
+                    app.push_state();
+                }
+                UserEvent::Moved(id, to) => {
+                    let msg = match (app.downloads.iter_mut().find(|d| d.id == id), to) {
+                        (Some(d), Some(p)) => {
+                            d.name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                            d.path = p;
+                            format!("Saved {} to {}", d.name, d.path.parent().unwrap_or(&d.path).display())
+                        }
+                        (Some(d), None) => format!("Couldn't move {}. It is still in {}", d.name, d.path.parent().unwrap_or(&d.path).display()),
+                        _ => String::new(),
+                    };
+                    app.set_status(msg);
+                    app.push_state();
                 }
                 UserEvent::DlStart(tab, url, path, old) => {
                     // Another download that is still running is not an older file.
@@ -6186,7 +6306,18 @@ fn main() -> wry::Result<()> {
                             "keep" => Some(false),
                             _ => None,
                         },
+                        to: None,
                     });
+                    if app.settings.download_ask {
+                        let folder = app.downloads.last().and_then(|d| d.path.parent()).and_then(|p| p.file_name()).map_or("Downloads".into(), |n| n.to_string_lossy().to_string());
+                        app.notes.insert(0, alerts::Note {
+                            title: "Where should this go?".into(),
+                            text: format!("{name}  \u{2192}  {folder}"),
+                            go: "Choose folder...",
+                            no: "Keep it there",
+                            act: alerts::Go::Folder(id),
+                        });
+                    }
                     if let Some(o) = old.filter(|_| app.settings.same_name != "replace" && app.settings.same_name != "keep") {
                         app.notes.insert(0, alerts::Note {
                             title: "You already have this file".into(),
@@ -6260,6 +6391,7 @@ fn main() -> wry::Result<()> {
                             app.push_state();
                             app.chrome_cmd("settings");
                         }
+                        Some(alerts::Go::Folder(id)) if yes => app.pick_folder(Some(id)),
                         Some(alerts::Go::WhatsNew) if yes => app.show_panel("whatsnew"),
                         Some(alerts::Go::Update) if yes => {
                             let cmd = if app.upd.st == "ready" { "update_restart" } else { "update_get" };

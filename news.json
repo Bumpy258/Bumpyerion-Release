@@ -1,4 +1,8 @@
 [
+  { "v": "0.2.0.22", "date": "December 24, 2026", "items": [
+    ["new", "📁", "Choose where downloads go", "Pick a folder, on any drive, or let Ferrox ask for each file.", "settings:Browsing"],
+    ["fixed", "↩️", "Back and Forward remember every site", "They went grey after jumping from one site to another, for example with a sidebar button."]
+  ] },
   { "v": "0.2.0.21", "date": "December 24, 2026", "items": [
     ["new", "✨", "A better What's new", "Sorted by version, with what you missed on top and buttons that take you there."],
     ["new", "👋", "Welcome tour", "New people get four quick steps: theme, bookmarks, sidebar apps and default browser.", "welcome"],

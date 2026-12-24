@@ -1349,7 +1349,7 @@
       };
       const run = dl.filter(d => !d.done), fin = dl.filter(d => d.done);
       html = `<h2>Downloads <span id="xp">&#10005;</span></h2>` + (dl.length
-        ? `<div class="row"><small class="dim">Saved to your Downloads folder</small>${fin.length ? `<button class="act" id="dclear">Clear finished</button>` : ""}</div>` +
+        ? `<div class="row"><small class="dim">Saved to ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}</small>${fin.length ? `<button class="act" id="dclear">Clear finished</button>` : ""}</div>` +
           (run.length ? `<div class="dlgrp">In progress</div>` + run.map(card).join("") : "") +
           (fin.length ? `<div class="dlgrp">Finished</div>` + fin.map(card).join("") : "")
         : `<p class="dim">No downloads yet.</p>`);
@@ -1375,6 +1375,9 @@
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Fer Notes.</small>
           <div class="row"><span>Hide cookie banners</span>${toggle(se.cookie_banners !== false, "cookie_banners")}</div>
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
+          <div class="row"><span>Save downloads in</span><button class="act" id="dldir">Choose folder...</button></div>
+          <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
+          <div class="row"><span>Ask where to save each file</span><div class="switch ${se.download_ask === true ? "on" : ""}" data-bool="download_ask"></div></div>
           <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
           <small class="dim">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
         <div class="card"><h3>Steam</h3>
@@ -1532,6 +1535,8 @@
     el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
     el.querySelectorAll("[data-same]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.same, replace: true }));
     el.querySelectorAll("[data-both]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.both, replace: false }));
+    if (q("#dldir")) q("#dldir").onclick = () => post({ cmd: "dl_folder" });
+    if (q("#dldef")) q("#dldef").onclick = () => post({ cmd: "set", download_dir: "" });
     if (q("#samename")) q("#samename").onchange = (e) => post({ cmd: "set", same_name: e.target.value });
     el.querySelectorAll("[data-dlrm]").forEach(b => b.onclick = () => post({ cmd: "dl_remove", id: +b.dataset.dlrm }));
     el.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => post({ cmd: "dl_retry", id: +b.dataset.retry }));

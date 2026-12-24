@@ -304,6 +304,10 @@ pub struct Settings {
     pub set_cat: String,
     /// A download with a name that is already there: "ask", "replace" or "keep" (both).
     pub same_name: String,
+    /// Folder for downloads; empty: the Downloads folder.
+    pub download_dir: String,
+    /// Ask for a folder at every download.
+    pub download_ask: bool,
     /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
     pub free_alerts: Vec<String>,
     pub adblock: bool,
@@ -430,6 +434,8 @@ impl Default for Settings {
             steam_tools: true,
             set_cat: String::new(),
             same_name: "ask".into(),
+            download_dir: String::new(),
+            download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             adblock: true,
             ram_limit_mb: 0,

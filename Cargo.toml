@@ -22,6 +22,7 @@ x11-dl = "2"
 webkit2gtk = "3"
 
 [target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18.0", default-features = false }
 webview2-com = "0.39"
 windows-core = "0.62"
 
