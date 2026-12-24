@@ -48,10 +48,6 @@ jobs:
           $a = Install .\old.exe; $b = Install .\installer\Ferrox-Setup.exe; $c = Install .\old.exe
           "old $a`nnew $b`nback $c"
           if ($b -ne (Get-FileHash target\release\ferrox.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
-      - name: TEMP old version shows the bug
-        continue-on-error: true
-        shell: pwsh
-        run: ./tests/windows/panel_order.ps1 "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe"
       - name: Ask the real services (for information)
         continue-on-error: true
         run: cargo test live -- --ignored --nocapture
