@@ -939,7 +939,13 @@
   }
 
   // Shown once after an update. Rewrite this list for every release.
+  const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const WHATS_NEW = [
+    ["Sale alerts", "Press \"Tell me when on sale\" on a game's Steam page. Ferrox shows a pop-up when the price drops."],
+    ["Free game alerts", "A pop-up when a new game is free to keep. Pick your stores in Settings, Browsing."],
+    ["Pray to Gabe", "The start page messages are bigger, click for the next one, and you can add your own in Customize."],
+    ["Go back one version", "If an update is bad, Settings, Updates puts the last version back."],
+    ["Problem report", "If Ferrox crashes, it can save a report for you to send. Nothing is sent by itself."],
     ["Sign-in windows work", "Sign in with Google and similar buttons open a small window that reports back to the page and closes by itself."],
     ["Steam events", "The start page shows the current Steam sale with a countdown, and the next one after that."],
     ["Game news you can use", "Official updates from the games you play instead of drama, plus your own list of blocked words in Customize."],
@@ -951,13 +957,6 @@
     ["Shorter Menu and Settings", "The Menu has the everyday things, with the rest under This page and More tools. Settings has groups and a search box."],
     ["Update pop-up", "Ferrox tells you when a new version is ready."],
     ["Automatic updates", "Ferrox now gets new versions by itself and installs them when you close it. Change this in Settings."],
-    ["Animated themes", "Neon City, Code Rain, Ember, Deep Space, Frost, Synth Sunset, Midnight Steel, Frutiger Aero and Clean. Menu, then Themes."],
-    ["Icon follows the theme", "The Ferrox icon on the window and taskbar takes the theme's colours."],
-    ["Make your own theme", "Pick four colours and an animation, save it, and share it as a file."],
-    ["Smoother interface", "Tabs slide in, panels glide, buttons glow. Choose Off, Calm or Full."],
-    ["Better bookmarks bar", "Folders open as a dropdown with site icons, bookmarks can show only their icon, and the star lets you name and file a page."],
-    ["Memory button on side panels", "The brain icon keeps that site loaded after you close it. It replaces the switch in Settings."],
-    ["Shifting glow", "An optional line of slowly changing colour under the top bar."],
   ];
 
   function historyItems() {
@@ -1372,7 +1371,12 @@
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small></div>
         <div class="card"><h3>Steam</h3>
           <div class="row"><span>Helper buttons on game pages</span>${flagSw("steam_tools")}</div>
-          <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Fer Control. Sales and official news of your games are on the start page.</small></div>
+          <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Fer Control. Sales and official news of your games are on the start page.</small>
+          <h3 style="margin-top:12px">Tell me when it's on sale</h3>
+          ${(S.followed || []).length ? S.followed.map(g => `<div class="row"><span class="n">${esc(g.name)} <small class="dim">${esc(g.price)}${g.percent ? " (-" + (+g.percent) + "%)" : ""}</small></span><button class="act" data-unfollow="${+g.id}">Remove</button></div>`).join("") : `<small class="dim">None yet. Open a game's Steam page and press "Tell me when on sale".</small>`}
+          <h3 style="margin-top:12px">Tell me about free games on</h3>
+          <div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px">${FREE_STORES.map(([k, n]) => `<span class="chip ${(se.free_alerts || []).includes(k) ? "on" : ""}" data-free="${k}">${n}</span>`).join("")}</div>
+          <small class="dim">Prices come from Steam and free games from GamerPower, checked every 3 hours while Ferrox is open.</small></div>
         <div class="card"><h3>Address bar shortcuts</h3>
           <small class="dim" style="display:block;margin-bottom:6px">Type a short word, a space, then what to search, for example <b>yt funny cats</b>. One shortcut per line: the word, a space, then an https address with %s where the search goes.</small>
           <textarea class="txt" id="ssedit" rows="7" spellcheck="false" style="width:100%;font-family:Consolas,monospace;font-size:12px">${esc((se.search_shortcuts || []).map(x => x.key + " " + x.url).join("\n"))}</textarea>
@@ -1409,6 +1413,11 @@
           ${upd().st === "available" && upd().url ? `<div class="row"><small class="dim">Doesn't work? Get the file yourself.</small><button class="act" id="updfile">Download</button></div>` : ""}
           <small class="dim">Automatic: Ferrox downloads new versions from the repo above and installs them when you close it.</small>
         </div>
+        <div class="card"><h3>If something goes wrong</h3>
+          <div class="row"><span>New version has a problem?</span><button class="act" id="goback">Go back one version</button></div>
+          <small class="dim">Restarts Ferrox with the version before this one. Your tabs, bookmarks and passwords stay. Updates change to "Ask me first", so the new one doesn't come straight back.</small>
+          <div class="row"><span>Crash or bug?</span><button class="act" id="report">Make a problem report</button></div>
+          <small class="dim">Saves a text file in Downloads that you can read and send to whoever gave you Ferrox. It has no passwords, web addresses or history, and Ferrox never sends it.</small></div>
         <div class="card"><h3>Layout</h3>
           <div class="row"><span>Sidebar</span>${flagSw("show_sidebar")}</div>
           <div class="row"><span>Tab bar (top)</span>${flagSw("show_tabbar")}</div>
@@ -1485,6 +1494,10 @@
     if (q("#upd")) q("#upd").onclick = () => post({ cmd: "update_check" });
     if (q("#updget")) q("#updget").onclick = () => post({ cmd: "update_get" });
     if (q("#updgo")) q("#updgo").onclick = () => post({ cmd: "update_restart" });
+    if (q("#goback")) q("#goback").onclick = (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Sure? Press again"; return; } b.textContent = "Getting it..."; post({ cmd: "update_back" }); };
+    if (q("#report")) q("#report").onclick = () => post({ cmd: "report" });
+    el.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = () => post({ cmd: "unfollow", id: +b.dataset.unfollow }));
+    el.querySelectorAll("[data-free]").forEach(b => b.onclick = () => { const on = se.free_alerts || [], k = b.dataset.free; post({ cmd: "set", free_alerts: on.includes(k) ? on.filter(x => x !== k) : [...on, k] }); });
     if (q("#updfile")) q("#updfile").onclick = () => post({ cmd: "open_url", url: upd().url });
     if (q("#updmode")) q("#updmode").onchange = (e) => post({ cmd: "set", update_mode: e.target.value });
     el.querySelectorAll("[data-sleep]").forEach(b => b.onclick = () => post({ cmd: "tab_sleep", id: +b.dataset.sleep }));
@@ -1883,7 +1896,7 @@
     Search: ["Address bar suggestions", "Address bar shortcuts"],
     Privacy: ["Privacy and security", "Passwords"],
     "Import and backup": ["Switch from another browser", "Import", "Backup and restore"],
-    Updates: ["Updates", "Extensions (experimental)"],
+    Updates: ["Updates", "If something goes wrong", "Extensions (experimental)"],
     Keys: ["Custom shortcuts", "Shortcuts"],
   };
   // Kept by the app: the toolbar (which owns the Menu) and the floating panel are separate web views.

@@ -1,0 +1,21 @@
+{
+  "about": "Steam events shown on the Ferrox start page. Dates come from https://partner.steamgames.com/doc/marketing/upcoming_events and start and end at 10 am Pacific. Ferrox reads this file from the main branch, so a change here reaches everyone without a new version. look: winter, spring, summer, autumn, spooky or fest. big: a main sale, shown before other events.",
+  "events": [
+    { "name": "Steam Winter Sale", "from": "2026-12-17", "to": "2027-01-04", "look": "winter", "big": true },
+    { "name": "Desktop Companion Fest", "from": "2027-01-14", "to": "2027-01-18", "look": "fest" },
+    { "name": "Shop Keeper Fest", "from": "2027-01-25", "to": "2027-02-01", "look": "fest" },
+    { "name": "Sheep Fest", "from": "2027-02-04", "to": "2027-02-08", "look": "fest" },
+    { "name": "Couch Co-Op Fest", "from": "2027-02-08", "to": "2027-02-15", "look": "fest" },
+    { "name": "Steam Next Fest", "from": "2027-02-22", "to": "2027-03-01", "look": "fest" },
+    { "name": "Rhythm Fest", "from": "2027-03-08", "to": "2027-03-15", "look": "fest" },
+    { "name": "Steam Spring Sale", "from": "2027-03-18", "to": "2027-03-25", "look": "spring", "big": true },
+    { "name": "Dinos vs. Robots Fest", "from": "2027-03-29", "to": "2027-04-05", "look": "fest" },
+    { "name": "Racing Fest", "from": "2027-04-12", "to": "2027-04-19", "look": "fest" },
+    { "name": "Witch Fest", "from": "2027-04-22", "to": "2027-04-26", "look": "spooky" },
+    { "name": "Fighting Fest", "from": "2027-04-26", "to": "2027-05-03", "look": "fest" },
+    { "name": "Real-Time Strategy Fest", "from": "2027-05-10", "to": "2027-05-17", "look": "fest" },
+    { "name": "Mountaineering Fest", "from": "2027-05-31", "to": "2027-06-03", "look": "fest" },
+    { "name": "Steam Next Fest", "from": "2027-06-14", "to": "2027-06-21", "look": "fest" },
+    { "name": "Steam Summer Sale", "from": "2027-06-24", "to": "2027-07-08", "look": "summer", "big": true }
+  ]
+}

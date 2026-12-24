@@ -66,7 +66,7 @@
   .ev i.f { position: absolute; top: -20px; font-style: normal; font-size: 15px; opacity: .8; animation: evf 7s linear infinite; } @keyframes evf { to { transform: translate(18px, 170px) rotate(200deg); } }
   .ev .li { position: absolute; left: 0; right: 0; top: 0; height: 7px; background: radial-gradient(circle, currentColor 2.6px, transparent 3px) 0 0 / 22px 7px; color: #ffd24a; animation: evb 1.6s steps(2) infinite; } @keyframes evb { 50% { color: #ff5c5c; } }
   body.still .ev i.f, body.still .ev .li { animation-play-state: paused; }
-  .meme { margin: 10px 4px 0; font-size: 14px; color: var(--dim); font-style: italic; }
+  .meme { display: block; width: 100%; margin: 10px 0 0; padding: 10px 16px; font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--fg); background: none; border: 0; text-align: center; cursor: pointer; } .meme:hover { color: var(--ac); }
   body:not(.edit) section[data-id="events"] h2 { display: none; }
   a.tile.sm { padding: 9px 14px; } a.tile.sm b { margin: 0; } a.tile.sm span { display: none; }
   /* light themes: the store colours above are made for dark ones */
@@ -159,7 +159,7 @@
     return {
       v: 3,
       order: ["events", "dial", "gamenews", "specials", "giveaways", "stores", "news", "sound"],
-      off: ["news"], memes: true,
+      off: ["news"], memes: true, myMemes: [],
       stores: STORE0.map(function (s, i) { return { id: s[0], name: s[1], url: s[2], desc: s[3], color: s[4], pinned: s[5], off: i >= 6 }; }),
       dialOff: [],
       news: { topics: ["world", "tech"], count: 12, view: "cards" },
@@ -186,6 +186,7 @@
       out.off = out.off.filter(function (x) { return top.indexOf(x) < 0; });
     }
     out.memes = c.memes !== false;
+    if (Array.isArray(c.myMemes)) out.myMemes = c.myMemes.slice(0, 30).map(function (t) { return str(t, 120); }).filter(Boolean);
     if (Array.isArray(c.stores)) {
       var seen = {};
       out.stores = c.stores.slice(0, 40).map(function (s, i) {
@@ -323,25 +324,39 @@
     });
   }
 
-  // ---- Steam events: dates from Valve's calendar (partner.steamgames.com/doc/marketing/upcoming_events), 10 am Pacific ----
-  // Add the next ones here when Valve announces them. Big sales come first, so they win when two overlap.
-  var EVENTS = [
-    ["Steam Winter Sale", "2026-12-17", "2027-01-04", "winter"], ["Steam Spring Sale", "2027-03-18", "2027-03-25", "spring"], ["Steam Summer Sale", "2027-06-24", "2027-07-08", "summer"],
-    ["Steam Next Fest", "2027-02-22", "2027-03-01", "fest"], ["Steam Next Fest", "2027-06-14", "2027-06-21", "fest"],
-    ["Desktop Companion Fest", "2027-01-14", "2027-01-18", "fest"], ["Shop Keeper Fest", "2027-01-25", "2027-02-01", "fest"], ["Sheep Fest", "2027-02-04", "2027-02-08", "fest"],
-    ["Couch Co-Op Fest", "2027-02-08", "2027-02-15", "fest"], ["Rhythm Fest", "2027-03-08", "2027-03-15", "fest"], ["Dinos vs. Robots Fest", "2027-03-29", "2027-04-05", "fest"],
-    ["Racing Fest", "2027-04-12", "2027-04-19", "fest"], ["Witch Fest", "2027-04-22", "2027-04-26", "spooky"], ["Fighting Fest", "2027-04-26", "2027-05-03", "fest"],
-    ["Real-Time Strategy Fest", "2027-05-10", "2027-05-17", "fest"], ["Mountaineering Fest", "2027-05-31", "2027-06-03", "fest"]
-  ].map(function (e, i) {
-    var at = function (d) { return Date.parse(d + (d > "2027-03-13" && d < "2027-11-07" ? "T17:00:00Z" : "T18:00:00Z")); }; // summer time or not
-    return { name: e[0], from: at(e[1]), to: at(e[2]), look: e[3], big: i < 3 };
-  }).sort(function (a, b) { var n = Date.now(), on = function (e) { return e.big && e.from <= n && n < e.to ? 0 : 1; }; return on(a) - on(b) || a.from - b.from; });
+  // ---- Steam events ----
+  // The dates are in events.json: one copy inside Ferrox, and a newer one from the repo when it can be read.
+  // Events start and end at 10 am Pacific. The big sales win when two overlap.
+  function readEvents(j) {
+    var out = [], day1 = /^20\d\d-\d\d-\d\d$/;
+    // US summer time: from the second Sunday of March to the first Sunday of November.
+    var at = function (d) {
+      var y = +d.slice(0, 4), sun = function (m) { return 1 + (7 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7; }, md = d.slice(5);
+      var two = function (n) { return (n < 10 ? "0" : "") + n; };
+      return Date.parse(d + (md >= "03-" + two(sun(2) + 7) && md < "11-" + two(sun(10)) ? "T17:00:00Z" : "T18:00:00Z"));
+    };
+    (j && Array.isArray(j.events) ? j.events : []).slice(0, 200).forEach(function (e) {
+      if (!e || !day1.test(e.from) || !day1.test(e.to) || !str(e.name, 60)) return;
+      var from = at(e.from), to = at(e.to);
+      if (from < to) out.push({ name: str(e.name, 60), from: from, to: to, look: Object.prototype.hasOwnProperty.call(LOOKS, e.look) ? e.look : "fest", big: e.big === true });
+    });
+    return out.sort(function (a, b) { return a.from - b.from; });
+  }
   var LOOKS = { winter: ["\uD83C\uDF84", "\u2744"], spring: ["\uD83C\uDF38", "\uD83C\uDF38"], summer: ["\u2600\uFE0F", "\u2600"], autumn: ["\uD83C\uDF42", "\uD83C\uDF42"], spooky: ["\uD83C\uDF83", "\uD83E\uDD87"], fest: ["\uD83C\uDFAE", "\u2728"] };
   var day = function (t) { return new Date(t).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "America/Los_Angeles" }); };
   var MEMES = [
     "\uD83D\uDE4F Pray to Gabe. The discounts will come.", "Hope: 90% off. Reality: 10% off.", "Your wallet is not ready.", "You already own 200 games. Buy another?", "Half-Life 3 is on sale. In our dreams.",
-    "Epic gives you free games. Steam gives you hope.", "Free on Epic. Still waiting for the Steam sale.", "Buy now, play in 2034.", "It's not hoarding if it was 85% off.", "The backlog is just a collection with commitment issues.", "\uD83D\uDD6F\uFE0F Lighting a candle for a -75%.", "One more game and you'll finally be happy."
-  ], memeNo = Math.floor(Math.random() * 1000);
+    "Epic gives you free games. Steam gives you hope.", "Free on Epic. Still waiting for the Steam sale.", "Buy now, play in 2034.", "It's not hoarding if it was 85% off.", "The backlog is just a collection with commitment issues.", "\uD83D\uDD6F\uFE0F Lighting a candle for a -75%.", "One more game and you'll finally be happy.",
+    "Epic: come for the free game, leave right after.", "My Epic library: 300 games. Paid: $0. Played: 0.", "Opened Epic. Claimed the game. Closed Epic. See you Thursday."
+  ], memeNo = -1;
+
+  var EVENTS = readEvents("__EVENTS__");
+  function newerEvents() {
+    if (THEME.events) getFeed(THEME.events, function (text) {
+      var got = []; try { got = readEvents(JSON.parse(text)); } catch (e) {}
+      if (got.length && JSON.stringify(got) !== JSON.stringify(EVENTS)) { EVENTS = got; if (!isOff("events")) render(); }
+    });
+  }
 
   // ---- sections ----
   function sectionBody(id) {
@@ -357,7 +372,7 @@
         box.appendChild(a);
       });
     } else if (id === "events") {
-      var now = Date.now(), on = EVENTS.filter(function (e) { return e.from <= now && now < e.to; }), next = EVENTS.filter(function (e) { return e.from > now; })[0], e = on[0] || next;
+      var now = Date.now(), on = EVENTS.filter(function (e) { return e.from <= now && now < e.to; }).sort(function (a, b) { return b.big - a.big; }), next = EVENTS.filter(function (e) { return e.from > now; })[0], e = on[0] || next;
       if (e) {
         var left = (on[0] ? e.to : e.from) - now, days = Math.floor(left / 864e5), hrs = Math.max(1, Math.round(left / 36e5)), n = days >= 1 ? days : hrs;
         var a = el("a", { cls: "ev " + e.look, href: "https://store.steampowered.com/" }, [e.look === "winter" ? el("span", { cls: "li" }) : null, el("span", { cls: "ic", text: LOOKS[e.look][0] }),
@@ -366,7 +381,13 @@
         if (THEME.motion !== "off" && !still.matches) for (var i = 0; i < 9; i++) a.appendChild(el("i", { cls: "f", text: LOOKS[e.look][1], style: "left:" + (4 + i * 11) + "%;animation-delay:-" + (i * 2.7 % 7).toFixed(1) + "s" }));
         box.appendChild(a);
       }
-      if (cfg.memes) box.appendChild(el("div", { cls: "meme", text: MEMES[memeNo % MEMES.length] }));
+      if (cfg.memes) {
+        // Gabe comes first while a big sale is on. A click shows another one.
+        var all = MEMES.concat(cfg.myMemes);
+        if (memeNo < 0) memeNo = on[0] && on[0].big ? 0 : Math.floor(Math.random() * all.length);
+        var mb = el("button", { cls: "meme", type: "button", title: "Another one", text: all[memeNo % all.length], onclick: function () { memeNo = (memeNo % all.length + 1 + Math.floor(Math.random() * (all.length - 1))) % all.length; mb.textContent = all[memeNo]; } });
+        box.appendChild(mb);
+      }
     } else if (id === "stores") {
       box.className = "grid";
       var list = cfg.stores.filter(function (s) { return !s.off; });
@@ -510,6 +531,10 @@
     box.appendChild(el("div", { cls: "row" }, ["Game headlines ", sel([[4, "4"], [8, "8"], [12, "12"]], cfg.gamenews.count, function (v) { cfg.gamenews.count = +v; save(); render(); }),
       " Steam deals shown ", sel([[4, "4"], [8, "8"], [12, "12"]], cfg.steam.count, function (v) { cfg.steam.count = +v; save(); render(); })]));
     box.appendChild(el("div", { cls: "row" }, [check("Hide drama headlines", cfg.gamenews.calm, function (on) { cfg.gamenews.calm = on; save(); render(); }), check("Meme messages under Steam events", cfg.memes, function (on) { cfg.memes = on; save(); render(); })]));
+    var mm = el("textarea", { placeholder: "Your own messages, one per line. They stay on this computer." });
+    mm.value = cfg.myMemes.join("\n");
+    mm.onchange = function () { cfg.myMemes = mm.value.split("\n").map(function (t) { return str(t, 120); }).filter(Boolean).slice(0, 30); save(); render(); };
+    box.appendChild(mm);
     var bw = el("input", { type: "text", value: cfg.gamenews.block.join(", "), placeholder: "word, another word", style: "flex:1;min-width:260px" });
     bw.onchange = function () { cfg.gamenews.block = bw.value.split(",").map(function (w) { return str(w, 40).toLowerCase(); }).filter(Boolean).slice(0, 60); save(); render(); };
     box.appendChild(el("div", { cls: "row" }, ["Hide game headlines with these words ", bw]));
@@ -712,7 +737,7 @@
   }
   function toggleSound(k, b) { if (active[k]) { stop(k); b.classList.remove("on"); } else { start(k); b.classList.add("on"); } }
 
-  render();
+  render(); newerEvents();
   send({ k: "dial_get", t: "__TOKEN__" });
 })();
 </script>

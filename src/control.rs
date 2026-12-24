@@ -302,6 +302,8 @@ pub struct Settings {
     pub steam_tools: bool,
     /// The Settings group that was open last.
     pub set_cat: String,
+    /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
+    pub free_alerts: Vec<String>,
     pub adblock: bool,
     /// Browser-wide RAM cap in MiB. `0` = off.
     pub ram_limit_mb: u64,
@@ -423,6 +425,7 @@ impl Default for Settings {
             game_net_kbps: 1024,
             steam_tools: true,
             set_cat: String::new(),
+            free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             adblock: true,
             ram_limit_mb: 0,
             net_limit_kbps: 0,

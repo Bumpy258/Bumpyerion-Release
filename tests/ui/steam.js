@@ -1,10 +1,10 @@
 // Steam events and game news on the start page, helper buttons on store pages, and game mode.
 const { src, part } = require("./parts"), { JSDOM } = require("jsdom"), main = src("main.rs");
 const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
-const corner = (when, cfg, feeds) => {
-  const asked = [], w = new JSDOM(src("corner.html").replace('"__THEME__"', "{}").replace(/__TOKEN__/g, "tok"), { runScripts: "dangerously", beforeParse(w) {
+const corner = (when, cfg, feeds, theme) => {
+  const asked = [], w = new JSDOM(src("corner.html").replace('"__THEME__"', () => JSON.stringify(theme || {})).replace(/__TOKEN__/g, "tok"), { runScripts: "dangerously", beforeParse(w) {
     const D = w.Date, at = D.parse(when); w.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(at); } static now() { return at; } };
-    w.ipc = { postMessage: (m) => { m = JSON.parse(m); if (m.k === "corner_fetch") { if (/feeds\/news|pcgamer|gamespot/.test(m.url)) asked.push(m.url); setTimeout(() => w.__feed(m.key, (feeds || (() => ""))(m.url)), 0); } } }; w.fetch = () => new Promise(() => {}); w.HTMLCanvasElement.prototype.getContext = () => null; } }).window;
+    w.ipc = { postMessage: (m) => { m = JSON.parse(m); if (m.k === "corner_fetch") { if (/feeds\/news|events\.json|pcgamer|gamespot/.test(m.url)) asked.push(m.url); setTimeout(() => w.__feed(m.key, (feeds || (() => ""))(m.url)), 0); } } }; w.fetch = () => new Promise(() => {}); w.HTMLCanvasElement.prototype.getContext = () => null; } }).window;
   if (cfg) w.__cfg(JSON.stringify(cfg));
   return { w, d: w.document, asked, order: () => [...w.document.querySelectorAll("section[data-id]")].map((x) => x.dataset.id) };
 };
@@ -19,7 +19,11 @@ const rss = (...t) => "<rss><channel>" + t.map((x, i) => `<item><title>${x}</tit
   ok(/Next Fest is on now/.test(txt("2027-02-24T12:00:00Z")) && /Witch Fest is on now/.test(txt("2027-04-23T12:00:00Z")), "fests");
   ok(!ev("2028-01-01T00:00:00Z") && corner("2028-01-01T00:00:00Z").d.querySelector(".meme"), "no dates left: no banner, no crash");
   const off = corner("2026-12-24T21:00:00Z", { v: 3, memes: false }); ok(off.d.querySelector(".ev") && !off.d.querySelector(".meme"), "memes can be switched off");
-  ok(!/sweeney/i.test(src("corner.html")), "no real people insulted");
+  const m = corner("2026-12-24T21:00:00Z", { v: 3, myMemes: ["mine <b>1</b>", "", 5] }).d.querySelector(".meme"); ok(/Pray to Gabe/.test(m.textContent), "Gabe first during a big sale");
+  const all = new Set(); for (let i = 0; i < 600; i++) { const b = m.textContent; m.click(); if (m.textContent === b) all.add("SAME"); all.add(m.textContent); } ok(all.size === 16 && !all.has("SAME") && all.has("mine <b>1</b>"), "a click shows another one, your own too: " + all.size);
+  const c1 = corner("2027-10-29T12:00:00Z", null, (u) => /events\.json/.test(u) ? '{"events":[{"name":"<b>Scream</b>","from":"2027-10-28","to":"2027-11-04","look":"spooky"},{"name":"Bad","from":"soon","to":"2027-11-04"},{"name":"Odd","from":"2027-12-01","to":"2027-12-02","look":"constructor"}]}' : "", { events: "https://raw.githubusercontent.com/a/b/main/events.json" });
+  ok(!c1.d.querySelector(".ev"), "nothing built in for that day"); await wait(); ok(/<b>Scream<\/b> is on now/.test(c1.d.querySelector(".ev").textContent) && c1.d.querySelector(".ev.spooky") && !/Bad/.test(c1.d.body.textContent), "newer dates from the repo, bad ones skipped");
+  const c2 = corner("2026-12-24T21:00:00Z", null, () => "<html>not json", { events: "https://raw.githubusercontent.com/a/b/main/events.json" }); await wait(); ok(/Winter Sale/.test(c2.d.querySelector(".ev").textContent), "a broken answer changes nothing");
 }
 {
   const c = corner("2026-12-24T21:00:00Z"); ok(c.order().slice(0, 4).join() === "events,dial,gamenews,specials" && !c.order().includes("games"), "new order, no games list");
@@ -38,6 +42,10 @@ const rss = (...t) => "<rss><channel>" + t.map((x, i) => `<item><title>${x}</tit
 {
   const page = (url, o) => { const w = new JSDOM("<body></body>", { runScripts: "outside-only", url }).window; w.ipc = { postMessage() {} }; let js = part("tab_script.js"); if (o) js = js.replace("steam: true", "steam: false"); w.eval(js); w.document.dispatchEvent(new w.Event("DOMContentLoaded")); return w.document; };
   const l = [...page("https://store.steampowered.com/app/440/Team/").querySelectorAll("#__fersteam a")];
+  { const got = [], w = new JSDOM("<body><div id=appHubAppName>Team</div></body>", { runScripts: "outside-only", url: "https://store.steampowered.com/app/440/Team/" }).window; w.ipc = { postMessage: (m) => got.push(JSON.parse(m)) }; w.eval(part("tab_script.js")); w.document.dispatchEvent(new w.Event("DOMContentLoaded")); const b = w.document.querySelector("#__ferbell");
+    ok(b.style.display === "none" && got.some((m) => m.k === "follow_ask"), "the bell waits for Ferrox"); w.__ferBell(false); ok(/Tell me/.test(b.textContent) && b.style.display !== "none", "bell off"); w.__ferBell(true); ok(/Alert is on/.test(b.textContent), "bell on");
+    b.click(); ok(!got.some((m) => m.k === "follow"), "a page cannot press it"); b.onclick({ isTrusted: true }); ok(got.some((m) => m.k === "follow" && m.n === "Team"), "you can"); }
+  ok(/let Some\(app\) = alerts::app_of\(&url\)/.test(main), "the game comes from the tab's address");
   ok(l.length === 5 && l.every((a) => /440/.test(a.href) && a.target === "_blank" && /^https:/.test(a.href)), "five helper links on a game page");
   ok(!page("https://store.steampowered.com/").querySelector("#__fersteam") && !page("https://evil.com/app/440").querySelector("#__fersteam") && !page("https://store.steampowered.com/app/440", true).querySelector("#__fersteam"), "not elsewhere, and can be turned off");
 }

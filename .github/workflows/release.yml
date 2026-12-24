@@ -4,7 +4,7 @@
 name: Release
 on:
   push:
-    branches: [main]
+    branches: [main, "try/**"]
     paths: [revision.txt]
   workflow_dispatch:
 permissions:
@@ -24,6 +24,27 @@ jobs:
           powershell -ExecutionPolicy Bypass -File .\build-installer.ps1
           if (-not (Test-Path installer\Ferrox-Setup.exe)) { exit 1 }
           exit 0
+      - name: Does it start and keep running?
+        shell: pwsh
+        run: |
+          $p = Start-Process target\release\ferrox.exe -PassThru
+          Start-Sleep 25
+          if ($p.HasExited) { Get-Content "$env:APPDATA\ferrox\problems.log" -ErrorAction SilentlyContinue; throw "Ferrox stopped with code $($p.ExitCode)" }
+          "Window: '$($p.MainWindowTitle)'  state: $(Get-Content $env:APPDATA\ferrox\running)"
+          Get-Process msedgewebview2 | Measure-Object | ForEach-Object { "Web engine processes: $($_.Count)" }
+          Stop-Process $p -Force
+      - name: Install over the last release, and back
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Ferrox-Setup.exe" -OutFile old.exe
+          $app = "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe"
+          function Install($f) { Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS' -Wait; (Get-FileHash $app).Hash }
+          $a = Install .\old.exe; $b = Install .\installer\Ferrox-Setup.exe; $c = Install .\old.exe
+          "old $a`nnew $b`nback $c"
+          if ($b -ne (Get-FileHash target\release\ferrox.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
+      - name: Ask the real services (for information)
+        continue-on-error: true
+        run: cargo test live -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: installer/Ferrox-Setup.exe, if-no-files-found: error }
 
@@ -38,6 +59,7 @@ jobs:
         with: { name: linux, path: Ferrox-linux-x86_64.tar.gz, if-no-files-found: error }
 
   draft:
+    if: github.ref == 'refs/heads/main'
     needs: [windows, linux]
     runs-on: ubuntu-24.04
     permissions:

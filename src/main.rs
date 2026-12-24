@@ -13,9 +13,11 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod alerts;
 mod control;
 mod habits;
 mod privacy;
+mod problems;
 mod proxy;
 mod steam;
 mod store;
@@ -240,7 +242,7 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
 const TOAST_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none}
 #t{height:100%;box-sizing:border-box;border:1px solid var(--line,#2a2a3a);border-left:4px solid var(--accent,#ff2d55);padding:12px 14px}
-b{display:block;font-size:14px;margin-bottom:3px}small{color:var(--dim,#8a8aa0);font-size:12px}
+b,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}b{font-size:14px;margin-bottom:3px}small{color:var(--dim,#8a8aa0);font-size:12px}
 div.r{display:flex;gap:8px;margin-top:10px}
 button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
 button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--on,#000);font-weight:700}
@@ -250,9 +252,7 @@ button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--o
   var D = window.__init || {}, L = D.look || {}, send = function (a) { window.ipc.postMessage(a); }, $ = function (i) { return document.getElementById(i); };
   ['bg', 'bg2', 'line', 'fg', 'dim', 'accent'].forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(L[k] || '')) document.documentElement.style.setProperty('--' + k, L[k]); });
   if (L.accent) { var c = [1, 3, 5].map(function (i) { return parseInt(L.accent.substr(i, 2), 16); }); document.documentElement.style.setProperty('--on', c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110 ? '#000' : '#fff'); }
-  $('h').textContent = 'New Ferrox version: v' + D.version;
-  $('s').textContent = D.ready ? (D.auto ? 'Downloaded and ready. It also installs when you close Ferrox.' : 'Downloaded and ready.') : 'You can download and install it now.';
-  $('go').textContent = D.ready ? 'Restart to update' : 'Update now';
+  $('h').textContent = D.title; $('s').textContent = D.text; $('go').textContent = D.go;
   $('go').onclick = function () { send('go'); }; $('no').onclick = function () { send('no'); };
 })();
 </script>"#;
@@ -759,6 +759,15 @@ const TAB_SCRIPT: &str = r#"
       a.style.cssText = 'all:initial;font:600 12px system-ui,sans-serif;color:#dfe9f2;background:#1e2a37;border-radius:8px;padding:6px 10px;cursor:pointer';
       bar.appendChild(a);
     });
+    // The bell shows once Ferrox says whether this game is followed.
+    var bell = document.createElement('button'); bell.id = '__ferbell';
+    bell.style.cssText = 'all:initial;display:none;font:600 12px system-ui,sans-serif;color:#0e141b;background:#ffc53d;border-radius:8px;padding:6px 10px;cursor:pointer';
+    bell.onclick = function (e) { if (e.isTrusted) send({ k: 'follow', n: (document.querySelector('#appHubAppName, .apphub_AppName') || {}).textContent || '' }); };
+    window.__ferBell = function (on) {
+      bell.style.display = 'inline-block'; bell.textContent = on ? '\uD83D\uDD14 Alert is on' : '\uD83D\uDD15 Tell me when on sale';
+      bell.style.background = on ? '#7bd88f' : '#ffc53d'; bell.title = on ? 'Click to stop' : 'Ferrox shows a small pop-up when this game goes on sale';
+    };
+    if (location.hostname === 'store.steampowered.com') { bar.insertBefore(bell, bar.firstChild); send({ k: 'follow_ask' }); }
     var x = document.createElement('span'); x.textContent = '\u2715'; x.title = 'Hide on this page (turn off in Settings)';
     x.style.cssText = 'all:initial;color:#8ea4b8;cursor:pointer;padding:2px 5px;font:12px system-ui'; x.onclick = function () { bar.remove(); };
     bar.appendChild(x); document.body.appendChild(bar);
@@ -911,6 +920,10 @@ enum UserEvent {
     ToastMsg(String),
     /// News about a Ferrox update.
     Update(update::Status),
+    /// Answers for the sale and free game alerts.
+    Alerts(Vec<String>, String),
+    /// The version before this one is downloaded (or not).
+    Back(Option<String>),
     /// The big ad list finished loading: (worked, the user asked for it).
     Blocklist(bool, bool),
 }
@@ -1218,6 +1231,11 @@ struct App {
     toast_view: Option<WebView>,
     /// The version (and state) the pop-up was already shown for.
     toast_for: String,
+    /// What the button of the pop-up opens; None: it is about an update.
+    toast_url: Option<String>,
+    /// Pop-ups waiting for their turn.
+    notes: Vec<alerts::Note>,
+    alerts: alerts::Alerts,
     /// Installed Steam games, last played first: names for game mode, and whose news to show.
     games: Vec<steam::Game>,
     /// The Steam game running now, while game mode is on.
@@ -2207,12 +2225,15 @@ impl App {
 
     /// Is this tab showing the built-in Corner page? (Only it may save settings or fetch feeds.)
     fn corner_html(&self) -> String {
-        CORNER_HTML.replace("__TOKEN__", &self.corner_token).replace("\"__THEME__\"", &self.theme_json())
+        CORNER_HTML.replace("\"__EVENTS__\"", include_str!("../events.json")).replace("__TOKEN__", &self.corner_token).replace("\"__THEME__\"", &self.theme_json())
     }
 
     /// What the start page needs to draw the theme.
     fn theme_json(&self) -> String {
-        serde_json::json!({ "look": self.settings.look, "motion": self.settings.motion, "hold": self.hold }).to_string()
+        // The event dates in the repo can be newer than the ones inside this version.
+        let repo = self.settings.update_repo.trim();
+        let events = if update::repo_ok(repo) { format!("https://raw.githubusercontent.com/{repo}/main/events.json") } else { String::new() };
+        serde_json::json!({ "look": self.settings.look, "motion": self.settings.motion, "hold": self.hold, "events": events }).to_string()
     }
 
     /// Redraw open start pages after the theme, the animation setting or `hold` changed.
@@ -2777,6 +2798,21 @@ impl App {
         });
     }
 
+    /// Ask Steam for the prices of followed games, and look for new free games.
+    fn check_alerts(&self) {
+        let ids: Vec<u32> = self.alerts.games.iter().map(|g| g.id).collect();
+        let free = !self.settings.free_alerts.is_empty();
+        if ids.is_empty() && !free {
+            return;
+        }
+        let ev = self.events.clone();
+        std::thread::spawn(move || {
+            let prices = ids.chunks(50).map(|c| fetch_text(&alerts::price_url(c), 20)).collect();
+            let list = if free { fetch_text(alerts::FREE_FEED, 20) } else { String::new() };
+            let _ = ev.send_event(UserEvent::Alerts(prices, list));
+        });
+    }
+
     /// Show the "new version" note once per version, but never over a game or while Ferrox isn't in front.
     fn maybe_toast(&mut self) {
         let ready = self.upd.st == "ready";
@@ -2785,7 +2821,26 @@ impl App {
             return;
         }
         self.toast_for = key;
-        let init = serde_json::json!({ "version": self.upd.version, "ready": ready, "auto": self.settings.update_mode == "auto", "look": self.settings.look });
+        let note = alerts::Note {
+            title: format!("New Ferrox version: v{}", self.upd.version),
+            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Ready. It also installs when you close Ferrox." } else { "Downloaded and ready." }.into(),
+            go: if ready { "Restart to update" } else { "Update now" },
+            url: String::new(),
+        };
+        self.show_toast(note, true);
+    }
+
+    /// The next waiting note, when nothing else is on screen.
+    fn next_note(&mut self) {
+        if self.toast_view.is_none() && !self.notes.is_empty() && !self.hold && !self.locked {
+            let n = self.notes.remove(0);
+            self.show_toast(n, false);
+        }
+    }
+
+    fn show_toast(&mut self, note: alerts::Note, update: bool) {
+        let init = serde_json::json!({ "title": note.title, "text": note.text, "go": note.go, "look": self.settings.look });
+        self.toast_url = if update { None } else { Some(note.url) };
         let ev = self.events.clone();
         self.toast_view = new_view(self.ext)
             .with_bounds(self.toast_rect())
@@ -3197,6 +3252,7 @@ impl App {
             self.history_dirty = false;
         }
         self.settings.save();
+        problems::closed();
     }
 
     // ---- state sync -----------------------------------------------------
@@ -3273,6 +3329,7 @@ impl App {
             "locked": self.locked,
             "ext_on": self.ext,
             "upd": self.upd,
+            "followed": self.alerts.games,
             "game": self.game.as_ref().map(|g| &g.1),
             "split": self.split,
             "closed_n": self.closed.len(),
@@ -3378,6 +3435,25 @@ impl App {
             }
             if self.active == Some(id) {
                 self.push_state();
+            }
+            return;
+        }
+        // The bell on Steam game pages. The game comes from the tab's own address, never from the message.
+        if k == "follow" || k == "follow_ask" {
+            let Some((url, title)) = self.tabs.iter().find(|t| t.id == id).map(|t| (t.url.clone(), t.title.clone())) else { return };
+            let Some(app) = alerts::app_of(&url) else { return };
+            if k == "follow" {
+                let name = msg["n"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(&title).to_string();
+                let on = self.alerts.toggle(app, &name);
+                store::save_json("alerts.json", &self.alerts);
+                self.set_status(if on { "You'll hear about it when this game goes on sale" } else { "Sale alert off for this game" });
+                self.push_state();
+                if on {
+                    self.check_alerts();
+                }
+            }
+            if let Some(v) = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
+                let _ = v.evaluate_script(&format!("window.__ferBell && window.__ferBell({})", self.alerts.follows(app)));
             }
             return;
         }
@@ -3782,6 +3858,42 @@ impl App {
             }
             "update_check" => self.update_check(true, false),
             "update_get" => self.update_check(true, true),
+            "update_back" => {
+                if !update::can_install() {
+                    self.set_status("Only an installed Ferrox can go back a version");
+                    self.push_state();
+                } else if !["checking", "loading"].contains(&self.upd.st) {
+                    self.upd = update::Status::new("loading", "", "");
+                    self.set_status("Getting the version before this one...");
+                    self.push_state();
+                    let (ev, repo) = (self.events.clone(), self.settings.update_repo.trim().to_string());
+                    std::thread::spawn(move || {
+                        let _ = ev.send_event(UserEvent::Back(update::go_back(&repo, &full_version())));
+                    });
+                }
+            }
+            "report" => {
+                let s = &self.settings;
+                let about = format!(
+                    "Tabs: {} open, {} awake\nTheme: {}, animations {}\nUpdates: {}\nAd blocker: {}, big list: {}\nExtensions: {}\nUpdate check: {}",
+                    self.tabs.len(), self.tabs.iter().filter(|t| t.view.is_some()).count(), s.theme, s.motion, s.update_mode, s.adblock, s.big_blocklist, self.ext, self.upd.st
+                );
+                let path = store::unique_path(&store::downloads_dir(), "Ferrox-report.txt");
+                match store::write_atomic(&path, problems::report(&about).as_bytes()) {
+                    Ok(()) => {
+                        self.set_status("Problem report saved in Downloads");
+                        reveal_path(&path);
+                    }
+                    Err(e) => self.set_status(format!("Couldn't save the report: {e}")),
+                }
+                self.push_state();
+            }
+            "unfollow" => {
+                let id = msg["id"].as_u64().unwrap_or(0) as u32;
+                self.alerts.games.retain(|g| g.id != id);
+                store::save_json("alerts.json", &self.alerts);
+                self.push_state();
+            }
             "update_restart" => {
                 self.upd_restart = true;
                 let _ = self.events.send_event(UserEvent::Quit);
@@ -4489,6 +4601,9 @@ impl App {
                 if let Some(v) = msg["update_repo"].as_str() {
                     s.update_repo = v.trim().to_string();
                 }
+                if let Some(v) = msg["free_alerts"].as_array() {
+                    s.free_alerts = alerts::STORES.iter().map(|(k, _)| k.to_string()).filter(|k| v.iter().any(|x| x == k.as_str())).collect();
+                }
                 if let Some(v) = msg["set_cat"].as_str() {
                     s.set_cat = v.chars().take(40).collect();
                 }
@@ -4691,7 +4806,7 @@ impl App {
             let ev = self.events.clone();
             let url = url.to_string();
             std::thread::spawn(move || {
-                let head = curl_get(&url, true, 8);
+                let head = curl_get(&url, true, 8).unwrap_or_default();
                 // Several header blocks appear after redirects; the last Content-Length wins.
                 let n = head
                     .lines()
@@ -4755,6 +4870,11 @@ impl App {
             self.update_check(false, false);
         }
         self.maybe_toast();
+        self.next_note();
+        // Shortly after starting, then every three hours.
+        if self.ticks % (3 * 3600) == 40 && self.game.is_none() {
+            self.check_alerts();
+        }
         if self.ext && self.ticks == 10 {
             let _ = std::fs::remove_file(store::config_dir().join("extensions-starting"));
         }
@@ -5054,7 +5174,17 @@ const BLOCKLIST_URL: &str = "https://raw.githubusercontent.com/StevenBlack/hosts
 
 /// Download a text file. Empty when it fails. `url` must already be checked for quotes.
 fn fetch_text(url: &str, secs: u32) -> String {
+    // curl comes with Windows 10 and later, and starts far quicker than PowerShell.
+    let quick = curl_get(url, false, secs);
     #[cfg(windows)]
+    if quick.is_none() {
+        return powershell_get(url, secs);
+    }
+    quick.unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn powershell_get(url: &str, secs: u32) -> String {
     {
         use std::os::windows::process::CommandExt;
         let script = format!(
@@ -5070,8 +5200,6 @@ fn fetch_text(url: &str, secs: u32) -> String {
             .map(|o| String::from_utf8_lossy(&o.stdout).chars().take(8_000_000).collect())
             .unwrap_or_default()
     }
-    #[cfg(not(windows))]
-    curl_get(url, false, secs)
 }
 
 /// Download a file. `url` must already be checked for quotes.
@@ -5099,19 +5227,29 @@ fn fetch_file(url: &str, file: &std::path::Path) -> bool {
         .map_or(false, |s| s.success())
 }
 
-/// Linux: fetch a web address with curl (a body, or only the headers). Returns what curl printed.
-#[cfg(not(windows))]
-fn curl_get(url: &str, head_only: bool, secs: u32) -> String {
+/// None when curl is missing or could not connect at all (PowerShell may still manage, for example
+/// behind a company proxy). An error page or a timeout is an empty answer.
+fn curl_get(url: &str, head_only: bool, secs: u32) -> Option<String> {
+    #[cfg(windows)]
+    let mut c = {
+        use std::os::windows::process::CommandExt;
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+        let mut c = std::process::Command::new(root.join("System32").join("curl.exe"));
+        c.creation_flags(0x0800_0000).arg("--ssl-revoke-best-effort");
+        c
+    };
+    #[cfg(not(windows))]
     let mut c = std::process::Command::new("curl");
     c.args(["-fsSL", "--max-time", &secs.to_string(), "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Ferrox"]);
     if head_only {
         c.arg("-I");
     }
     c.arg("--").arg(url);
-    c.output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).chars().take(8_000_000).collect::<String>())
-        .unwrap_or_default()
+    let o = c.output().ok()?;
+    if o.status.success() {
+        return Some(String::from_utf8_lossy(&o.stdout).chars().take(8_000_000).collect());
+    }
+    matches!(o.status.code(), Some(22 | 28)).then(String::new)
 }
 
 /// Linux: save a rectangle of the screen as a PNG with whichever capture tool is installed.
@@ -5267,8 +5405,11 @@ fn listen_for_links(events: tao::event_loop::EventLoopProxy<UserEvent>) {
 fn survive_x_errors() {
     use x11_dl::xlib;
     unsafe extern "C" fn on_error(_d: *mut xlib::Display, e: *mut xlib::XErrorEvent) -> std::os::raw::c_int {
-        if !e.is_null() {
-            eprintln!("Ferrox: ignored X11 error {} (request {}.{})", (*e).error_code, (*e).request_code, (*e).minor_code);
+        static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if !e.is_null() && SEEN.fetch_add(1, Ordering::Relaxed) < 5 {
+            let t = format!("Ignored X11 error {} (request {}.{})", (*e).error_code, (*e).request_code, (*e).minor_code);
+            eprintln!("Ferrox: {t}");
+            problems::log(&t);
         }
         0
     }
@@ -5328,6 +5469,7 @@ fn main() -> wry::Result<()> {
         return Ok(());
     }
     store::apply_restore();
+    let crashed = problems::start();
     let first_run = !store::config_dir().join("settings.json").exists();
     let mut settings = Settings::load();
     if first_run {
@@ -5484,6 +5626,13 @@ fn main() -> wry::Result<()> {
         upd_restart: false,
         toast_view: None,
         toast_for: String::new(),
+        toast_url: None,
+        notes: if crashed {
+            vec![alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", url: "settings".into() }]
+        } else {
+            Vec::new()
+        },
+        alerts: store::load_json("alerts.json"),
         games: Vec::new(),
         game: None,
         menu_at: None,
@@ -5821,13 +5970,46 @@ fn main() -> wry::Result<()> {
                 UserEvent::GameRunning(id) => app.game_changed(id),
                 UserEvent::ToastMsg(what) => {
                     app.toast_view = None;
-                    if what == "go" {
+                    if let Some(url) = app.toast_url.take() {
+                        if what == "go" {
+                            match url.as_str() {
+                                "settings" => {
+                                    app.settings.set_cat = "Updates".into();
+                                    app.push_state();
+                                    app.chrome_cmd("settings");
+                                }
+                                u => {
+                                    app.open_tab(u, false);
+                                }
+                            }
+                        }
+                    } else if what == "go" {
                         let cmd = if app.upd.st == "ready" { "update_restart" } else { "update_get" };
                         app.on_ipc(&serde_json::json!({ "cmd": cmd }).to_string());
                     }
                 }
                 UserEvent::Update(s) => {
                     app.upd = s;
+                    app.push_state();
+                }
+                UserEvent::Alerts(prices, free) => {
+                    let found: Vec<_> = prices.iter().flat_map(|j| app.alerts.prices(j)).collect();
+                    app.notes.extend(found);
+                    let stores = app.settings.free_alerts.clone();
+                    app.notes.extend(app.alerts.free(&free, &stores));
+                    app.notes.truncate(5);
+                    store::save_json("alerts.json", &app.alerts);
+                    app.push_state();
+                }
+                UserEvent::Back(Some(v)) => {
+                    // The older version would update itself again at once, so ask first from now on.
+                    app.settings.update_mode = "ask".into();
+                    app.upd = update::Status::new("ready", &v, "");
+                    app.on_ipc(r#"{"cmd":"update_restart"}"#);
+                }
+                UserEvent::Back(None) => {
+                    app.upd = update::Status::default();
+                    app.set_status("Couldn't get the version before this one");
                     app.push_state();
                 }
                 UserEvent::Quit => {

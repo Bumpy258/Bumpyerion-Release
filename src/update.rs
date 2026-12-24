@@ -30,6 +30,8 @@ pub struct Ready {
     sha256: String,
     /// Installs that were started but didn't change the version.
     tries: u32,
+    /// An older version, picked on purpose. Never installed by itself.
+    pub back: bool,
 }
 
 /// What the update card shows. `st`: "", "checking", "latest", "available", "loading", "ready" or "failed".
@@ -74,13 +76,47 @@ fn web() -> (String, String) {
 /// `Ok(None)` when `current` is the newest.
 fn pick(json: &str, repo: &str, site: &str, current: &str, linux: bool) -> Result<Option<Found>, ()> {
     let rel: Value = serde_json::from_str(json).map_err(|_| ())?;
-    let version = rel["tag_name"].as_str().ok_or(())?.trim_start_matches(['v', 'V']).to_string();
-    if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
-        return Err(());
-    }
+    let version = number(&rel).ok_or(())?;
     if !newer(&version, current) {
         return Ok(None);
     }
+    file_of(&rel, version, repo, site, linux).map(Some)
+}
+
+/// The version in a release's tag; None for anything else, such as "v1-test".
+fn number(rel: &Value) -> Option<String> {
+    let v = rel["tag_name"].as_str()?.trim_start_matches(['v', 'V']);
+    (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| v.to_string())
+}
+
+/// Versions before this one can't update themselves, so going back to them would be a dead end.
+const OLDEST: &str = "0.2.0.15";
+
+/// The newest release before `current`.
+fn pick_previous(json: &str, repo: &str, site: &str, current: &str, linux: bool) -> Result<Found, ()> {
+    let all: Vec<Value> = serde_json::from_str(json).map_err(|_| ())?;
+    let mut best: Option<(String, &Value)> = None;
+    for r in all.iter().filter(|r| r["draft"] != true && r["prerelease"] != true) {
+        let Some(v) = number(r) else { continue };
+        if newer(current, &v) && !newer(OLDEST, &v) && best.as_ref().map_or(true, |(b, _)| newer(&v, b)) {
+            best = Some((v, r));
+        }
+    }
+    let (v, r) = best.ok_or(())?;
+    file_of(r, v, repo, site, linux)
+}
+
+/// Download the version before this one, ready to be installed.
+pub fn go_back(repo: &str, current: &str) -> Option<String> {
+    if !repo_ok(repo) || !can_install() {
+        return None;
+    }
+    let (api, site) = web();
+    let f = pick_previous(&crate::fetch_text(&format!("{api}/repos/{repo}/releases?per_page=30"), 20), repo, &site, current, cfg!(not(windows))).ok()?;
+    fetch(&f, true).then_some(f.version)
+}
+
+fn file_of(rel: &Value, version: String, repo: &str, site: &str, linux: bool) -> Result<Found, ()> {
     let want = |n: &str| if linux { n.contains("linux") && n.contains("x86_64") && n.ends_with(".tar.gz") } else { n.contains("setup") && n.ends_with(".exe") };
     let asset = rel["assets"].as_array().and_then(|l| l.iter().find(|a| want(&a["name"].as_str().unwrap_or("").to_lowercase()))).ok_or(())?;
     let url = asset["browser_download_url"].as_str().unwrap_or("").to_string();
@@ -89,7 +125,7 @@ fn pick(json: &str, repo: &str, site: &str, current: &str, linux: bool) -> Resul
         return Err(());
     }
     let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("").to_lowercase();
-    Ok(Some(Found { version, url, size: asset["size"].as_u64().unwrap_or(0), sha256 }))
+    Ok(Found { version, url, size: asset["size"].as_u64().unwrap_or(0), sha256 })
 }
 
 pub fn check(repo: &str, current: &str) -> Result<Option<Found>, ()> {
@@ -116,6 +152,10 @@ fn genuine(bytes: &[u8], f: &Found) -> bool {
 
 /// Download, check and unpack a release so that installing it later is quick. False: nothing changed.
 pub fn download(f: &Found) -> bool {
+    fetch(f, false)
+}
+
+fn fetch(f: &Found, back: bool) -> bool {
     let d = dir();
     let _ = std::fs::remove_dir_all(&d);
     if std::fs::create_dir_all(&d).is_err() {
@@ -126,7 +166,7 @@ pub fn download(f: &Found) -> bool {
     let ready = if ok { unpack(&file) } else { None };
     let done = ready.and_then(|file| {
         let sha256 = hash(&std::fs::read(&file).ok()?);
-        store::write_atomic(&d.join("ready.json"), &serde_json::to_vec(&Ready { version: f.version.clone(), file, sha256, tries: 0 }).ok()?).ok()
+        store::write_atomic(&d.join("ready.json"), &serde_json::to_vec(&Ready { version: f.version.clone(), file, sha256, tries: 0, back }).ok()?).ok()
     });
     if done.is_none() {
         let _ = std::fs::remove_dir_all(&d);
@@ -152,10 +192,12 @@ fn unpack(file: &Path) -> Option<PathBuf> {
 /// The waiting update, if it is newer than `current`. Leftovers of an installed one are removed.
 pub fn ready(current: &str) -> Option<Ready> {
     let r: Ready = serde_json::from_slice(&std::fs::read(dir().join("ready.json")).ok()?).unwrap_or_default();
-    if newer(&r.version, current) && r.tries < 3 && r.file.is_file() {
+    // Going back is tried once, right after it was asked for.
+    let wanted = if r.back { newer(current, &r.version) && r.tries == 0 } else { newer(&r.version, current) };
+    if wanted && r.tries < 3 && r.file.is_file() {
         return Some(r);
     }
-    if !newer(&r.version, current) {
+    if !wanted {
         let _ = std::fs::remove_dir_all(dir());
     }
     None
@@ -265,6 +307,22 @@ mod tests {
         }
         assert!(p("v1.0'; x", good, true).is_err() && pick("<html>", "a/b", SITE, "1", true).is_err() && pick("", "a/b", SITE, "1", true).is_err());
         assert!(repo_ok("Bumpy258/Ferrox-Release") && !repo_ok("a/b/c") && !repo_ok("a") && !repo_ok("../x") && !repo_ok("a/b'c"));
+    }
+
+    #[test]
+    fn goes_back_one_version() {
+        let rel = |tag: &str, draft: bool, pre: bool| {
+            let mut r: Value = serde_json::from_str(&release(tag, "https://github.com/a/b/releases/download/x/f")).unwrap();
+            r["draft"] = draft.into();
+            r["prerelease"] = pre.into();
+            r
+        };
+        let list = Value::Array(vec![rel("v0.2.0.18", false, false), rel("v0.2.0.17-test", true, true), rel("v0.2.0.16", false, true), rel("v0.2.0.15", false, false), rel("v0.2.0.17", false, false), rel("v0.2.0.9", false, false)]).to_string();
+        let back = |from: &str| pick_previous(&list, "a/b", SITE, from, true).map(|f| f.version);
+        assert_eq!(back("0.2.0.18"), Ok("0.2.0.17".into()));
+        assert_eq!(back("0.2.0.17"), Ok("0.2.0.15".into()), "not the pre-release");
+        assert!(back("0.2.0.15").is_err(), "older ones can't update themselves");
+        assert!(pick_previous(&list, "other/repo", SITE, "0.2.0.18", true).is_err() && pick_previous("", "a/b", SITE, "1", true).is_err());
     }
 
     #[test]

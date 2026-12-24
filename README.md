@@ -1,273 +1,61 @@
 # Ferrox
 
-A gaming-flavoured browser shell written in Rust, with a focus on speed and resource control.
-It uses the system webview (WebView2 on Windows) through `wry` + `tao`, so it renders
-real websites; the browser UI and all the "Fer" features are Rust + a little HTML/JS.
+**A fast, lightweight gaming browser built with Rust, for Windows and Linux.**
 
-## Build (Windows)
-
-1. Install Rust (https://rustup.rs) and the Microsoft C++ Build Tools.
-2. WebView2 runtime ships with Windows 10/11.
-3. `cargo run --release`
-
-## Features
+[**Download for Windows**](https://github.com/Bumpy258/Ferrox-Release/releases/latest/download/Ferrox-Setup.exe) · [**Download for Linux**](https://github.com/Bumpy258/Ferrox-Release/releases/latest/download/Ferrox-linux-x86_64.tar.gz) · [All versions](https://github.com/Bumpy258/Ferrox-Release/releases)
 
-| Feature | How it works |
-|---|---|
-| Tabs, address bar, sidebar | Chrome UI in `src/ui.html`; each tab is a child webview |
-| Fer Control: RAM limiter | Samples Ferrox + webview child processes; over the cap, sleeps the least-recently-used background tab |
-| Fer Control: network limiter | Shared token bucket in the local proxy (`src/proxy.rs`) |
-| Hot tabs killer | Sleep idle tabs after N minutes, or sleep all background tabs now |
-| Fer Cleaner | `clear_all_browsing_data()` on the webview profile |
-| Ad / tracker blocker | Domain blocklist in the local proxy, also covers HTTPS (CONNECT) |
-| Themes | 5 accent themes, saved to `%APPDATA%\ferrox\settings.json` |
-| Downloads | Saved to your Downloads folder (no overwrite), list in the sidebar; program files can only be revealed, never launched, from the list |
-| Bookmarks, history | Star button / Ctrl+D; searchable history (last 3000 pages); stored in `%APPDATA%\ferrox` |
-| Restore tabs | Reopens last session on start; only the active tab loads, the rest wait asleep |
-| Shortcuts that work inside pages | Ctrl+T/W/L/F/D/H/J/R, Ctrl+/-/0 zoom, Ctrl+Tab, Alt+Left/Right, F5 |
-| Find in page, zoom, tab icons, Back/Forward greying | Ctrl+F, per-tab zoom, `/favicon.ico`, Navigation API |
-| Address bar suggestions | History/bookmark matches, finish-the-address-as-you-type, search suggestions (Google, falling back to DuckDuckGo), and a free "Google AI Mode" shortcut. Each part has its own switch in Settings |
-| AI assist (optional, off by default) | Quick answers from Anthropic's API with *your own* key; daily question limit and token counter; see the warning below |
-| Layout switches | Sidebar, tab bar and bookmarks bar can each be hidden in Settings |
-| Password memory | Offers to save logins after you sign in; stored in an encrypted vault (`vault.json`) opened with a master password; fill with one click; auto-locks when idle |
-| Installer | `build-installer.ps1` + `installer.iss` (Inno Setup) -> `installer\Ferrox-Setup.exe` |
-| Corner (start page) | Search box, store links, free-game giveaways feed, synthesised ambient sound |
+## Why I made it
 
-## Password vault: how it works
+It started with one question: *what if there was a browser like Opera GX, but made with Rust?*
 
-* Saved logins live in `%APPDATA%\ferrox\vault.json`, encrypted with AES-256-GCM. The key is derived from your
-  master password with Argon2id and a random salt. The master password is never stored, so it can't be recovered.
-* Ferrox only offers to save and fill on HTTPS sites (and localhost). A login is filled only when you click Fill,
-  and only into the exact site it was saved for.
-* Not included yet: password generator, import/export, changing the master password, sync.
+I like what gaming browsers do. You can cap the memory, put your apps in the sidebar and make it look the way you want. I wanted that in something small, that I could change myself whenever an idea came up. So Ferrox began as a window with tabs, and grew one feature and one bug at a time. My friends use it now too, one of them on Linux.
 
-## AI assist: usage and privacy
+## What it does
 
-Off by default. When you turn it on, each question is sent to Anthropic's API with your own API key,
-so it uses your Anthropic API credits (not a Claude chat subscription). Only the text you type is sent.
-Answers are capped at about 400 tokens and there is a daily question limit (default 20). Real charges are
-shown only in the Anthropic Console. The key is stored unencrypted in `%APPDATA%\ferrox\settings.json`.
+**For gaming**
+- Steam sales and events on the start page, with a countdown
+- Alerts when a game you follow goes on sale, or a new game is free to keep
+- Game mode: when a Steam game starts, background tabs sleep and Ferrox uses less internet
+- Price history, reviews and Steam Deck links on Steam game pages
+- Limits for memory and network use
 
-## Updates
-
-Ferrox updates itself on Windows and Linux (`src/update.rs`). It looks at the newest GitHub release of the repo in `update-repo.txt` 12 seconds after starting and every four hours, downloads the file for its system, checks it (size, GitHub's SHA-256 when given, file type; on Linux also that the program starts) and installs it when Ferrox closes, or at once with the **Update** button. Settings > Updates: Automatic, Ask me first, Off.
+**For every day**
+- Sidebar apps: Discord, Twitch, YouTube and any site you add
+- Ad and tracker blocker, cookie banner hiding, HTTPS-only mode
+- Password vault that is locked with your own master password
+- Picture-in-picture, split view, workspaces, notes and a reading list
+- Bookmarks import from Opera, Opera GX, Chrome, Edge, Brave and Vivaldi
 
-Only a normally installed copy replaces itself, not one started from `target/`. After three failed installs of the same version it is only offered as a download. Whoever can publish releases in that repo can update every copy, so protect the GitHub account with two-factor login.
+**To make it yours**
+- Animated themes such as Neon City, Code Rain and Frutiger Aero, or make your own
+- A start page you can rearrange
+- 🙏 *Pray to Gabe. The discounts will come.*
 
-To ship an update:
+## Install
 
-1. Raise the number in `revision.txt` (and, for a major update only, `version` in `Cargo.toml` and `AppVersion` in `installer.iss`), and rewrite `WHATS_NEW` in `src/ui.html`.
-2. Run `build-installer.ps1`.
-3. On GitHub, create a **new** release tagged with the full number, like `v0.2.0.13`, and attach `Ferrox-Setup.exe` and `Ferrox-linux-x86_64.tar.gz`. Keep those names: the updater looks for them.
+**Windows 10 or 11:** download and run `Ferrox-Setup.exe`. Windows may show a blue "Windows protected your PC" warning, because the installer isn't signed. If you got it from this page, choose **More info**, then **Run anyway**.
 
-## Sidebar sites and the side panel
+**Linux (64-bit, made on Ubuntu 24.04):**
+```
+tar -xzf Ferrox-linux-x86_64.tar.gz
+cd Ferrox-linux-x86_64
+./install.sh
+```
 
-- Click the **+** under the sidebar icons to add, remove and reorder sites (Facebook, Messenger, Instagram, X, TikTok, WhatsApp, Telegram, Spotify, Netflix, Discord, Twitch, YouTube, Reddit, Gmail, Pinterest, LinkedIn, Claude, or any address). Icons are each site's own favicon; a letter shows if it can't load.
-- A click opens the site in a **resizable side panel** on the left (drag the divider; the width is remembered). The header has reload, open in current tab, open in new tab and close. Clicking the same icon again closes it. The pin button docks the panel (page shifts right) or lets it float over the page (it closes when you click the page or switch tabs); the home button returns to the site's start page. A number on the icon shows unread "(N)" counts from the page title.
-- Settings > "Sidebar icons open in" switches between side panel, current tab and new tab. Ctrl+click or middle-click always opens a new tab.
+After that, Ferrox updates itself. If a new version has a problem, **Settings > Updates > Go back one version** puts the last one back.
 
-## Privacy and security
+## Privacy
 
-Open it from the padlock in the address bar.
-- **Private tab** (Ctrl+Shift+N): own in-private session, no history, no saved passwords, never put to sleep, not restored next start.
-- **HTTPS-only mode**, **tracking-link cleaner** (utm_, fbclid, gclid...), **Do-Not-Track / Global Privacy Control** signal, **pop-up blocker**.
-- **Permission blocks** for camera, microphone, location and notifications; everything else asks the normal Windows way.
-- **Clear data on exit**: history and tabs are cleared when you close; cookies and cache are cleared at the next start.
-- **App lock** (Ctrl+Shift+L): needs the password vault; Ferrox asks for the master password at start.
-- **Picture-in-picture**: hover a video and press the PiP button, or press Alt+P.
+Your bookmarks, history, passwords and notes stay on your computer. Ferrox has no account and collects nothing about you. The start page asks Steam, GamerPower and the news sites you pick for their public lists.
 
-Honest limits: Ferrox cannot block all third-party cookies or stop fingerprinting (the Windows web view doesn't allow it). The Do-Not-Track/GPC signal is set by script on the page, so a few sites may not see it. Changes to pop-up, signal and PiP settings apply to pages opened afterwards.
+## Found a bug?
 
-## Picture-in-picture, side panel options (v3.1)
+In Ferrox, open **Settings > Updates > Make a problem report**, read the file, and add it to a [new issue](https://github.com/Bumpy258/Ferrox-Release/issues).
 
-- **PiP** (button over a video, or Alt+P; press again or Esc to close): Windows' web view has no built-in picture-in-picture, so Ferrox opens its own small always-on-top window. It reopens the page there at the same moment, showing only the player (on YouTube and Twitch the whole player, so the site's own CC and controls work). Move the mouse over the window for see-through buttons (100/75/50/30%). The original video is paused. Videos that need you to be on the page (some live streams, DRM) may not carry over.
-- **Unpinned side panel** can be resized: drag its right edge.
-- **Keep panels loaded after closing** (Settings > Side panel, off by default, with a usage warning): closed panels stay running hidden, so chats and music continue and reopening is instant. They use extra memory and CPU; Ferrox unloads them if you hit your RAM limit or after the idle-sleep time, and there is an "Unload all" button.
+## For developers
 
-## Bookmarks: right-click and folders
+[How it works and how to build it](docs/TECHNICAL.md). Websites are shown by the engine your system already has (WebView2 on Windows, WebKitGTK on Linux), so Ferrox stays small.
 
-Right-click a bookmark (on the bar or in the Bookmarks panel, or click its pencil) to open it, open in a new tab, rename, move it to another or a new folder, or delete it. Right-click a folder to rename it, delete it and keep its bookmarks, or delete it with its bookmarks (asks twice). "Speed Dial" can't be renamed.
+## License
 
-## Default browser
-
-The installer registers Ferrox with Windows. In Settings > Default browser, click **Make Ferrox my default browser**; Windows opens its Default apps page and you pick Ferrox for web links (http/https) and .html files. After that, links from other programs open in a tab of the Ferrox that is already running (or start it). Windows doesn't let any app set this silently.
-
-## v4 features
-
-- **Menu** opens as an overlay on top of the page (the page keeps its size, like the floating side panel). Esc, a click on the page or a click on the toolbar closes it.
-- **Search open tabs** (Ctrl+Shift+A): finds tabs by title or address, sleeping ones too.
-- **Tab hover card**: hover a tab for its full title, site and state (sleeping, playing, pinned). It is text only, with no page screenshot.
-- **Workspaces** (Menu > Workspaces): save the open pages as a named set, switch to it (replaces your tabs) or add it.
-- **Downloads**: a spinner on the toolbar button while something downloads, and **Retry** on failed ones. The web view gives no pause or cancel, so those aren't offered.
-- **Find in page** (Ctrl+F): match count (3 of 12), highlight all, match case.
-- **Site settings** (Menu): your per-site zoom/dark/ad choices with Reset, the global permission state, and the "never sleep" list.
-- **Password health** (Passwords, vault unlocked): flags reused and weak passwords. Checked locally in the app; passwords never reach the page.
-- **Clear history by time**: last hour, day, 7 days or all. Cookies and cache can only be cleared all at once (Fer Cleaner).
-- **Fer Control presets**: Gaming, Work, Battery saver set RAM cap, network cap and idle sleep together.
-- **Never sleep sites**: right-click a tab > Never sleep this site (a bell shows on the tab).
-- **Start page background**: a colour or your own picture (Settings).
-- **Zoom badge** in the address bar (click to reset), **Ctrl+click** a link to open it in a background tab, and **Move to side panel** in the tab menu.
-- **Look**: Dark, Light, Match Windows, or Light by day. This changes Ferrox's toolbar and panels; websites and the start page keep their own look.
-
-## Drag and drop
-
-- **Tabs**: drag to reorder (a pinned tab stays in the pinned area; dropping next to a grouped tab joins its group).
-- **Sidebar icons**: drag up or down to reorder.
-- **Bookmarks**: on the bar or in the Bookmarks panel, drag a bookmark onto a folder to file it, drop it before or after another bookmark to reorder, or drop it on the empty bar (or the "No folder" chip) to take it out of a folder. Esc cancels a drag.
-
-## Everyday features (v3)
-
-- **Menu button** (top right): one button that holds New tab, zoom, find, split view, screenshot, reader and dark mode, History, Downloads, Bookmarks, Passwords, AI assist, Fer Control, Fer Cleaner, Privacy, Sidebar sites, Settings, Update and Exit. Settings > Layout can show the old toolbar icons next to it.
-
-- **F logo** (top-left): home, opens Fer Corner. Fer Corner shows a **Speed Dial** of tiles: bookmarks in a folder named "Speed Dial" (or all bookmarks), then your most visited sites.
-- **Bookmark folders**: pick a folder for each bookmark in the Bookmarks panel; folders show as chips on the bookmarks bar.
-- **Tabs**: right-click a tab for pin, mute, duplicate, split view and a colour group. Pinned tabs are small and kept at the left; click a group label to collapse it. **Ctrl+Shift+T** reopens a closed tab. A speaker icon shows a tab playing sound (click to mute); tabs playing sound are never put to sleep.
-- **Split view**: right-click another tab and choose "Show next to the current tab". Click the other half's tab to swap.
-- **Command palette** (Ctrl+K): type a command, a sidebar site or an open tab. Settings > Custom shortcuts lets you bind your own keys.
-- **Per-site settings** (padlock panel): zoom (also remembered when you press Ctrl +/-), pause the ad blocker for the site's own addresses, dark look (Alt+D).
-- **Reader mode** (Alt+R) and **screenshots** (command palette; saved to Pictures\Ferrox).
-- **Import** bookmarks (HTML) and passwords (CSV) from Chrome, Edge or Opera in Settings.
-- **Update**: after "Check now" finds a release with an .exe, "Install now" downloads it from your update repo, runs it and closes Ferrox. The installer isn't code-signed, so only point it at a repo you control.
-
-Limits: mute works by muting the page's own audio/video elements (some players can fight it, and sound inside embedded frames isn't detected). Pausing the ad blocker for a site doesn't unblock third-party ads on it. Screenshots capture what's on screen, so keep the window uncovered. Split view is two pages side by side, not a tiling system.
-
-## Known limits
-
-* No CPU limiter: the CPU number is shown but not enforced.
-* Ad blocking is by domain only (no cosmetic filtering, no EasyList parsing yet).
-* No extensions or profiles yet; no bookmarks bar or folders.
-* Download progress is shown as Downloading/Done (no percentage), and there is no pause or cancel.
-* Proxy and settings code have unit tests (`cargo test`); the window code was written
-  against the wry 0.58 / tao 0.38 APIs but has not been compiled or run yet.
-
-
-## What's new (v5)
-
-- **Import from other browsers**: Settings > "Switch from another browser" finds Opera, Opera GX, Chrome, Edge, Brave and Vivaldi and copies their bookmarks. History and saved passwords are not imported (they are stored in protected formats); use the password CSV import for passwords.
-- **Ctrl+Tab recent tabs**: Ctrl+Tab jumps to the tab you used before; keep pressing to go further back. Ctrl+PageDown / Ctrl+PageUp move left to right. Turn the recent-tab behaviour off in Settings.
-- **Page scripts** (Menu > Page scripts): small CSS or JavaScript snippets that run on the sites you choose. Only add code you trust.
-- **Cookie banner blocker**: hides common "accept cookies" pop-ups (Settings, on by default).
-- **Screenshot an area** (Ctrl+Shift+S): drag to select, then copy and/or save to Pictures\Ferrox.
-- **Side panel floats over the page**: the page no longer shrinks when a side panel is open. Pin keeps the panel open when you click the page or switch tabs.
-
-## Fer Notes (optional)
-
-Settings > "Learn my habits (Fer Notes)", or Menu > Fer Notes. Ferrox counts which sites and features you use (site names only, on this computer, never in private tabs). Simple rules, with no AI, turn the counts into suggestions: add a favourite site to the sidebar, save a morning workspace, switch to follow-the-time appearance, and so on. You can dismiss a suggestion for good, stop tracking a site, export the data (Downloads\ferrox-habits.json) or clear everything. An optional "Summarize with AI" button sends about 500 characters of counts to your AI key, only when you press it, and counts as one AI question.
-
-## Panels float over the page
-
-Settings, Sidebar sites, History, Downloads, Bookmarks, Fer Notes and the other right-hand panels now open as an overlay (like Menu), so the page no longer shrinks. Small right-click menus for bookmarks and tabs still dock at the side. Dragging a bookmark from the Bookmarks panel onto the bookmarks bar no longer works across the two (drag within the bar still does).
-
-## Customizable Fer Corner
-
-Open a new tab and press **Customize** (top right of the Corner).
-
-- Remove or reorder any section (Speed Dial, Game stores, Steam specials, Giveaways, News, Game news, Ambient sound) and bring them back from the "Removed" list. Remove individual store tiles and Speed Dial sites too.
-- Add your own stores or sites, with a colour (Steam is gold and pinned first by default) and your own RSS/Atom feeds (https only).
-- News (BBC topics) and Game news (PC Gamer, GameSpot, Polygon, Rock Paper Shotgun) and Steam specials/top sellers are off by default. Turn them on from "Removed". When on, Ferrox downloads the feeds (cached 15 minutes); it only shows titles, sources and links.
-- Look: accent colour, number of columns, compact spacing.
-- Backup: Export gives text you can copy; Import applies it (it is checked before use). Reset restores the defaults.
-
-## Downloads, panel lock, thinner sidebar
-
-- **Downloads** now show cards with a file icon, size so far, speed, percentage and time left when the server reports the size (otherwise a moving bar). Finished downloads can be opened, shown in their folder or removed one by one. If Windows never reports a download as finished, Ferrox marks it done once the file stops growing. Note: the Fer Control network limiter also slows downloads, so set it to Off if downloads feel slow.
-- **Panels** (Settings, History, Downloads...) have a lock button next to the close button. Unlocked (default), a panel closes when you click anywhere outside it. Locked, it stays open.
-- The left sidebar is thinner (46 px instead of 58 px).
-
-- **Cancel a download**: running downloads have a Cancel button. Windows' browser engine gives apps no direct way to stop a download, so Ferrox closes the download's network connection through its own proxy, refuses that server for about 12 seconds so the browser can't quietly resume, and deletes the partial file. Other connections that were busy at the same moment (for example a video playing in another tab) can be cut too and will reconnect.
-
-## Top bar size
-
-Settings → Theme → **Top bar size** has 7 steps: Super Thinnier, Thinnier, Thin (default), Medium, Thick, Thickier, Super Thick. It scales the tab bar and the address bar row together (buttons, text and the address box too).
-
-## Version
-
-Settings shows `v<version>.<revision>` (for example v0.2.0.1). The updater compares the full number with the newest GitHub release tag. `revision.txt` is a build counter that is bumped for every new zip and reset on a major version.
-
-## Pin and lock on panels
-
-Every panel has two buttons next to the close button. **Lock** (🔒/🔓) decides auto-close: unlocked panels close when you click the page, locked ones stay open. **Pin** (📌) decides shrinking: a pinned panel docks and the page shrinks to make room, an unpinned one floats over the page. This works for the right-hand panels and for the sidebar-site side panel.
-
-An unlocked panel now closes when you click the top bar, a tab, the page, or another app. The app itself decides this, so it no longer depends on what the page script thinks is open.
-
-Unlocked panels are also watched natively on Windows: if another app takes the foreground, or you click anywhere in the Ferrox window outside the panel, the panel closes, even if the page scripts missed it. Coming back to Ferrox re-syncs every view.
-
-## Panels: one Pin button (replaces Lock)
-
-Every panel has a single 📌 button, like Opera GX. **Pinned:** the panel docks, the page shrinks to make room, and the panel stays open. **Unpinned:** it floats over the page and closes when you click the page, the top bar or another app. The old Lock button is gone; panels you had locked start out pinned.
-
-## v0.2.0.6 additions
-
-- **Mute all tabs:** Menu > "Mute or unmute all tabs" (or Ctrl+K). Right-click a tab > "Always mute <site>" keeps a site muted; the list is in Settings.
-- **Address bar shortcuts:** type `yt funny cats`, `g`, `w`, `gh`, `r`, `a` or `steam`, a space, then your words. Edit the list in Settings > Browsing.
-- **Print or save as PDF:** Ctrl+P or Menu. Pick "Microsoft Print to PDF" in the print window to save a PDF.
-- **Reading list:** Menu > Reading list, or "Add to reading list". Stored in `reading.json` next to your settings.
-- **Right-click menus** for tabs and bookmarks now float over the page like every other panel and return to the panel they came from.
-
-## Windows and Linux (v0.2.0.7)
-
-One source tree, two packages.
-
-- **Windows:** `build-installer.ps1` builds `installer\Ferrox-Setup.exe` (WebView2).
-- **Linux (Ubuntu/Debian, x86_64):** `build-linux.sh` builds `Ferrox-linux-x86_64.tar.gz` (WebKitGTK). It holds the app, `install.sh`, `uninstall.sh`, a `.desktop` file and an icon. See `linux/README-linux.md`.
-
-Both go on the same GitHub release. Each system's Update button picks its own file: `.exe` on Windows, `.tar.gz` on Linux. 
-
-    gh release upload v0.2.0 installer\Ferrox-Setup.exe --repo Bumpy258/Ferrox-Release --clobber
-    gh release upload v0.2.0 Ferrox-linux-x86_64.tar.gz --repo Bumpy258/Ferrox-Release --clobber
-
-Linux differences: runs through X11/XWayland; panels do not close when you switch to another app; PiP opacity is a no-op; screenshots need ImageMagick (or maim/scrot) and copying them needs xclip or wl-clipboard; unshowable files (zips, installers) are saved as downloads.
-
-## v0.2.0.11 additions
-
-- **Big ad list:** about 90,000 hosts from [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT), downloaded to `blocklist.txt` in the settings folder and refreshed weekly. Switch in Fer Cleaner.
-- **Suggested passwords** on sign-up forms (follows the "offer to save passwords" setting).
-- **Backup and restore** in Settings. A restore is applied at the next start; replaced files are kept as `.old`.
-- **History search** covers everything saved (3,000 visits).
-- **What's new** opens once after an update. Rewrite `WHATS_NEW` in `src/ui.html` for every release.
-- **Volume per tab** in the tab's right-click menu. Works on video and audio elements, not on sites that mix sound themselves (some games).
-- **Heaviest tabs** in Fer Control (Windows): script memory as reported by the page.
-- **Extensions** (Windows, experimental, off by default): unzipped Chrome extensions in `extensions` in the settings folder.
-
-## v0.2.0.12 additions
-
-- **Themes** (Menu > Themes): nine themes, eight of them animated, plus the five colours. A theme is a `Look` (8 colours and an animation) in `settings.json`; the list is `THEMES` in `src/ui.html`, and the animations are `FX` in `src/corner.html`.
-- **Theme maker:** four colours and an animation. Share a theme as a `.ferrox-theme.json` file. Files from others are reduced to plain colours and a known animation name.
-- **Animations** (Off, Calm, Full) run on the start page only, at about 30 pictures a second. They pause when the tab is hidden, Ferrox is minimised or (Windows) another app is in front, and respect the system's "reduce motion" setting.
-- **Memory button** on side panels: keep that site loaded after closing. Replaces the switch in Settings.
-- **Bookmarks bar:** folders open as dropdowns with site icons, icon-only bookmarks, a >> button for what doesn't fit, and the star opens an editor for name and folder.
-
-## v0.2.0.14 additions
-
-- **Shorter Menu and Settings:** the Menu keeps the everyday things and has two lists, This page and More tools. Settings has groups (`SET_CATS` in `src/ui.html`, by card title) and a search box. A new settings card must be added to a group; a test checks this.
-- **Update pop-up** (`TOAST_HTML`), once per version, never while Ferrox is not in front.
-- **Linux:** X11 errors about windows that just closed no longer end the program (`survive_x_errors`).
-
-## v0.2.0.15: Steam
-
-- **Game mode** (Fer Control): while a Steam game runs, background tabs sleep, animations stop, the network cap applies and updates wait. `NOT_GAMES` lists Steam apps that don't count.
-- **Helper buttons** on Steam game pages: SteamDB, IsThereAnyDeal, Steam reviews, ProtonDB, PCGamingWiki. Switch in Settings > Browsing.
-- **Linux:** the RAM number no longer counts threads as programs.
-
-## v0.2.0.16: Steam events and calmer news
-
-- **Steam events banner** on the start page (`EVENTS` in `src/corner.html`): dates come from Valve's public calendar. Add the next ones there when Valve announces them. The meme messages (`MEMES`) can be switched off in Customize.
-- **Game news** replaced My Steam games: official Steam news of the four games you played last, or of a few popular games without Steam. Other sites are off until picked in Customize. "Hide drama headlines" (`DRAMA`) and your own blocked words go by whole words in the headline; they cannot judge what an article says.
-- An older start page setup is changed once (`v: 3` in the setup).
-- **Dots in the Menu** (`news()` in `src/ui.html`): update, password to save, downloads. Update and download dots go away once that panel was opened, the password dot when it was saved or dismissed.
-- **Settings group** is stored as `set_cat`, because the Menu and the floating panel are separate web views.
-
-## v0.2.0.17: sign-in windows
-
-- Popups with a size (Sign in with Google and similar) open as a small window that stays linked to the page, instead of a tab that could never report back (`is_popup`, on Linux `linux_popups`). Links and windows without a size still open as tabs. On Windows it is WebView2's own popup window; pages can only open one shortly after a click or key press.
-
-## Releases
-
-Change `revision.txt` and `NOTES.md` on `main`. GitHub Actions (`.github/workflows/release.yml`) tests and builds both systems and makes a draft release. Publish the draft to send it to everyone. If that version is already out, it makes a `-test` draft instead.
-
-## Tests
-
-    cargo test
-    cd tests/ui && npm install && npm test
-
-The first runs the Rust tests, the second clicks through the UI pages in a simulated browser.
+[MIT](LICENSE). Ferrox is a hobby project. It isn't connected to Opera, Valve, Epic Games or any other company named here.

@@ -44,7 +44,7 @@ const sp=d.querySelector("a.sp");ok(sp&&sp.href.endsWith("/app/10")&&sp.textCont
 // accent
 const acc=[...d.querySelectorAll("#cpanel select")][0];acc.value="gold";acc.onchange();ok(d.documentElement.style.getPropertyValue("--ac")==="#ffc83d","accent colour");
 // export / import / sanitize
-const ta=d.querySelector("#cpanel textarea");[...d.querySelectorAll("#cpanel .btn")].find(b=>b.textContent==="Export").click();const ex=JSON.parse(ta.value);ok(ex.stores.length>=7,"export");
+const ta=d.querySelector('#cpanel textarea[placeholder^="Press Export"]');[...d.querySelectorAll("#cpanel .btn")].find(b=>b.textContent==="Export").click();const ex=JSON.parse(ta.value);ok(ex.stores.length>=7,"export");
 ta.value=JSON.stringify({stores:[{id:"x",name:"Evil",url:"javascript:alert(1)"},{id:"y",name:"Fine",url:"https://fine.com",color:"nope"}],feeds:[{name:"A",url:"http://x.com"}],ui:{accent:"<script>"},news:{count:999}});
 [...d.querySelectorAll("#cpanel .btn")].find(b=>b.textContent==="Import").click();const s2=saved(sent);ok(s2.stores.length===1&&s2.stores[0].name==="Fine"&&s2.stores[0].color===""&&s2.feeds.length===0&&s2.ui.accent==="crimson"&&s2.news.count===12,"import is sanitized");
 // load from Rust
