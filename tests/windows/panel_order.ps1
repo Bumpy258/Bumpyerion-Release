@@ -37,8 +37,12 @@ Start-Sleep 3
 $p = Start-Process $exe -PassThru
 Start-Sleep 20
 $p.Refresh(); $h = $p.MainWindowHandle
-[W]::Click($h, 22, 196); Start-Sleep 6
-$first = [W]::Order($h)
+# The first click can come too early on a slow machine.
+foreach ($try in 1..4) {
+  [W]::Click($h, 22, 196); Start-Sleep 7
+  $first = [W]::Order($h)
+  if ($first[0] -like "440x*") { break }
+}
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/chat3" -Wait; Start-Sleep 8
 $page = [W]::Order($h)
 [W]::Click($h, 22, 196); Start-Sleep 5
