@@ -46,7 +46,7 @@ After that, Ferrox updates itself. If a new version has a problem, **Settings > 
 
 ## Privacy
 
-Your bookmarks, history, passwords and notes stay on your computer. Ferrox has no account and collects nothing about you. The start page asks Steam, GamerPower and the news sites you pick for their public lists.
+Your bookmarks, history, passwords and notes stay on your computer. Ferrox has no account and collects nothing about you. The start page asks Steam, GamerPower and the news sites you pick for their public lists. Search suggestions send what you type in the address bar to Google; you can turn that off in Settings.
 
 ## Found a bug?
 
