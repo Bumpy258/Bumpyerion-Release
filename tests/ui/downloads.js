@@ -13,4 +13,11 @@ d.querySelector("[data-dlrm='4']").click();ok(sent.some(m=>m.cmd==="dl_remove"&&
 ok(d.querySelector("[data-dlcancel='1']")&&!d.querySelector("[data-dlcancel='5']"),"cancel button on running download only; hidden while cancelling");
 ok(t.includes("Cancelling"),"cancelling status");
 d.querySelector("[data-dlcancel='1']").click();ok(sent.some(m=>m.cmd==="dl_cancel"&&m.id===1),"cancel posts");
+{
+  const S={tabs:[],settings:{},stats:{},blocked:0,awake:0,status:"",version:"1",downloads:[{id:7,name:"a (1).zip",done:false,ok:false,retry:true,size:5,total:10,speed:0,same:"<b>a</b>.zip"},{id:8,name:"gone.pdf",done:true,ok:true,gone:true,retry:true,size:9,total:9}]};
+  dom.window.ferrox.state(S);const c=[...d.querySelectorAll(".dlc")];
+  ok(/You already have <b>a<\/b>\.zip/.test(c[0].textContent),"same name: asks, name as plain text");
+  d.querySelector("[data-same='7']").click();d.querySelector("[data-both='7']").click();ok(sent.filter(m=>m.cmd==="dl_same"&&m.id===7).map(m=>m.replace).join()==="true,false","replace or keep both");
+  ok(/Deleted/.test(c[1].textContent)&&c[1].classList.contains("gone")&&!c[1].querySelector("[data-open],[data-show]")&&/Download again/.test(c[1].textContent),"deleted file is marked and can be downloaded again");
+}
 process.exit(0);

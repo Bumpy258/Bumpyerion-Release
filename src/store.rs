@@ -435,6 +435,36 @@ pub fn filename_from_url(url: &str) -> String {
 }
 
 /// `name`, or `name (1)`, `name (2)`... if it already exists in `dir`.
+/// The file in `dir` that a download called `name` would clash with. The web engine has usually
+/// already turned "a.zip" into "a (1).zip" by the time we hear about it, so that is undone first,
+/// unless the address itself has the number in it.
+pub fn same_name(dir: &Path, name: &str, url: &str) -> Option<PathBuf> {
+    let is_file = |p: &Path| std::fs::symlink_metadata(p).map_or(false, |m| m.is_file());
+    let p = Path::new(name);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if let Some((base, n)) = stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
+        let numbered = !base.is_empty() && !n.is_empty() && n.len() < 4 && n.chars().all(|c| c.is_ascii_digit());
+        let file = url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
+        if numbered && !file.contains(&format!("({n})")) && !file.to_lowercase().contains(&format!("%28{n}%29")) {
+            let old = dir.join(match p.extension().and_then(|e| e.to_str()) {
+                Some(e) => format!("{base}.{e}"),
+                None => base.to_string(),
+            });
+            if is_file(&old) {
+                return Some(old);
+            }
+        }
+    }
+    let old = dir.join(name);
+    is_file(&old).then_some(old)
+}
+
+/// Put a finished download in the place of an older file, in one step. When that fails (the old
+/// file is open in another program, for example) both files stay as they are.
+pub fn replace_file(new: &Path, old: &Path) -> bool {
+    new != old && new.is_file() && std::fs::rename(new, old).is_ok()
+}
+
 pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
@@ -471,6 +501,27 @@ pub fn is_risky_ext(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn downloads_with_the_same_name() {
+        let d = std::env::temp_dir().join(format!("ferrox-same-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("folder")).unwrap();
+        std::fs::write(d.join("a.zip"), "old").unwrap();
+        let hit = |n: &str, u: &str| super::same_name(&d, n, u).map(|p| p.file_name().unwrap().to_string_lossy().to_string());
+        assert_eq!(hit("a.zip", ""), Some("a.zip".into()));
+        assert_eq!(hit("a (1).zip", "https://x.com/a.zip?k=1"), Some("a.zip".into()), "renamed by the engine");
+        assert_eq!(hit("a (1).zip", "https://x.com/a%20(1).zip"), None, "really called that");
+        assert_eq!(hit("a (1).zip", "https://x.com/a%20%281%29.zip"), None);
+        assert_eq!(hit("b.zip", ""), None);
+        assert_eq!(hit("b (1).zip", ""), None);
+        assert_eq!(hit("folder", ""), None, "never a folder");
+        std::fs::write(d.join("a (1).zip"), "new").unwrap();
+        assert!(super::replace_file(&d.join("a (1).zip"), &d.join("a.zip")));
+        assert!(std::fs::read_to_string(d.join("a.zip")).unwrap() == "new" && !d.join("a (1).zip").exists());
+        assert!(!super::replace_file(&d.join("gone.zip"), &d.join("a.zip")) && !super::replace_file(&d.join("a.zip"), &d.join("a.zip")));
+        assert_eq!(std::fs::read_to_string(d.join("a.zip")).unwrap(), "new");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn config_files_survive_damage_and_restore() {
         let dir = std::env::temp_dir().join(format!("ferrox-store-{}", std::process::id()));

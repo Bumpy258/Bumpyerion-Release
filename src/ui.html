@@ -181,6 +181,7 @@
   .dlc .bd { flex: 1; min-width: 0; }
   .dlc .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dlc .st { color: var(--dim); font-size: 11.5px; margin-top: 3px; }
+  .dlc.gone { opacity: .75; } .dlc.gone .nm { text-decoration: line-through; color: var(--dim); }
   .dlc.bad .st { color: #ff7a6b; }
   .dlc .bar { height: 5px; border-radius: 3px; background: var(--bg2); margin-top: 8px; overflow: hidden; }
   .dlc .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .5s; }
@@ -941,6 +942,9 @@
   // Shown once after an update. Rewrite this list for every release.
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const WHATS_NEW = [
+    ["Replace or keep both", "When a download has the same name as a file you have, Ferrox asks what to do."],
+    ["Deleted files are marked", "The Downloads list shows when a file is gone, with a button to download it again."],
+    ["No more empty tabs", "A link that only starts a download takes you back to the page you were on."],
     ["Sale alerts", "Press \"Tell me when on sale\" on a game's Steam page. Ferrox shows a pop-up when the price drops."],
     ["Free game alerts", "A pop-up when a new game is free to keep. Pick your stores in Settings, Browsing."],
     ["Pray to Gabe", "The start page messages are bigger, click for the next one, and you can add your own in Customize."],
@@ -1335,11 +1339,11 @@
           if (d.cancelled) { st = "Cancelling..."; bar = ""; } else
           st = d.size ? [known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size), d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...";
           if (!d.cancelled) bar = known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : `<div class="bar ind"><i></i></div>`;
-        } else st = d.ok ? "Done" + (d.size ? " · " + fmtB(d.size) : "") : d.cancelled ? "Cancelled" : "Failed";
-        const acts = (d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
+        } else st = d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? "Done" + (d.size ? " · " + fmtB(d.size) : "") : d.cancelled ? "Cancelled" : "Failed";
+        const acts = (d.gone ? (d.retry ? `<button class="act" data-retry="${d.id}">Download again</button>` : "") : d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
           (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "") +
           (d.done ? `<button class="act" data-dlrm="${d.id}" title="Remove from the list">&#10005;</button>` : "");
-        return `<div class="dlc ${!d.done ? "run" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="st">${st}</div>${bar}</div><div class="acts">${acts}</div></div>`;
+        return `<div class="dlc ${!d.done ? "run" : d.gone ? "gone" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="st">${st}</div>${bar}${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="st">You already have ${esc(d.same)}</div><div class="acts" style="justify-content:flex-start;margin-top:4px"><button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
       };
       const run = dl.filter(d => !d.done), fin = dl.filter(d => d.done);
       html = `<h2>Downloads <span id="xp">&#10005;</span></h2>` + (dl.length
@@ -1368,7 +1372,9 @@
           <div class="row"><span>Learn my habits (Fer Notes)</span>${toggle(!!se.habits, "habits")}</div>
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Fer Notes.</small>
           <div class="row"><span>Hide cookie banners</span>${toggle(se.cookie_banners !== false, "cookie_banners")}</div>
-          <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small></div>
+          <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
+          <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
+          <small class="dim">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
         <div class="card"><h3>Steam</h3>
           <div class="row"><span>Helper buttons on game pages</span>${flagSw("steam_tools")}</div>
           <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Fer Control. Sales and official news of your games are on the start page.</small>
@@ -1511,6 +1517,9 @@
     if (q("#whats")) q("#whats").onclick = () => togglePanel("whatsnew");
     if (q("#clean")) q("#clean").onclick = () => post({ cmd: "clean" });
     el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
+    el.querySelectorAll("[data-same]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.same, replace: true }));
+    el.querySelectorAll("[data-both]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.both, replace: false }));
+    if (q("#samename")) q("#samename").onchange = (e) => post({ cmd: "set", same_name: e.target.value });
     el.querySelectorAll("[data-dlrm]").forEach(b => b.onclick = () => post({ cmd: "dl_remove", id: +b.dataset.dlrm }));
     el.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => post({ cmd: "dl_retry", id: +b.dataset.retry }));
     el.querySelectorAll("[data-edit]").forEach(d => d.onclick = (e) => { e.stopPropagation(); openBmMenu({ type: "bm", url: d.dataset.edit }); });

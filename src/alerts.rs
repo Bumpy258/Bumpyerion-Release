@@ -30,13 +30,26 @@ pub struct Alerts {
     free_seen: Option<Vec<u64>>,
 }
 
-/// A small pop-up. An empty `url` means: open a start page.
+/// What the button of a pop-up does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Go {
+    /// Open this page; empty: a start page.
+    Page(String),
+    Settings,
+    Update,
+    /// Let this download replace the older file with the same name.
+    Replace(u32),
+}
+
+/// A small pop-up.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
     pub title: String,
     pub text: String,
+    /// The two buttons.
     pub go: &'static str,
-    pub url: String,
+    pub no: &'static str,
+    pub act: Go,
 }
 
 /// The game a Steam store address belongs to.
@@ -89,7 +102,8 @@ impl Alerts {
                     title: format!("{} is {percent}% off", short(&g.name, 34)),
                     text: if g.price.is_empty() { "On sale on Steam.".into() } else { format!("Now {} on Steam.", g.price) },
                     go: "Open Steam page",
-                    url: format!("https://store.steampowered.com/app/{}/", g.id),
+                    no: "Later",
+                    act: Go::Page(format!("https://store.steampowered.com/app/{}/", g.id)),
                 });
             }
             g.percent = percent;
@@ -124,11 +138,11 @@ impl Alerts {
             [] => None,
             [(g, store)] => {
                 let url = g["open_giveaway_url"].as_str().filter(|u| crate::feed_url_ok(u)).unwrap_or("");
-                Some(Note { title: "Free to keep".into(), text: format!("{} ({store})", short(g["title"].as_str().unwrap_or("A game"), 60)), go: "Get it", url: url.into() })
+                Some(Note { title: "Free to keep".into(), text: format!("{} ({store})", short(g["title"].as_str().unwrap_or("A game"), 60)), go: "Get it", no: "Later", act: Go::Page(url.into()) })
             }
             many => {
                 let names = many.iter().take(3).map(|(g, _)| short(g["title"].as_str().unwrap_or(""), 26)).collect::<Vec<_>>().join(", ");
-                Some(Note { title: format!("{} new free games", many.len()), text: names, go: "Show them", url: String::new() })
+                Some(Note { title: format!("{} new free games", many.len()), text: names, go: "Show them", no: "Later", act: Go::Page(String::new()) })
             }
         }
     }
@@ -149,7 +163,7 @@ mod tests {
         assert!(a.prices(&price(440, 20)).is_empty(), "already on sale when you followed it");
         assert!(a.prices(&price(440, 20)).is_empty() && a.prices("").is_empty() && a.prices(r#"{"440":{"success":false}}"#).is_empty());
         let n = a.prices(&price(440, 50));
-        assert!(n.len() == 1 && n[0].title == "Team Game is 50% off" && n[0].text.contains("$4.99") && n[0].url.ends_with("/app/440/"));
+        assert!(n.len() == 1 && n[0].title == "Team Game is 50% off" && n[0].text.contains("$4.99") && n[0].act == Go::Page("https://store.steampowered.com/app/440/".into()));
         assert!(a.prices(&price(440, 50)).is_empty());
         assert!(a.prices(r#"{"440":{"success":true,"data":[]}}"#).is_empty(), "no price");
         assert_eq!(a.prices(&price(440, 10)).len(), 1, "a new sale later");
@@ -166,7 +180,7 @@ mod tests {
         assert!(a.free(&list(vec![g(1, "PC, Steam")]), &stores).is_none(), "the first look only remembers");
         assert!(a.free(&list(vec![g(1, "PC, Steam"), g(2, "PC, GOG")]), &stores).is_none(), "another store");
         let n = a.free(&list(vec![g(3, "PC, Epic Games Store"), g(1, "PC, Steam")]), &stores).unwrap();
-        assert!(n.text == "Game 3 (Epic Games Store)" && n.url.starts_with("https://"));
+        assert!(n.text == "Game 3 (Epic Games Store)" && matches!(&n.act, Go::Page(u) if u.starts_with("https://")));
         assert!(a.free(&list(vec![g(3, "PC, Epic Games Store")]), &stores).is_none());
         assert_eq!(a.free(&list(vec![g(4, "Steam"), g(5, "Steam")]), &stores).unwrap().title, "2 new free games");
         assert!(a.free(&list(vec![g(6, "Steam")]), &[]).is_none());

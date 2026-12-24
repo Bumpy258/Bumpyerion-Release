@@ -252,7 +252,7 @@ button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--o
   var D = window.__init || {}, L = D.look || {}, send = function (a) { window.ipc.postMessage(a); }, $ = function (i) { return document.getElementById(i); };
   ['bg', 'bg2', 'line', 'fg', 'dim', 'accent'].forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(L[k] || '')) document.documentElement.style.setProperty('--' + k, L[k]); });
   if (L.accent) { var c = [1, 3, 5].map(function (i) { return parseInt(L.accent.substr(i, 2), 16); }); document.documentElement.style.setProperty('--on', c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110 ? '#000' : '#fff'); }
-  $('h').textContent = D.title; $('s').textContent = D.text; $('go').textContent = D.go;
+  $('h').textContent = D.title; $('s').textContent = D.text; $('go').textContent = D.go; $('no').textContent = D.no;
   $('go').onclick = function () { send('go'); }; $('no').onclick = function () { send('no'); };
 })();
 </script>"#;
@@ -431,6 +431,7 @@ const TAB_SCRIPT: &str = r#"
   document.addEventListener('pointerdown', function () {
     var n = Date.now(); if (n - lastClick > 300) { lastClick = n; send({ k: 'page_click' }); }
   }, true);
+  if (/^(https?|file):$/.test(location.protocol)) send({ k: 'shown' });
   if (CFG.gpc) {
     try {
       Object.defineProperty(navigator, 'globalPrivacyControl', { value: true });
@@ -882,7 +883,8 @@ enum UserEvent {
     /// A tab asked to open a new window (target=_blank / window.open).
     OpenUrl(String),
     /// A download started: (source url, destination path).
-    DlStart(String, PathBuf),
+    /// (tab, address, file, older file with the same name)
+    DlStart(u32, String, PathBuf, Option<PathBuf>),
     /// A download finished: (source url, path, success).
     DlDone(String, Option<PathBuf>, bool),
     /// The size a download will have, when the server says (download id, bytes).
@@ -978,6 +980,10 @@ mod fgwatch {
 
 struct Tab {
     id: u32,
+    /// The tab that was in front when a link opened this one.
+    from: Option<u32>,
+    /// A real page has been on screen (the page script reports it).
+    shown: bool,
     title: String,
     /// Empty string means the built-in start page (Fer Corner).
     url: String,
@@ -1023,6 +1029,16 @@ struct Download {
     snap: std::collections::HashMap<u64, u64>,
     cancelled: bool,
     cancelled_at: Option<Instant>,
+    /// The older file with the same name, until it is settled what happens to it.
+    old: Option<PathBuf>,
+    /// The answer to "replace it?". None: not answered, so both stay.
+    replace: Option<bool>,
+}
+
+impl Download {
+    fn gone(&self) -> bool {
+        self.done && self.ok && !self.path.exists()
+    }
 }
 
 /// Delete a half-finished download and its temporary copies.
@@ -1185,6 +1201,10 @@ struct DownloadInfo<'a> {
     total: u64,
     speed: u64,
     cancelled: bool,
+    /// Finished, but the file is no longer there (deleted, moved or renamed).
+    gone: bool,
+    /// The older file with the same name, while "replace it?" is open.
+    same: Option<String>,
     /// Executable-type files can only be revealed, never launched, from the list.
     risky: bool,
 }
@@ -1216,6 +1236,10 @@ struct App {
     /// Which webview last got keyboard focus (Linux), so we only move it when it changes.
     focused: String,
     downloads: Vec<Download>,
+    /// Finished downloads whose file was missing at the last look.
+    dl_gone: Vec<u32>,
+    /// Hidden pages that still belong to a running download.
+    parked: Vec<(u32, WebView)>,
     next_download_id: u32,
     saved_session: Session,
     last_tab_shortcut: Instant,
@@ -1231,8 +1255,7 @@ struct App {
     toast_view: Option<WebView>,
     /// The version (and state) the pop-up was already shown for.
     toast_for: String,
-    /// What the button of the pop-up opens; None: it is about an update.
-    toast_url: Option<String>,
+    toast_act: Option<alerts::Go>,
     /// Pop-ups waiting for their turn.
     notes: Vec<alerts::Note>,
     alerts: alerts::Alerts,
@@ -1696,8 +1719,9 @@ impl App {
                     .unwrap_or_else(|| store::filename_from_url(&src));
                 let dir = store::downloads_dir();
                 let _ = std::fs::create_dir_all(&dir);
-                *path = store::unique_path(&dir, &name);
-                let _ = ev_dl.send_event(UserEvent::DlStart(src, path.clone()));
+                let old = store::same_name(&dir, &name, &src);
+                *path = store::unique_path(&dir, old.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or(&name));
+                let _ = ev_dl.send_event(UserEvent::DlStart(id, src, path.clone(), old));
                 true
             })
             .with_download_completed_handler(move |src, path, ok| {
@@ -1744,6 +1768,8 @@ impl App {
             can_back: false,
             can_forward: false,
             zoom: 1.0,
+            from: None,
+            shown: false,
             private,
             pinned: false,
             group: 0,
@@ -1761,7 +1787,11 @@ impl App {
 
     fn open_tab(&mut self, url: &str, private: bool) {
         let title = if private { "Private tab" } else if url.is_empty() { "Fer Corner" } else { "Loading..." };
+        let from = self.active;
         let id = self.push_tab(title, url, true, private);
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id && !url.is_empty()) {
+            t.from = from;
+        }
         self.activate(id);
     }
 
@@ -2825,22 +2855,23 @@ impl App {
             title: format!("New Ferrox version: v{}", self.upd.version),
             text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Ready. It also installs when you close Ferrox." } else { "Downloaded and ready." }.into(),
             go: if ready { "Restart to update" } else { "Update now" },
-            url: String::new(),
+            no: "Later",
+            act: alerts::Go::Update,
         };
-        self.show_toast(note, true);
+        self.show_toast(note);
     }
 
     /// The next waiting note, when nothing else is on screen.
     fn next_note(&mut self) {
         if self.toast_view.is_none() && !self.notes.is_empty() && !self.hold && !self.locked {
             let n = self.notes.remove(0);
-            self.show_toast(n, false);
+            self.show_toast(n);
         }
     }
 
-    fn show_toast(&mut self, note: alerts::Note, update: bool) {
-        let init = serde_json::json!({ "title": note.title, "text": note.text, "go": note.go, "look": self.settings.look });
-        self.toast_url = if update { None } else { Some(note.url) };
+    fn show_toast(&mut self, note: alerts::Note) {
+        let init = serde_json::json!({ "title": note.title, "text": note.text, "go": note.go, "no": note.no, "look": self.settings.look });
+        self.toast_act = Some(note.act);
         let ev = self.events.clone();
         self.toast_view = new_view(self.ext)
             .with_bounds(self.toast_rect())
@@ -3295,6 +3326,8 @@ impl App {
                 total: d.total,
                 speed: d.speed,
                 cancelled: d.cancelled,
+                gone: d.gone(),
+                same: d.old.as_ref().filter(|_| d.replace.is_none()).and_then(|o| o.file_name()).map(|n| n.to_string_lossy().to_string()),
                 risky: store::is_risky_ext(&d.path),
             })
             .collect();
@@ -3428,6 +3461,12 @@ impl App {
     fn on_tab_msg(&mut self, id: u32, raw: &str) {
         let Ok(msg) = serde_json::from_str::<Value>(raw) else { return };
         let Some(k) = msg["k"].as_str() else { return };
+        if k == "shown" {
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                t.shown = true;
+            }
+            return;
+        }
         if k == "nav" {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                 t.can_back = msg["b"].as_bool().unwrap_or(true);
@@ -4515,6 +4554,11 @@ impl App {
                     self.push_state();
                 }
             }
+            "dl_same" => {
+                if let Some(id) = id {
+                    self.dl_same(id, msg["replace"].as_bool().unwrap_or(false));
+                }
+            }
             "dl_remove" => {
                 if let Some(id) = id {
                     self.downloads.retain(|d| !(d.id == id && d.done));
@@ -4603,6 +4647,9 @@ impl App {
                 }
                 if let Some(v) = msg["free_alerts"].as_array() {
                     s.free_alerts = alerts::STORES.iter().map(|(k, _)| k.to_string()).filter(|k| v.iter().any(|x| x == k.as_str())).collect();
+                }
+                if let Some(v) = msg["same_name"].as_str().filter(|v| ["ask", "replace", "keep"].contains(v)) {
+                    s.same_name = v.to_string();
                 }
                 if let Some(v) = msg["set_cat"].as_str() {
                     s.set_cat = v.chars().take(40).collect();
@@ -4822,6 +4869,61 @@ impl App {
 
     /// Once a second: measure how far each running download has got, and rescue ones whose
     /// "finished" signal never arrived.
+    /// A link that only started a download leaves an empty tab: go back to the page it came from.
+    /// The page behind it stays, hidden, until the download is done, so that nothing cuts it off.
+    fn leave_empty_tab(&mut self, tab: u32, download: u32) {
+        let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab && !t.shown) else { return };
+        let Some(from) = t.from else { return };
+        if let Some(v) = t.view.take() {
+            let _ = v.set_visible(false);
+            self.parked.push((download, v));
+        }
+        let front = self.active == Some(tab);
+        self.close_tab(tab);
+        self.closed.retain(|c| c.url != self.downloads.last().map_or("", |d| d.url.as_str()));
+        if front && self.tabs.iter().any(|t| t.id == from) {
+            self.activate(from);
+        }
+    }
+
+    /// The answer to "replace the file with the same name?". It can come before or after the end.
+    fn dl_same(&mut self, id: u32, replace: bool) {
+        if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
+            d.replace = Some(replace);
+        }
+        self.notes.retain(|n| n.act != alerts::Go::Replace(id));
+        if self.toast_act == Some(alerts::Go::Replace(id)) {
+            self.toast_act = None;
+            self.toast_view = None;
+        }
+        self.dl_swap(id);
+        self.push_state();
+    }
+
+    /// Put a complete download in the place of the older file, if that was the answer.
+    fn dl_swap(&mut self, id: u32) {
+        let Some(d) = self.downloads.iter_mut().find(|d| d.id == id && d.done) else { return };
+        if !d.ok {
+            d.old = None; // failed or cancelled: the older file is untouched
+            self.notes.retain(|n| n.act != alerts::Go::Replace(id));
+            if self.toast_act == Some(alerts::Go::Replace(id)) {
+                self.toast_act = None;
+                self.toast_view = None;
+            }
+        } else if d.replace == Some(true) {
+            let Some(old) = d.old.take() else { return };
+            let name = old.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let msg = if store::replace_file(&d.path, &old) {
+                d.path = old;
+                d.name = name.clone();
+                format!("Replaced {name}")
+            } else {
+                format!("Couldn't replace {name} (is it open?), so both are kept")
+            };
+            self.set_status(msg);
+        }
+    }
+
     fn track_downloads(&mut self) -> bool {
         let mut changed = false;
         for d in self.downloads.iter_mut().filter(|d| !d.done) {
@@ -4878,8 +4980,19 @@ impl App {
         if self.ext && self.ticks == 10 {
             let _ = std::fs::remove_file(store::config_dir().join("extensions-starting"));
         }
+        let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.id).collect();
+        self.parked.retain(|(id, _)| busy.contains(id));
         if self.track_downloads() {
+            let done: Vec<u32> = self.downloads.iter().filter(|d| d.done && d.old.is_some()).map(|d| d.id).collect();
+            done.into_iter().for_each(|id| self.dl_swap(id));
             self.push_state();
+        } else if self.panel_open && self.panel_name == "downloads" && self.ticks % 2 == 0 {
+            // Notice files that were deleted (or brought back) in the file manager.
+            let gone = self.downloads.iter().filter(|d| d.gone()).map(|d| d.id).collect();
+            if gone != self.dl_gone {
+                self.dl_gone = gone;
+                self.push_state();
+            }
         }
         if self.settings.habits {
             self.habit_flush();
@@ -5615,6 +5728,8 @@ fn main() -> wry::Result<()> {
         reading: store::load_json("reading.json"),
         focused: String::new(),
         downloads: Vec::new(),
+        dl_gone: Vec::new(),
+        parked: Vec::new(),
         next_download_id: 1,
         saved_session: session.clone(),
         last_tab_shortcut: Instant::now(),
@@ -5626,9 +5741,9 @@ fn main() -> wry::Result<()> {
         upd_restart: false,
         toast_view: None,
         toast_for: String::new(),
-        toast_url: None,
+        toast_act: None,
         notes: if crashed {
-            vec![alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", url: "settings".into() }]
+            vec![alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings }]
         } else {
             Vec::new()
         },
@@ -5891,7 +6006,9 @@ fn main() -> wry::Result<()> {
                         app.new_tab(&url);
                     }
                 }
-                UserEvent::DlStart(url, path) => {
+                UserEvent::DlStart(tab, url, path, old) => {
+                    // Another download that is still running is not an older file.
+                    let old = old.filter(|o| !app.downloads.iter().any(|d| !d.done && d.path == *o));
                     let name = path
                         .file_name()
                         .and_then(|n| n.to_str())
@@ -5917,8 +6034,24 @@ fn main() -> wry::Result<()> {
                         snap,
                         cancelled: false,
                         cancelled_at: None,
+                        old: old.clone(),
+                        replace: match app.settings.same_name.as_str() {
+                            "replace" => Some(true),
+                            "keep" => Some(false),
+                            _ => None,
+                        },
                     });
+                    if let Some(o) = old.filter(|_| app.settings.same_name != "replace" && app.settings.same_name != "keep") {
+                        app.notes.insert(0, alerts::Note {
+                            title: "You already have this file".into(),
+                            text: o.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                            go: "Replace",
+                            no: "Keep both",
+                            act: alerts::Go::Replace(id),
+                        });
+                    }
                     app.dl_probe_total(id, &fetch_url);
+                    app.leave_empty_tab(tab, id);
                     app.set_status(format!("Downloading {name}"));
                     app.push_state();
                     app.chrome_cmd("downloads");
@@ -5946,7 +6079,9 @@ fn main() -> wry::Result<()> {
                             remove_partial(&d.path);
                         }
                         let msg = if d.cancelled && !ok { format!("Cancelled {}", d.name) } else if ok { format!("Downloaded {}", d.name) } else { format!("Download failed: {}", d.name) };
+                        let id = d.id;
                         app.set_status(msg);
+                        app.dl_swap(id);
                     }
                     app.push_state();
                 }
@@ -5970,22 +6105,20 @@ fn main() -> wry::Result<()> {
                 UserEvent::GameRunning(id) => app.game_changed(id),
                 UserEvent::ToastMsg(what) => {
                     app.toast_view = None;
-                    if let Some(url) = app.toast_url.take() {
-                        if what == "go" {
-                            match url.as_str() {
-                                "settings" => {
-                                    app.settings.set_cat = "Updates".into();
-                                    app.push_state();
-                                    app.chrome_cmd("settings");
-                                }
-                                u => {
-                                    app.open_tab(u, false);
-                                }
-                            }
+                    let yes = what == "go";
+                    match app.toast_act.take() {
+                        Some(alerts::Go::Replace(id)) => app.dl_same(id, yes),
+                        Some(alerts::Go::Page(url)) if yes => app.open_tab(&url, false),
+                        Some(alerts::Go::Settings) if yes => {
+                            app.settings.set_cat = "Updates".into();
+                            app.push_state();
+                            app.chrome_cmd("settings");
                         }
-                    } else if what == "go" {
-                        let cmd = if app.upd.st == "ready" { "update_restart" } else { "update_get" };
-                        app.on_ipc(&serde_json::json!({ "cmd": cmd }).to_string());
+                        Some(alerts::Go::Update) if yes => {
+                            let cmd = if app.upd.st == "ready" { "update_restart" } else { "update_get" };
+                            app.on_ipc(&serde_json::json!({ "cmd": cmd }).to_string());
+                        }
+                        _ => {}
                     }
                 }
                 UserEvent::Update(s) => {

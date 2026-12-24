@@ -302,6 +302,8 @@ pub struct Settings {
     pub steam_tools: bool,
     /// The Settings group that was open last.
     pub set_cat: String,
+    /// A download with a name that is already there: "ask", "replace" or "keep" (both).
+    pub same_name: String,
     /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
     pub free_alerts: Vec<String>,
     pub adblock: bool,
@@ -425,6 +427,7 @@ impl Default for Settings {
             game_net_kbps: 1024,
             steam_tools: true,
             set_cat: String::new(),
+            same_name: "ask".into(),
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             adblock: true,
             ram_limit_mb: 0,

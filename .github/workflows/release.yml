@@ -33,6 +33,9 @@ jobs:
           "Window: '$($p.MainWindowTitle)'  state: $(Get-Content $env:APPDATA\ferrox\running)"
           Get-Process msedgewebview2 | Measure-Object | ForEach-Object { "Web engine processes: $($_.Count)" }
           Stop-Process $p -Force
+      - name: Downloads (empty tab, same file name)
+        shell: pwsh
+        run: ./tests/windows/downloads.ps1
       - name: Install over the last release, and back
         shell: pwsh
         run: |

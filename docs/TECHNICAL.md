@@ -269,6 +269,13 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - **Problem report** (`src/problems.rs`): `problems.log` keeps errors without web addresses or the home folder. The file `running` tells whether the last run closed normally.
 - **Faster downloads on Windows:** feeds and checks use the `curl.exe` that comes with Windows, and PowerShell only when that can't connect.
 
+## v0.2.0.19: downloads
+
+- **Same file name** (`same_name`, `store::same_name`): the web engine renames "a.zip" to "a (1).zip" before Ferrox hears about it, so the original name is worked out first. The older file is replaced in one step after the new one is complete; if that fails, both stay.
+- **Deleted** in the list means the file isn't at its place any more. It is checked while the Downloads panel is open.
+- **No empty tab** (`leave_empty_tab`): pages report that they are on screen (`shown`). A tab that never did and starts a download is closed. Its hidden page lives on until the download ends.
+- `tests/windows/downloads.ps1` checks this with the real program on GitHub.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
