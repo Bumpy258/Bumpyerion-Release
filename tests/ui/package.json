@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "scripts": { "test": "node run.js" },
+  "devDependencies": { "jsdom": "^31.3.0" }
+}

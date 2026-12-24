@@ -1,0 +1,16 @@
+const {src,part}=require("./parts");
+const {JSDOM}=require("jsdom"),fs=require("fs");const ok=(c,m)=>console.log(c?"ok  ":"FAIL",m);
+const sent=[];const dom=new JSDOM(src("ui.html"),{runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){w.ipc={postMessage:m=>sent.push(JSON.parse(m))};w.__ov=true;w.__ovPanel="downloads";w.__ovAsk=null;
+const st={tabs:[],settings:{},stats:{},blocked:0,awake:0,status:"",version:"1",downloads:[{id:1,name:"game.zip",done:false,ok:false,cancelled:false,retry:true,risky:false,size:52428800,total:104857600,speed:5242880},{id:2,name:"movie.mp4",done:false,ok:false,cancelled:false,retry:true,risky:false,size:3000,total:0,speed:0},{id:5,name:"old.iso",done:false,ok:false,cancelled:true,retry:true,risky:false,size:10,total:0,speed:0},{id:3,name:"setup.exe",done:true,ok:true,retry:true,risky:true,size:2000000,total:2000000,speed:0},{id:4,name:"x.pdf",done:true,ok:false,retry:true,risky:false,size:0,total:0,speed:0}],vault:{},logins:[],workspaces:[],scripts:[],pending:null,side:null,kept:[],locked:false,bookmarks:[]};w.__ovState=st}});
+const d=dom.window.document,t=d.querySelector("#panel").textContent;
+ok(t.includes("In progress")&&t.includes("Finished"),"groups");
+ok(t.includes("50.0 MB of 100.0 MB (50%)")&&t.includes("5.0 MB/s")&&t.includes("10 s left"),"progress, speed and time left: "+t.match(/50\.0 MB[^D]*left/));
+ok(d.querySelector(".bar i").style.width==="50%","bar width");
+ok(d.querySelector(".bar.ind"),"unknown size shows moving bar");
+ok(!d.querySelector('[data-open="3"]')&&d.querySelector('[data-show="3"]'),"exe can't be launched, only revealed");
+ok(d.querySelector(".dlc.bad [data-retry]"),"failed has retry");
+d.querySelector("[data-dlrm='4']").click();ok(sent.some(m=>m.cmd==="dl_remove"&&m.id===4),"remove one");
+ok(d.querySelector("[data-dlcancel='1']")&&!d.querySelector("[data-dlcancel='5']"),"cancel button on running download only; hidden while cancelling");
+ok(t.includes("Cancelling"),"cancelling status");
+d.querySelector("[data-dlcancel='1']").click();ok(sent.some(m=>m.cmd==="dl_cancel"&&m.id===1),"cancel posts");
+process.exit(0);

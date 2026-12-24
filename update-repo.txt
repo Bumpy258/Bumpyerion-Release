@@ -1,0 +1,4 @@
+# Put your GitHub repo here as owner/name, then run build-installer.ps1.
+# Everyone who installs that build will get the Update button pointed at this repo's latest release.
+# Leave only comment lines to ship without a default (users can still type a repo in Settings > Updates).
+Bumpy258/Ferrox-Release

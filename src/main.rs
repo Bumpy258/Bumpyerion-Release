@@ -1,0 +1,5881 @@
+//! Ferrox - a gaming-flavoured browser shell in Rust.
+//!
+//! Architecture
+//! ------------
+//! * One `tao` window.
+//! * One "chrome" webview (tabs, address bar, sidebar, panels) rendered from
+//!   `ui.html`, talking to Rust over IPC.
+//! * One child webview per tab, stacked on top of the chrome in the content
+//!   area. Hibernating a tab simply drops its webview.
+//! * All tab traffic goes through a local proxy (`proxy.rs`) that provides the
+//!   ad blocker and the network limiter.
+//! * `store.rs` holds bookmarks, history, the last session and download helpers.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod control;
+mod habits;
+mod privacy;
+mod proxy;
+mod steam;
+mod store;
+mod update;
+mod vault;
+
+use control::{Monitor, SideSite, Settings, Stats};
+use proxy::ProxyState;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use store::{Bookmark, HistoryItem, Session, SessionTab};
+use vault::Vault;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::window::{Window, WindowBuilder};
+use wry::dpi::{LogicalPosition, LogicalSize as WLogicalSize};
+use wry::{
+    NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, ProxyConfig, ProxyEndpoint,
+    Rect, WebView, WebViewBuilder,
+};
+
+/// The GitHub repo (owner/name) baked into this build for updates, from update-repo.txt.
+/// The last number of the version (v0.2.0.N).
+fn revision() -> u32 {
+    include_str!("../revision.txt").trim().parse().unwrap_or(0)
+}
+
+/// For example "0.2.0.13".
+fn full_version() -> String {
+    format!("{}.{}", env!("CARGO_PKG_VERSION"), revision())
+}
+
+/// The lower of two speed caps, where 0 means no cap.
+fn stricter(a: u64, b: u64) -> u64 {
+    if a == 0 || b == 0 { a.max(b) } else { a.min(b) }
+}
+
+fn default_update_repo() -> String {
+    include_str!("../update-repo.txt")
+        .lines()
+        .map(|l| l.trim())
+        .find(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|r| {
+            let mut p = r.split('/');
+            let ok = |x: &str| !x.is_empty() && x.len() <= 100 && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-');
+            matches!((p.next(), p.next(), p.next()), (Some(a), Some(b), None) if ok(a) && ok(b))
+        })
+        .unwrap_or("")
+        .to_string()
+}
+
+const UI_HTML: &str = include_str!("ui.html");
+const CORNER_HTML: &str = include_str!("corner.html");
+
+/// Injected into the top frame of every tab: forwards browser shortcuts that
+/// would otherwise be swallowed by the page, and reports back/forward state.
+/// The Rust side only accepts the fixed set of keys listed in `handle_shortcut`.
+/// The side panel's header strip (floats over the page, like the Menu).
+const HEAD_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
+#h{height:100%;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 6px 0 12px;border-bottom:1px solid var(--line,#2a2a3a);border-right:1px solid var(--line,#2a2a3a)}
+#nm{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lk{color:var(--accent,#ff2d55);font-size:12px}
+button{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--dim,#8a8aa0);cursor:pointer;font-size:14px}
+button:hover{background:var(--bg3,#1c1c27);color:var(--fg,#e8e8f0)}
+button.on{color:var(--accent,#ff2d55)}
+#keep{filter:grayscale(1);opacity:.55}#keep.on{filter:none;opacity:1;background:var(--bg3,#1c1c27)}
+</style><div id="h"><span id="lk"></span><span id="nm"></span>
+<button id="keep">&#129504;</button>
+<button id="pin" title="Pin: dock the panel, shrink the page and keep it open">&#128204;</button>
+<button id="reload" title="Reload">&#10227;</button>
+<button id="tab" title="Open in the current tab">&#8689;</button>
+<button id="newtab" title="Open in a new tab">&#10138;</button>
+<button id="close" title="Close side panel">&#10005;</button></div>
+<script>
+(function () {
+  var D = window.__init || { vars: {} }, send = function (a) { window.ipc.postMessage(JSON.stringify({ a: a })); };
+  Object.keys(D.vars || {}).forEach(function (k) {
+    var v = String(D.vars[k]);
+    if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
+  });
+  ['keep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
+  window.__set = function (s) {
+    document.getElementById('nm').textContent = String(s.name || '');
+    document.getElementById('lk').textContent = s.lock ? '\uD83D\uDD12' : '\u26A0';
+    var kp = document.getElementById('keep');
+    kp.classList.toggle('on', !!s.keep);
+    kp.title = s.keep ? 'Stays loaded after closing: chats stay connected and sound keeps playing, but it uses memory. Click to unload it on close.' : 'Unloads when closed, to save memory. Click to keep it loaded in the background.';
+    document.getElementById('pin').classList.toggle('on', !!s.pinned);
+    document.getElementById('pin').title = s.pinned ? 'Pinned: docked, the page makes room and the panel stays open. Click to unpin.' : 'Unpinned: floats over the page and closes when you click elsewhere. Click to pin.';
+  };
+})();
+</script>"#;
+
+/// Area screenshot: shows the captured page full size, lets you drag a rectangle, and sends
+/// the cropped picture back. Nothing is uploaded anywhere.
+const SHOT_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;user-select:none;font:13px "Segoe UI",system-ui,sans-serif;cursor:crosshair}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#dim{position:fixed;inset:0;background:rgba(0,0,0,.45)}
+#sel{position:fixed;display:none;border:1px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.5);box-sizing:border-box}
+#bar{position:fixed;display:none;gap:6px;background:#14141c;border:1px solid #333;border-radius:8px;padding:6px;cursor:default}
+#bar button{background:#1c1c27;color:#e8e8f0;border:1px solid #3a3a4a;border-radius:6px;padding:5px 12px;cursor:pointer}
+#bar button:hover{border-color:#ff2d55}
+#hint{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#14141ccc;color:#e8e8f0;padding:6px 14px;border-radius:14px}
+</style><canvas id="c"></canvas><div id="dim"></div><div id="sel"></div><div id="hint">Drag to choose an area. Click for the whole page. Esc cancels.</div>
+<div id="bar"><button id="bc">Copy</button><button id="bs">Save</button><button id="bb">Copy and save</button><button id="bx">Cancel</button></div>
+<script>
+(function () {
+  var send = function (o) { window.ipc.postMessage(JSON.stringify(o)); };
+  var cv = document.getElementById('c'), sel = document.getElementById('sel'), bar = document.getElementById('bar'), dim = document.getElementById('dim');
+  var img = new Image(), r = null, a = null, done = false;
+  img.onload = function () { cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext('2d').drawImage(img, 0, 0); };
+  img.src = window.__shot || '';
+  var norm = function (x1, y1, x2, y2) { return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }; };
+  var show = function () {
+    sel.style.display = 'block'; sel.style.left = r.x + 'px'; sel.style.top = r.y + 'px'; sel.style.width = r.w + 'px'; sel.style.height = r.h + 'px';
+  };
+  var finish = function () {
+    done = true; document.getElementById('hint').style.display = 'none';
+    bar.style.display = 'flex';
+    bar.style.left = Math.max(6, Math.min(r.x, innerWidth - bar.offsetWidth - 6)) + 'px';
+    var below = r.y + r.h + 8; bar.style.top = (below + 44 > innerHeight ? Math.max(6, r.y - 44) : below) + 'px';
+  };
+  document.addEventListener('mousedown', function (e) {
+    if (e.button !== 0 || bar.contains(e.target)) return;
+    if (done) { done = false; bar.style.display = 'none'; sel.style.display = 'none'; dim.style.display = 'block'; }
+    a = { x: e.clientX, y: e.clientY }; r = norm(a.x, a.y, a.x, a.y);
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!a || done) return; r = norm(a.x, a.y, e.clientX, e.clientY);
+    if (r.w > 3 || r.h > 3) { dim.style.display = 'none'; show(); }
+  });
+  document.addEventListener('mouseup', function (e) {
+    if (!a || done) return; r = norm(a.x, a.y, e.clientX, e.clientY); a = null;
+    if (r.w < 6 || r.h < 6) r = { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    dim.style.display = 'none'; show(); finish();
+  });
+  var crop = function (save, copy) {
+    var sx = cv.width / innerWidth, sy = cv.height / innerHeight;
+    var out = document.createElement('canvas'); out.width = Math.max(1, Math.round(r.w * sx)); out.height = Math.max(1, Math.round(r.h * sy));
+    out.getContext('2d').drawImage(cv, Math.round(r.x * sx), Math.round(r.y * sy), out.width, out.height, 0, 0, out.width, out.height);
+    send({ k: 'crop', data: out.toDataURL('image/png'), save: save, copy: copy });
+  };
+  document.getElementById('bc').onclick = function () { crop(false, true); };
+  document.getElementById('bs').onclick = function () { crop(true, false); };
+  document.getElementById('bb').onclick = function () { crop(true, true); };
+  document.getElementById('bx').onclick = function () { send({ k: 'cancel' }); };
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') send({ k: 'cancel' });
+    else if (e.key === 'Enter' && done) crop(true, true);
+  }, true);
+})();
+</script>"#;
+
+/// The Menu overlay. It only draws the list it is given and reports clicks; Rust and the
+/// browser UI do the rest. Text goes in with textContent, never as HTML.
+const MENU_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
+#w{height:100%;box-sizing:border-box;overflow-y:auto;padding:6px 0;border-left:1px solid var(--line,#2a2a3a);animation:var(--glide,none)}
+@keyframes glide{from{transform:translateX(28px);opacity:0}}
+.mi{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;cursor:pointer;gap:12px}
+.mi:hover{background:var(--bg3,#1c1c27)}
+kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-radius:6px;padding:2px 7px;font:11px system-ui;color:var(--dim,#8a8aa0)}
+.sep{height:1px;background:var(--line,#2a2a3a);margin:6px 0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent,#ff2d55);margin-left:8px;vertical-align:1px}
+.bk{justify-content:flex-start;height:32px;box-sizing:border-box}.bk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk img{filter:drop-shadow(0 0 1px #fff)}.bk img,.bk i{width:16px;height:16px;flex:none;border-radius:4px}.bk i{background:var(--line,#2a2a3a);font:700 10px/16px system-ui;text-align:center}
+.drop{border:1px solid var(--line,#2a2a3a)!important;animation:none!important}
+.mz{display:flex;gap:4px;align-items:center}
+.mz button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:6px;min-width:26px;height:24px;cursor:pointer}
+.mz button:hover{border-color:var(--accent,#ff2d55);color:var(--accent,#ff2d55)}
+</style><div id="w"></div><script>
+(function () {
+  var D = window.__init || { items: [], vars: {} }, send = function (o) { window.ipc.postMessage(JSON.stringify(o)); };
+  Object.keys(D.vars || {}).forEach(function (k) {
+    var v = String(D.vars[k]);
+    if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
+  });
+  if (D.vars && D.vars.glide) document.documentElement.style.setProperty('--glide', 'glide .2s ease-out');
+  var w = document.getElementById('w'), zl = null;
+  if (D.vars && D.vars.drop) w.className = 'drop';
+  (D.items || []).forEach(function (it, i) {
+    var d = document.createElement('div');
+    if (it.sep) { d.className = 'sep'; }
+    else if (it.zoom) {
+      d.className = 'mi'; d.style.cursor = 'default';
+      var l = document.createElement('span'); l.textContent = 'Zoom'; d.appendChild(l);
+      var z = document.createElement('span'); z.className = 'mz';
+      var mk = function (t, a, title) { var b = document.createElement('button'); b.textContent = t; if (title) b.title = title; b.onclick = function (e) { e.stopPropagation(); send({ k: 'zoom', a: a }); }; z.appendChild(b); };
+      mk('-', 'zoom_out');
+      zl = document.createElement('b'); zl.style.cssText = 'min-width:44px;text-align:center'; zl.textContent = it.zoom + '%'; z.appendChild(zl);
+      mk('+', 'zoom_in'); mk('\u21BA', 'zoom_reset', 'Reset');
+      d.appendChild(z);
+    } else {
+      d.className = 'mi'; d.onclick = function (e) { send({ k: 'pick', i: i, how: e.ctrlKey || e.metaKey ? 'tab' : '' }); };
+      if (it.u !== undefined) {
+        // A bookmark: icon first, middle-click for a new tab, right-click to edit.
+        d.className = 'mi bk'; d.title = it.t || '';
+        d.onauxclick = function (e) { if (e.button === 1) { e.preventDefault(); send({ k: 'pick', i: i, how: 'tab' }); } };
+        d.oncontextmenu = function (e) { e.preventDefault(); send({ k: 'pick', i: i, how: 'edit' }); };
+        var fb = function () { var f = document.createElement('i'); f.textContent = it.f || (it.l || '?').charAt(0).toUpperCase(); return f; };
+        if (/^https?:\/\//.test(it.u)) { var im = document.createElement('img'); im.onerror = function () { im.replaceWith(fb()); }; im.src = it.u; d.appendChild(im); } else d.appendChild(fb());
+      }
+      var s = document.createElement('span'); s.textContent = it.l || ''; d.appendChild(s);
+      if (it.d) { var dt = document.createElement('i'); dt.className = 'dot'; s.appendChild(dt); }
+      if (it.k) { var kb = document.createElement('kbd'); kb.textContent = it.k; d.appendChild(kb); }
+    }
+    w.appendChild(d);
+  });
+  window.__zoom = function (p) { if (zl) zl.textContent = p + '%'; };
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape') send({ k: 'close' }); }, true);
+})();
+</script>"#;
+
+/// The small "new version" note over the bottom right corner of the page.
+const TOAST_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none}
+#t{height:100%;box-sizing:border-box;border:1px solid var(--line,#2a2a3a);border-left:4px solid var(--accent,#ff2d55);padding:12px 14px}
+b{display:block;font-size:14px;margin-bottom:3px}small{color:var(--dim,#8a8aa0);font-size:12px}
+div.r{display:flex;gap:8px;margin-top:10px}
+button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
+button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--on,#000);font-weight:700}
+</style><div id="t"><b id="h"></b><small id="s"></small><div class="r"><button class="p" id="go"></button><button id="no">Later</button></div></div>
+<script>
+(function () {
+  var D = window.__init || {}, L = D.look || {}, send = function (a) { window.ipc.postMessage(a); }, $ = function (i) { return document.getElementById(i); };
+  ['bg', 'bg2', 'line', 'fg', 'dim', 'accent'].forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(L[k] || '')) document.documentElement.style.setProperty('--' + k, L[k]); });
+  if (L.accent) { var c = [1, 3, 5].map(function (i) { return parseInt(L.accent.substr(i, 2), 16); }); document.documentElement.style.setProperty('--on', c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110 ? '#000' : '#fff'); }
+  $('h').textContent = 'New Ferrox version: v' + D.version;
+  $('s').textContent = D.ready ? (D.auto ? 'Downloaded and ready. It also installs when you close Ferrox.' : 'Downloaded and ready.') : 'You can download and install it now.';
+  $('go').textContent = D.ready ? 'Restart to update' : 'Update now';
+  $('go').onclick = function () { send('go'); }; $('no').onclick = function () { send('no'); };
+})();
+</script>"#;
+
+/// Runs inside Ferrox's mini player window: shows only the video (or the whole YouTube/Twitch
+/// player, so captions and controls stay), resumes at the same time, and adds an opacity bar.
+const PIP_SCRIPT: &str = r#"
+(function () {
+  var T = __T__, PAUSED = __PAUSED__, host = location.hostname, seeked = false, bar = null, hideT = 0;
+  var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
+  var vis = function (el, on) { if (el) el.style.setProperty('visibility', on ? 'visible' : 'hidden', on ? 'important' : ''); };
+  var biggest = function () {
+    var best = null, area = 0;
+    [].slice.call(document.querySelectorAll('video')).forEach(function (v) {
+      var r = v.getBoundingClientRect(), a = r.width * r.height;
+      if (a >= area) { best = v; area = a; }
+    });
+    return best;
+  };
+  var isYT = /(^|\.)youtube\.com$/.test(host), isTw = /(^|\.)twitch\.tv$/.test(host);
+  var apply = function () {
+    var v = biggest();
+    if (!v || !document.documentElement) return;
+    var el = (isYT && document.querySelector('#movie_player')) || (isTw && document.querySelector('.video-player')) || v;
+    var de = document.documentElement;
+    de.style.setProperty('visibility', 'hidden');
+    de.style.setProperty('overflow', 'hidden', 'important');
+    if (document.body) { document.body.style.setProperty('overflow', 'hidden', 'important'); document.body.style.setProperty('background', '#000', 'important'); }
+    de.style.setProperty('background', '#000', 'important');
+    var st = el.style;
+    ['position:fixed', 'top:0', 'left:0', 'width:100vw', 'height:100vh', 'max-width:none', 'max-height:none', 'margin:0', 'z-index:2147483000', 'background:#000', 'visibility:visible'].forEach(function (p) {
+      var a = p.split(':'); st.setProperty(a[0], a[1], 'important');
+    });
+    if (el === v) { v.style.setProperty('object-fit', 'contain', 'important'); v.controls = true; }
+    if (!seeked && v.readyState > 0) {
+      seeked = true;
+      try { if (!isYT && T > 1) v.currentTime = T; } catch (e) {}
+      if (!PAUSED) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+    }
+    if (!bar || !bar.isConnected) mkBar();
+  };
+  var mkBar = function () {
+    bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;top:6px;right:6px;display:flex;gap:4px;z-index:2147483647;opacity:0;transition:opacity .15s;font:12px sans-serif;';
+    bar.style.setProperty('visibility', 'visible', 'important');
+    var mk = function (t, title, fn) {
+      var b = document.createElement('button'); b.textContent = t; b.title = title; b.onclick = fn;
+      b.style.cssText = 'background:#000c;color:#fff;border:1px solid #fff5;border-radius:6px;padding:3px 8px;cursor:pointer;';
+      bar.appendChild(b);
+    };
+    [100, 75, 50, 30].forEach(function (p) { mk(p + '%', 'See-through ' + p + '%', function () { send({ k: 'pip_opacity', v: p / 100 }); }); });
+    mk('\u2715', 'Close', function () { send({ k: 'pip_close' }); });
+    (document.body || document.documentElement).appendChild(bar);
+  };
+  document.addEventListener('mousemove', function () {
+    if (!bar) return; bar.style.opacity = '1'; clearTimeout(hideT);
+    hideT = setTimeout(function () { if (bar) bar.style.opacity = '0'; }, 2200);
+  }, true);
+  setInterval(apply, 700);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') send({ k: 'pip_close' }); }, true);
+})();
+"#;
+
+const TAB_SCRIPT: &str = r#"
+(function () {
+  if (window.top !== window) return;
+  var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
+  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__ };
+  window.__ferKeys = __KEYS__;
+  // Dark look for this page (invert, keeping pictures and video natural).
+  window.__ferDark = function (on) {
+    var el = document.getElementById('__fer_dark');
+    if (on === undefined) on = !el;
+    if (!on) { if (el) el.remove(); return false; }
+    if (!el) {
+      el = document.createElement('style'); el.id = '__fer_dark';
+      el.textContent = 'html{filter:invert(1) hue-rotate(180deg)!important;background:#fff}' +
+        'img,video,picture,canvas,iframe,svg image{filter:invert(1) hue-rotate(180deg)!important}';
+      (document.head || document.documentElement).appendChild(el);
+    }
+    return true;
+  };
+  // Reader mode: clean text and large pictures from the main article, built from text only.
+  window.__ferReader = function () {
+    var old = document.getElementById('__fer_reader');
+    if (old) { old.remove(); document.documentElement.style.overflow = ''; return; }
+    var best = null, bestLen = 0, cands = document.querySelectorAll('article,main,[role=main],section,div');
+    for (var i = 0; i < cands.length && i < 3000; i++) {
+      var ps = cands[i].querySelectorAll(':scope > p, :scope > div > p'), len = 0;
+      for (var j = 0; j < ps.length; j++) len += ps[j].textContent.length;
+      if (len > bestLen) { bestLen = len; best = cands[i]; }
+    }
+    if (!best || bestLen < 200) { send({ k: 'reader_fail' }); return; }
+    var box = document.createElement('div'); box.id = '__fer_reader';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;overflow:auto;background:#fbfaf6;color:#222;';
+    var col = document.createElement('div');
+    col.style.cssText = 'max-width:680px;margin:0 auto;padding:48px 24px 96px;font:19px/1.75 Georgia,serif;';
+    var h = document.createElement('h1'); h.textContent = document.title;
+    h.style.cssText = 'font:700 32px/1.25 Georgia,serif;margin:0 0 28px;'; col.appendChild(h);
+    var els = best.querySelectorAll('h1,h2,h3,p,blockquote,li,pre,img'), added = 0;
+    for (var n = 0; n < els.length && added < 600; n++) {
+      var el = els[n];
+      if (el.closest('nav,aside,footer,form,header,button,[role=navigation]')) continue;
+      var tag = el.tagName.toLowerCase(), node = null;
+      if (tag === 'img') {
+        var src = el.currentSrc || el.src;
+        if ((el.naturalWidth || 0) < 300 || !/^(https?:|data:image)/.test(src || '')) continue;
+        node = document.createElement('img'); node.src = src; node.style.cssText = 'max-width:100%;height:auto;margin:16px 0;border-radius:6px;';
+      } else {
+        var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t.length < 2) continue;
+        node = document.createElement(tag === 'li' ? 'p' : tag === 'h1' ? 'h2' : tag);
+        node.textContent = (tag === 'li' ? '\u2022 ' : '') + t;
+        if (tag[0] === 'h') node.style.cssText = 'font:700 24px/1.3 Georgia,serif;margin:28px 0 8px;';
+        else if (tag === 'blockquote') node.style.cssText = 'border-left:4px solid #bbb;margin:16px 0;padding-left:16px;color:#444;';
+        else if (tag === 'pre') node.style.cssText = 'white-space:pre-wrap;font:14px/1.5 monospace;background:#eee;padding:12px;border-radius:6px;';
+        else node.style.cssText = 'margin:0 0 16px;';
+      }
+      col.appendChild(node); added++;
+    }
+    var x = document.createElement('button'); x.textContent = 'Close reader (Esc)';
+    x.style.cssText = 'position:fixed;top:12px;right:16px;padding:8px 14px;border:0;border-radius:8px;background:#222;color:#fff;font:600 13px system-ui;cursor:pointer;';
+    var close = function () { box.remove(); document.documentElement.style.overflow = ''; document.removeEventListener('keydown', esc, true); };
+    var esc = function (ev) { if (ev.key === 'Escape') close(); };
+    x.onclick = close; document.addEventListener('keydown', esc, true);
+    box.appendChild(col); box.appendChild(x); document.documentElement.appendChild(box);
+    document.documentElement.style.overflow = 'hidden';
+  };
+  // Tab mute (by muting the page's own audio and video) and a "playing sound" report.
+  var muted = false, lastAud = null;
+  var applyMute = function () {
+    [].forEach.call(document.querySelectorAll('video,audio'), function (v) {
+      if (muted) { if (!v.muted) { v.__ferM = true; v.muted = true; } }
+      else if (v.__ferM) { v.muted = false; v.__ferM = false; }
+    });
+  };
+  window.__ferMute = function (m) { muted = !!m; applyMute(); };
+  // Per-tab volume: scales what the page asks for. Nothing is patched until you use the slider.
+  var volF = 1, volD = null, volB = new WeakMap(), mediaP = HTMLMediaElement.prototype;
+  var volApply = function (v) { v.volume = v.volume; };
+  window.__ferVol = function (f) {
+    volF = Math.min(1, Math.max(0, +f || 0));
+    if (!volD) {
+      if (volF === 1) return;
+      volD = Object.getOwnPropertyDescriptor(mediaP, 'volume');
+      Object.defineProperty(mediaP, 'volume', { configurable: true, enumerable: true,
+        get: function () { return volB.has(this) ? volB.get(this) : volD.get.call(this); },
+        set: function (x) { volD.set.call(this, x * volF); volB.set(this, +x); } });
+      var play = mediaP.play;
+      mediaP.play = function () { volApply(this); return play.apply(this, arguments); };
+      document.addEventListener('play', function (e) { if (e.target instanceof HTMLMediaElement) volApply(e.target); }, true);
+      // The player's own slider changes the real volume directly.
+      document.addEventListener('volumechange', function (e) {
+        var v = e.target, real = volD.get.call(v);
+        if (Math.abs(real - v.volume * volF) > 0.01) v.volume = real;
+      }, true);
+    }
+    [].forEach.call(document.querySelectorAll('video,audio'), volApply);
+  };
+  window.__ferMem = function () {
+    var m = window.performance && performance.memory;
+    if (m) send({ k: 'mem', mb: Math.round(m.usedJSHeapSize / 1048576) });
+  };
+  setInterval(function () {
+    if (muted) applyMute();
+    var on = false, vs = document.querySelectorAll('video,audio');
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i];
+      if (!v.paused && !v.ended && v.readyState > 2 && v.volume > 0 && (!v.muted || v.__ferM)) { on = true; break; }
+    }
+    if (on !== lastAud) { lastAud = on; send({ k: 'audio', on: on }); }
+  }, 1000);
+  // Speed Dial (the start page asks for its tiles).
+  if (location.href === 'about:blank' || document.title === 'Corner') { /* requested by the page itself */ }
+  var lastClick = 0;
+  document.addEventListener('pointerdown', function () {
+    var n = Date.now(); if (n - lastClick > 300) { lastClick = n; send({ k: 'page_click' }); }
+  }, true);
+  if (CFG.gpc) {
+    try {
+      Object.defineProperty(navigator, 'globalPrivacyControl', { value: true });
+      Object.defineProperty(navigator, 'doNotTrack', { value: '1' });
+    } catch (e) {}
+  }
+  if (CFG.popups) {
+    var realOpen = window.open;
+    window.open = function () {
+      if (navigator.userActivation && !navigator.userActivation.isActive) { send({ k: 'popup_blocked' }); return null; }
+      return realOpen.apply(this, arguments);
+    };
+  }
+  // Picture-in-picture: a small button over videos, and Alt+P.
+  var bestVideo = function () {
+    var best = null, bestScore = 0;
+    [].slice.call(document.querySelectorAll('video')).forEach(function (v) {
+      var r = v.getBoundingClientRect();
+      var w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+      var h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      var score = w * h * (v.paused ? 0.5 : 1);
+      if (score > bestScore) { best = v; bestScore = score; }
+    });
+    return best;
+  };
+  var pipWin = null;
+  var nativePip = function (v) {
+    try { if (v && document.pictureInPictureEnabled && !v.disablePictureInPicture) v.requestPictureInPicture().catch(function () {}); } catch (e) {}
+  };
+  // Ferrox's own PiP window: a copy of the video plus captions copied from the page, and window opacity.
+  var openDocPip = async function (v) {
+    var stream = v.captureStream();
+    var vw = v.videoWidth || 640, vh = v.videoHeight || 360;
+    var pw = await window.documentPictureInPicture.requestWindow({ width: 480, height: Math.max(220, Math.round(480 * vh / vw)) });
+    pipWin = pw;
+    var d = pw.document; d.title = 'Ferrox PiP';
+    var st = d.createElement('style');
+    st.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}' +
+      'video{width:100%;height:100%;object-fit:contain;background:#000}' +
+      '#cap{position:absolute;left:4%;right:4%;bottom:14px;text-align:center;pointer-events:none}' +
+      '#cap span{display:inline-block;background:rgba(0,0,0,.72);color:#fff;padding:3px 10px;border-radius:6px;line-height:1.35;white-space:pre-line}' +
+      '#bar{position:absolute;left:0;right:0;top:0;display:flex;gap:6px;padding:6px;background:linear-gradient(#000c,#0000);opacity:0;transition:opacity .15s}' +
+      'body:hover #bar{opacity:1}' +
+      '#bar button{background:#222c;color:#fff;border:1px solid #fff4;border-radius:6px;padding:3px 9px;cursor:pointer;font-size:12px}' +
+      '#bar button.on{background:#fff;color:#000}.sp{flex:1}';
+    d.head.appendChild(st);
+    var pv = d.createElement('video'); pv.autoplay = true; pv.muted = true; pv.playsInline = true; pv.srcObject = stream;
+    var cap = d.createElement('div'); cap.id = 'cap';
+    var capText = d.createElement('span'); capText.style.display = 'none'; cap.appendChild(capText);
+    var bar = d.createElement('div'); bar.id = 'bar';
+    var ccOn = !!CFG.pipcc, ccSize = CFG.pipsz || 2, op = CFG.pipop || 1, tried = false, opBtns = [];
+    var btn = function (t, title, fn) { var b = d.createElement('button'); b.textContent = t; b.title = title; b.onclick = fn; bar.appendChild(b); return b; };
+    var save = function () { send({ k: 'pip_pref', cc: ccOn, size: ccSize, opacity: op }); };
+    var sizeIt = function () { cap.style.fontSize = [0, 3.2, 4.4, 5.8][ccSize] + 'vw'; };
+    var mark = function () { opBtns.forEach(function (o) { o[1].classList.toggle('on', Math.abs(o[0] / 100 - op) < 0.01); }); };
+    btn('\u23EF', 'Play / pause', function () { if (v.paused) v.play(); else v.pause(); });
+    var ccB = btn('CC', 'Captions on / off', function () { ccOn = !ccOn; ccB.classList.toggle('on', ccOn); poll(); save(); });
+    ccB.classList.toggle('on', ccOn);
+    btn('A-', 'Smaller captions', function () { ccSize = Math.max(1, ccSize - 1); sizeIt(); save(); });
+    btn('A+', 'Larger captions', function () { ccSize = Math.min(3, ccSize + 1); sizeIt(); save(); });
+    var sp = d.createElement('span'); sp.className = 'sp'; bar.appendChild(sp);
+    [100, 75, 50, 30].forEach(function (p) {
+      var b = btn(p + '%', 'Window opacity ' + p + '%', function () { op = p / 100; send({ k: 'pip_opacity', v: op }); mark(); save(); });
+      opBtns.push([p, b]);
+    });
+    d.body.appendChild(pv); d.body.appendChild(cap); d.body.appendChild(bar);
+    sizeIt(); mark();
+    var readCaps = function () {
+      var segs = document.querySelectorAll('.ytp-caption-segment');
+      if (segs.length) return [].map.call(segs, function (s) { return s.textContent; }).join(' ');
+      var ts = [], tr = v.textTracks || [];
+      for (var i = 0; i < tr.length; i++) if (tr[i].kind === 'captions' || tr[i].kind === 'subtitles') ts.push(tr[i]);
+      var act = ts.filter(function (k) { return k.mode !== 'disabled'; });
+      if (!act.length && ts.length && !tried) { tried = true; ts[0].mode = 'hidden'; act = [ts[0]]; }
+      var out = '';
+      act.forEach(function (k) {
+        if (!out && k.activeCues && k.activeCues.length) out = [].map.call(k.activeCues, function (c) { return String(c.text || '').replace(/<[^>]+>/g, ''); }).join('\n');
+      });
+      return out;
+    };
+    var poll = function () {
+      var t = ccOn ? readCaps() : '';
+      capText.textContent = t; capText.style.display = t ? 'inline-block' : 'none';
+    };
+    var timer = setInterval(poll, 300);
+    var closeIt = function () { try { pw.close(); } catch (e) {} };
+    window.addEventListener('pagehide', closeIt);
+    pw.addEventListener('pagehide', function () {
+      clearInterval(timer); pipWin = null; window.removeEventListener('pagehide', closeIt); try { pv.srcObject = null; } catch (e) {}
+    });
+    if (op < 1) setTimeout(function () { send({ k: 'pip_opacity', v: op }); }, 500);
+  };
+  var togglePip = function (v) {
+    try {
+      v = v || bestVideo();
+      send({ k: 'pip_open', url: location.href, t: v ? (v.currentTime || 0) : 0, paused: v ? !!v.paused : false });
+    } catch (e) {}
+  };
+  // Hide cookie consent banners (optional, Settings).
+  if (__COOKIES__) {
+    var BAN = ['#onetrust-consent-sdk', '#onetrust-banner-sdk', '#CybotCookiebotDialog', '#CybotCookiebotDialogBodyUnderlay', '.fc-consent-root', '#didomi-host', '#didomi-popup', '.didomi-popup-backdrop', '#usercentrics-root', '#cookie-law-info-bar', '.cli-modal-backdrop', '.cc-window', '.cc-banner', '#qc-cmp2-container', '[id^="sp_message_container"]', '.osano-cm-window', '.osano-cm-dialog', '.cky-consent-container', '.cky-overlay', '#cmpbox', '#cmpwrapper', '.truste_overlay', '.truste_box_overlay', '#truste-consent-track', '#cookiebanner', '#cookie-banner', '#cookie-notice', '#cookieNotice', '.cookie-banner', '.cookie-notice', '#gdpr-cookie-message', '.gdpr-cookie-notice', '#cookie-consent', '.cookie-consent', '#consent-banner', '.consent-banner', '#CookieConsent', '#cookieconsent', '#tarteaucitronRoot', '#hs-eu-cookie-confirmation', '#iubenda-cs-banner', '.iubenda-cs-container', '#cmp-container-id', '.ot-sdk-container', '#onetrust-pc-sdk', '.evidon-banner', '#_evidon_banner'];
+    var banSel = BAN.join(',');
+    try {
+      var bst = document.createElement('style'); bst.setAttribute('data-ferrox', 'cookies');
+      bst.textContent = banSel + '{display:none !important;visibility:hidden !important}';
+      (document.head || document.documentElement).appendChild(bst);
+    } catch (e) {}
+    var banTries = 0;
+    var banFix = function () {
+      var found = false;
+      try { found = !!document.querySelector(banSel); } catch (e) {}
+      if (found) {
+        // Banners often lock the page from scrolling; give scrolling back.
+        [document.documentElement, document.body].forEach(function (el) {
+          if (el && /hidden|clip/.test(getComputedStyle(el).overflow)) el.style.setProperty('overflow', 'auto', 'important');
+        });
+      }
+      if (++banTries >= 16) clearInterval(banT);
+    };
+    var banT = setInterval(banFix, 500);
+  }
+  // Ctrl+click on a link opens it in a background tab.
+  document.addEventListener('click', function (e) {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.button !== 0) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || !/^https?:/i.test(a.href)) return;
+    e.preventDefault(); e.stopPropagation(); send({ k: 'open_bg', url: a.href });
+  }, true);
+  // Find in page: counts matches, highlights them all, optional match case.
+  var fnd = { q: '', mc: false, marks: [], cur: -1 };
+  var fndStyle = function () {
+    if (document.getElementById('__ferfs')) return;
+    var st = document.createElement('style'); st.id = '__ferfs';
+    st.textContent = 'mark.__ferm{background:#ffe14d !important;color:#000 !important;border-radius:2px}mark.__ferm.__fercur{background:#ff8c1a !important}mark.__ferm.__ferhide{background:transparent !important;color:inherit !important}';
+    (document.head || document.documentElement).appendChild(st);
+  };
+  var fndClear = function () {
+    fnd.marks.forEach(function (m) {
+      var p = m.parentNode; if (!p) return;
+      while (m.firstChild) p.insertBefore(m.firstChild, m);
+      p.removeChild(m); p.normalize();
+    });
+    fnd.marks = []; fnd.cur = -1; fnd.q = '';
+  };
+  window.__ferFindClear = function () { fndClear(); };
+  window.__ferFind = function (q, mc, all, step) {
+    try {
+      fndStyle();
+      if (q !== fnd.q || mc !== fnd.mc) {
+        fndClear(); fnd.q = q; fnd.mc = mc;
+        var needle = mc ? q : q.toLowerCase();
+        var w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+          acceptNode: function (n) {
+            var p = n.parentNode; if (!p || !n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            var t = p.nodeName; if (/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT|SELECT|OPTION)$/.test(t) || p.closest('mark.__ferm')) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        var nodes = [], n; while ((n = w.nextNode()) && nodes.length < 20000) nodes.push(n);
+        for (var i = 0; i < nodes.length && fnd.marks.length < 2000; i++) {
+          var node = nodes[i], text = node.nodeValue, hay = mc ? text : text.toLowerCase(), from = 0, at, pieces = [];
+          while ((at = hay.indexOf(needle, from)) !== -1 && fnd.marks.length + pieces.length < 2000) { pieces.push(at); from = at + needle.length; }
+          for (var j = pieces.length - 1; j >= 0; j--) {
+            var r = node.splitText(pieces[j]); r.splitText(needle.length);
+            var mk = document.createElement('mark'); mk.className = '__ferm';
+            r.parentNode.insertBefore(mk, r); mk.appendChild(r); fnd.marks.unshift(mk);
+          }
+        }
+        fnd.marks.sort(function (a, b) { return (a.compareDocumentPosition(b) & 4) ? -1 : 1; });
+        fnd.cur = -1;
+      }
+      var n2 = fnd.marks.length;
+      if (!n2) { send({ k: 'find_res', n: 0, i: 0 }); return; }
+      if (fnd.cur < 0) fnd.cur = 0; else if (step) fnd.cur = (fnd.cur + step + n2) % n2;
+      fnd.marks.forEach(function (m, i) {
+        m.classList.toggle('__fercur', i === fnd.cur);
+        m.classList.toggle('__ferhide', !all && i !== fnd.cur);
+      });
+      var c = fnd.marks[fnd.cur]; if (c && c.scrollIntoView) c.scrollIntoView({ block: 'center', inline: 'nearest' });
+      send({ k: 'find_res', n: n2, i: fnd.cur + 1 });
+    } catch (e) {}
+  };
+  // A drag handle on the right edge of the side panel, so a floating (unpinned) panel can be resized.
+  if (CFG.side) {
+    var grip = null, drag = null, lastSend = 0;
+    var mkGrip = function () {
+      if ((grip && grip.isConnected) || !document.body) return;
+      grip = document.createElement('div');
+      grip.title = 'Drag to resize';
+      grip.style.cssText = 'position:fixed;top:0;right:0;width:7px;height:100%;z-index:2147483647;cursor:col-resize;background:rgba(128,128,128,.28);';
+      grip.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+        drag = { x: e.screenX, w: window.innerWidth };
+      });
+      grip.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        var n = Date.now();
+        if (n - lastSend > 30) { lastSend = n; send({ k: 'side_resize', w: drag.w + (e.screenX - drag.x), f: false }); }
+      });
+      grip.addEventListener('pointerup', function (e) {
+        if (!drag) return;
+        send({ k: 'side_resize', w: drag.w + (e.screenX - drag.x), f: true }); drag = null;
+      });
+      document.body.appendChild(grip);
+    };
+    document.addEventListener('DOMContentLoaded', mkGrip); window.addEventListener('load', mkGrip);
+    setInterval(mkGrip, 1000);
+  }
+  if (CFG.pip && document.pictureInPictureEnabled !== false) {
+    var pipBtn = null, pipVideo = null, pipTimer = null;
+    var ensureBtn = function () {
+      if (pipBtn) return pipBtn;
+      pipBtn = document.createElement('div');
+      pipBtn.textContent = 'PiP';
+      pipBtn.title = 'Picture-in-picture (Alt+P)';
+      pipBtn.style.cssText = 'position:fixed;z-index:2147483647;display:none;padding:5px 10px;border-radius:8px;' +
+        'background:rgba(20,20,28,.88);color:#fff;font:600 12px system-ui,sans-serif;cursor:pointer;' +
+        'border:1px solid rgba(255,255,255,.3);user-select:none;';
+      pipBtn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation(); togglePip(pipVideo); pipBtn.style.display = 'none';
+      }, true);
+      (document.body || document.documentElement).appendChild(pipBtn);
+      return pipBtn;
+    };
+    document.addEventListener('mousemove', function (e) {
+      if (!document.body) return;
+      var vs = document.querySelectorAll('video'), hit = null;
+      for (var i = 0; i < vs.length; i++) {
+        var r = vs[i].getBoundingClientRect();
+        if (r.width > 200 && r.height > 120 && e.clientX >= r.left && e.clientX <= r.right &&
+            e.clientY >= r.top && e.clientY <= r.bottom) { hit = vs[i]; break; }
+      }
+      var b = ensureBtn();
+      if (hit && !hit.disablePictureInPicture) {
+        pipVideo = hit;
+        var r2 = hit.getBoundingClientRect();
+        b.style.left = Math.max(4, Math.min(innerWidth - 70, r2.right - 70)) + 'px';
+        b.style.top = Math.max(4, r2.top + 10) + 'px';
+        b.style.display = 'block';
+        clearTimeout(pipTimer);
+        pipTimer = setTimeout(function () { b.style.display = 'none'; }, 2500);
+      } else if (e.target !== b) { b.style.display = 'none'; }
+    }, true);
+  }
+  window.addEventListener("keydown", function (e) {
+    var k = null, c = e.ctrlKey || e.metaKey;
+    var combo = (c ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + (e.shiftKey ? 'shift+' : '') + String(e.key || '').toLowerCase();
+    var ks = window.__ferKeys || [];
+    for (var q = 0; q < ks.length; q++) {
+      if (ks[q].combo === combo) { e.preventDefault(); e.stopPropagation(); send({ k: ks[q].action }); return; }
+    }
+    if (e.altKey && !c && !e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); e.stopPropagation(); send({ k: 'reader' }); return; }
+    if (e.altKey && !c && !e.shiftKey && e.key.toLowerCase() === 'd') { e.preventDefault(); e.stopPropagation(); send({ k: 'dark' }); return; }
+    if (CFG.pip && e.altKey && !c && !e.shiftKey && e.key.toLowerCase() === "p") {
+      e.preventDefault(); e.stopPropagation(); togglePip(); return;
+    }
+    if (c && !e.shiftKey && !e.altKey) {
+      switch (e.key.toLowerCase()) {
+        case "t": k = "newtab"; break;
+        case "w": k = "close"; break;
+        case "l": k = "focus_url"; break;
+        case "f": k = "find"; break;
+        case "d": k = "bookmark"; break;
+        case "h": k = "history"; break;
+        case "j": k = "downloads"; break;
+        case "r": k = "reload"; break;
+        case "=": case "+": k = "zoom_in"; break;
+        case "-": k = "zoom_out"; break;
+        case "0": k = "zoom_reset"; break;
+        case "tab": k = "next_tab"; break;
+        case "k": k = "palette"; break;
+        case "p": k = "print"; break;
+        case "pagedown": k = "strip_next"; break;
+        case "pageup": k = "strip_prev"; break;
+      }
+    } else if (c && e.shiftKey && !e.altKey) {
+      var kk = e.key.toLowerCase();
+      if (kk === "tab") k = "prev_tab";
+      else if (kk === "n") k = "private_tab";
+      else if (kk === "l") k = "lock_app";
+      else if (kk === "t") k = "reopen";
+      else if (kk === "a") k = "tab_search";
+      else if (kk === "s") k = "screenshot_area";
+    }
+    else if (e.key === "F5") { k = "reload"; }
+    else if (e.key === "F6") { k = "focus_url"; }
+    else if (e.altKey && e.key === "ArrowLeft") { k = "back"; }
+    else if (e.altKey && e.key === "ArrowRight") { k = "forward"; }
+    if (k) { e.preventDefault(); e.stopPropagation(); send({ k: k }); }
+  }, true);
+  function nav() {
+    var n = window.navigation;
+    send({ k: "nav", b: n ? n.canGoBack : true, f: n ? n.canGoForward : true });
+  }
+  // Sign-in capture: the page only reports what was typed; Rust decides what to do.
+  function grab(root) {
+    var pw = root.querySelector('input[type=password]');
+    if (!pw || !pw.value) return null;
+    var inputs = [].slice.call(root.querySelectorAll('input'));
+    var idx = inputs.indexOf(pw), user = '';
+    for (var i = idx - 1; i >= 0; i--) {
+      var t = (inputs[i].type || 'text').toLowerCase();
+      if ((t === 'text' || t === 'email' || t === 'tel') && inputs[i].value) { user = inputs[i].value; break; }
+    }
+    return { u: user, p: pw.value };
+  }
+  function cred(root) { var c = grab(root); if (c) send({ k: 'cred', u: c.u, p: c.p }); }
+  document.addEventListener('submit', function (e) {
+    cred(e.target && e.target.querySelector ? e.target : document);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.type === 'password') cred(e.target.form || document);
+  }, true);
+  // Handy links on Steam game pages.
+  var app = CFG.steam && /^(store\.steampowered|steamcommunity)\.com$/.test(location.hostname) && /^\/app\/(\d+)/.exec(location.pathname);
+  if (app) document.addEventListener('DOMContentLoaded', function () {
+    var id = app[1], bar = document.createElement('div');
+    bar.id = '__fersteam';
+    bar.style.cssText = 'all:initial;position:fixed;left:16px;bottom:16px;z-index:2147483000;display:flex;gap:6px;align-items:center;background:#0e141bf2;border:1px solid #6cb8ee66;border-radius:12px;padding:7px 9px;box-shadow:0 6px 22px #000a;font:12px system-ui,sans-serif';
+    [['Price history', 'https://steamdb.info/app/' + id + '/', 'SteamDB: price history and player numbers'],
+      ['Best price', 'https://isthereanydeal.com/steam/app/' + id + '/', 'IsThereAnyDeal: the cheapest legal store right now'],
+      ['Reviews', 'https://steamcommunity.com/app/' + id + '/reviews/', 'All player reviews'],
+      ['Deck and Linux', 'https://www.protondb.com/app/' + id, 'ProtonDB: does it run on Steam Deck and Linux?'],
+      ['Fixes', 'https://www.pcgamingwiki.com/api/appid.php?appid=' + id, 'PCGamingWiki: settings and fixes']].forEach(function (l) {
+      var a = document.createElement('a'); a.textContent = l[0]; a.href = l[1]; a.title = l[2]; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.style.cssText = 'all:initial;font:600 12px system-ui,sans-serif;color:#dfe9f2;background:#1e2a37;border-radius:8px;padding:6px 10px;cursor:pointer';
+      bar.appendChild(a);
+    });
+    var x = document.createElement('span'); x.textContent = '\u2715'; x.title = 'Hide on this page (turn off in Settings)';
+    x.style.cssText = 'all:initial;color:#8ea4b8;cursor:pointer;padding:2px 5px;font:12px system-ui'; x.onclick = function () { bar.remove(); };
+    bar.appendChild(x); document.body.appendChild(bar);
+  });
+  // "Suggest password" on sign-up forms.
+  var newPw = function (el) {
+    var ac = (el.autocomplete || '').toLowerCase();
+    if (/current-password|one-time-code/.test(ac)) return false;
+    return /new-password/.test(ac) || (el.form || document).querySelectorAll('input[type=password]').length > 1;
+  };
+  var makePw = function (n) {
+    var abc = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%*-', s; // 64 characters
+    do {
+      s = [].map.call(crypto.getRandomValues(new Uint8Array(n)), function (b) { return abc[b & 63]; }).join('');
+    } while (!/[a-z]/.test(s) || !/[A-Z]/.test(s) || !/[2-9]/.test(s) || !/[^a-zA-Z0-9]/.test(s));
+    return s;
+  };
+  var sug = null, sugDrop = function () { if (sug) { sug.remove(); sug = null; } };
+  if (CFG.pwgen) {
+    document.addEventListener('focusin', function (e) {
+      var el = e.target;
+      if (sug && el === sug.__for) return;
+      sugDrop();
+      if (!el || el.tagName !== 'INPUT' || el.type !== 'password' || el.value || !newPw(el)) return;
+      var r = el.getBoundingClientRect();
+      sug = document.createElement('button'); sug.type = 'button'; sug.__for = el;
+      sug.textContent = 'Suggest a strong password';
+      sug.style.cssText = 'all:initial;position:fixed;z-index:2147483647;left:' + Math.max(4, r.left) + 'px;top:' + Math.min(innerHeight - 40, r.bottom + 4) +
+        'px;background:#1c1c26;color:#fff;border:1px solid #ff2d55;border-radius:8px;padding:8px 12px;font:13px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 16px #0008';
+      sug.addEventListener('mousedown', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+      sug.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        if (sug.__done) { sugDrop(); return; }
+        var max = el.maxLength > 0 ? el.maxLength : 99, pw = makePw(Math.max(8, Math.min(18, max)));
+        var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        [].forEach.call((el.form || document).querySelectorAll('input[type=password]'), function (x) {
+          if (!newPw(x)) return;
+          set.call(x, pw); x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        try { navigator.clipboard.writeText(pw).catch(function () {}); } catch (x) {}
+        sug.__done = true;
+        sug.textContent = pw + '   (filled in and copied; Ferrox asks to save it when you sign up)';
+      });
+      (document.body || document.documentElement).appendChild(sug);
+    }, true);
+    window.addEventListener('scroll', sugDrop, true);
+    document.addEventListener('submit', sugDrop, true);
+  }
+  if (window.navigation) window.navigation.addEventListener("currententrychange", nav);
+  window.addEventListener("load", nav);
+  document.addEventListener("DOMContentLoaded", nav);
+  nav();
+})();
+"#;
+
+/// Fills a saved login into the current page. `__U__` and `__P__` are replaced by
+/// JSON string literals. It only runs when the user clicks Fill for this exact site.
+const FILL_SCRIPT: &str = r#"
+(function (u, p) {
+  function setv(el, v) {
+    var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    d.set.call(el, v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  var inputs = [].slice.call(document.querySelectorAll('input'));
+  var pw = document.querySelector('input[type=password]');
+  var user = null;
+  var end = pw ? inputs.indexOf(pw) : inputs.length;
+  for (var i = end - 1; i >= 0; i--) {
+    var t = (inputs[i].type || 'text').toLowerCase();
+    if (t === 'text' || t === 'email' || t === 'tel') { user = inputs[i]; break; }
+  }
+  if (!user && !pw) user = document.querySelector('input[autocomplete=username],input[type=email],input[type=text]');
+  if (user && u) setv(user, u);
+  if (pw) setv(pw, p);
+})(__U__, __P__);
+"#;
+
+// Layout, in logical pixels.
+const SIDEBAR_W: f64 = 46.0;
+// Heights of the toolbar rows (must match ui.html).
+const BOOKMARKS_H: f64 = 32.0;
+const PANEL_W: f64 = 340.0;
+/// Id used for the left side panel's webview in events (tabs start at 1).
+const SIDE_BASE: u32 = 1_000_000_000;
+
+fn is_side(id: u32) -> bool {
+    id >= SIDE_BASE
+}
+const SIDE_HEAD_H: f64 = 36.0;
+const HANDLE_W: f64 = 6.0;
+/// Gap between the two halves of a split view.
+const SPLIT_GAP: f64 = 4.0;
+
+const HISTORY_CAP: usize = 3000;
+
+#[derive(Debug)]
+enum UserEvent {
+    /// Message from the chrome webview.
+    Ipc(String),
+    /// Message from a tab (shortcuts, back/forward state).
+    TabMsg(u32, String),
+    /// A tab's title changed.
+    Title(u32, String),
+    /// A tab started loading a URL.
+    Url(u32, String),
+    /// A tab finished loading a URL.
+    Loaded(u32, String),
+    /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
+    Load(u32, String),
+    /// A tab asked to open a new window (target=_blank / window.open).
+    OpenUrl(String),
+    /// A download started: (source url, destination path).
+    DlStart(String, PathBuf),
+    /// A download finished: (source url, path, success).
+    DlDone(String, Option<PathBuf>, bool),
+    /// The size a download will have, when the server says (download id, bytes).
+    DlTotal(u32, u64),
+    /// A screenshot finished: (file, success).
+    Shot(PathBuf, bool),
+    /// Quit the app (after handing over to an installer).
+    Quit,
+    /// A tab asked for the mini player window: (tab id, json).
+    Pip(u32, String),
+    /// Message from the mini player window.
+    PipMsg(String),
+    /// A link opened from another program (default browser) or a second launch.
+    External(String),
+    /// Message from the overlay menu window.
+    MenuMsg(String),
+    /// Message from the side panel's header strip.
+    HeadMsg(String),
+    /// A downloaded feed for the Corner page: (tab, key, text).
+    CornerFeed(u32, String, String),
+    /// An area screenshot was captured (file, ok).
+    AreaShot(PathBuf, bool),
+    /// Message from the area-screenshot overlay.
+    ShotMsg(String),
+    /// 1 Hz housekeeping tick.
+    Tick,
+    /// Another app took the foreground (Windows).
+    FgBlur,
+    /// Ferrox is the foreground app again.
+    FgBack,
+    /// Installed Steam games for a start page.
+    Games(u32, Vec<steam::Game>),
+    /// A Steam game started (its id) or stopped (0).
+    GameRunning(u32),
+    ToastMsg(String),
+    /// News about a Ferrox update.
+    Update(update::Status),
+    /// The big ad list finished loading: (worked, the user asked for it).
+    Blocklist(bool, bool),
+}
+
+/// Watches the real Windows foreground window, so an unpinned panel closes when you switch to
+/// another app, and every view is re-synced when you come back.
+#[cfg(windows)]
+mod fgwatch {
+    use super::UserEvent;
+    use std::time::Duration;
+    use tao::event_loop::EventLoopProxy;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
+    }
+
+    fn ours() -> bool {
+        unsafe {
+            let h = GetForegroundWindow();
+            if h == 0 {
+                return false;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            pid == std::process::id()
+        }
+    }
+
+    pub fn spawn(tx: EventLoopProxy<UserEvent>) {
+        std::thread::spawn(move || {
+            let mut was_ours = true;
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                let now_ours = ours();
+                // Only report a change that lasts, so a brief hand-off can't close a panel.
+                if now_ours != was_ours {
+                    std::thread::sleep(Duration::from_millis(150));
+                    if ours() == now_ours {
+                        let ev = if now_ours { UserEvent::FgBack } else { UserEvent::FgBlur };
+                        if tx.send_event(ev).is_err() {
+                            break;
+                        }
+                        was_ours = now_ours;
+                    }
+                }
+            }
+        });
+    }
+}
+
+struct Tab {
+    id: u32,
+    title: String,
+    /// Empty string means the built-in start page (Fer Corner).
+    url: String,
+    view: Option<WebView>,
+    last_active: Instant,
+    can_back: bool,
+    can_forward: bool,
+    zoom: f64,
+    /// Private tabs use an in-private session and leave no history, session or saved passwords.
+    private: bool,
+    pinned: bool,
+    /// 0 = none, 1..=6 coloured group.
+    group: u8,
+    muted: bool,
+    /// A video or audio element in the page is playing sound.
+    audible: bool,
+    /// 0.0 to 1.0, set in the tab's right-click menu.
+    vol: f64,
+    /// Script memory the page reports (MB), only while Fer Control is open.
+    mem: u64,
+}
+
+impl Tab {
+    fn hibernated(&self) -> bool {
+        self.view.is_none()
+    }
+}
+
+struct Download {
+    id: u32,
+    url: String,
+    name: String,
+    path: PathBuf,
+    done: bool,
+    ok: bool,
+    size: u64,
+    total: u64,
+    speed: u64,
+    last_size: u64,
+    last_at: Instant,
+    idle_since: Instant,
+    /// Open connections (and their byte counts) when the download began.
+    snap: std::collections::HashMap<u64, u64>,
+    cancelled: bool,
+    cancelled_at: Option<Instant>,
+}
+
+/// Delete a half-finished download and its temporary copies.
+/// Endings browsers give a file while it is still downloading (WebView2, then WebKitGTK).
+const PART_EXTS: [&str; 4] = [".partial", ".crdownload", ".download", ".wkdownload"];
+
+fn remove_partial(path: &std::path::Path) {
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        for ext in PART_EXTS {
+            let _ = std::fs::remove_file(path.with_file_name(format!("{name}{ext}")));
+        }
+    }
+    let _ = std::fs::remove_file(path);
+}
+
+/// Pages can ask for background tabs without a real click, so: one per 0.3 s, 20 per minute.
+fn allow_bg_open(recent: &mut Vec<Instant>, now: Instant) -> bool {
+    recent.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    if recent.len() >= 20 || recent.last().map_or(false, |t| now.duration_since(*t) < Duration::from_millis(300)) {
+        return false;
+    }
+    recent.push(now);
+    true
+}
+
+/// How many bytes a download has written so far, and whether that is the finished file
+/// (browsers write to a temporary name until the download completes).
+fn download_size(path: &std::path::Path) -> (u64, bool) {
+    let mut best = 0u64;
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        for ext in PART_EXTS {
+            if let Ok(m) = std::fs::metadata(path.with_file_name(format!("{name}{ext}"))) {
+                best = best.max(m.len());
+            }
+        }
+    }
+    if best == 0 {
+        if let Some(dir) = path.parent() {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten().take(400) {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.starts_with("Unconfirmed") && n.ends_with(".crdownload") {
+                        if let Ok(m) = e.metadata() {
+                            let fresh = m.modified().ok().and_then(|t| t.elapsed().ok()).map_or(false, |d| d < Duration::from_secs(6));
+                            if fresh {
+                                best = best.max(m.len());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let fin = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if fin >= best && fin > 0 {
+        (fin, best == 0)
+    } else {
+        (best, false)
+    }
+}
+
+/// A small per-site script: CSS and/or JavaScript that runs on matching pages after they load.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+struct UserScript {
+    id: u32,
+    name: String,
+    /// Comma-separated sites: "youtube.com", "*.reddit.com" or "*" for every site.
+    matches: String,
+    css: String,
+    js: String,
+    enabled: bool,
+}
+
+fn script_matches(pattern_list: &str, host: &str) -> bool {
+    pattern_list.split(',').any(|p| {
+        let p = p.trim().to_ascii_lowercase();
+        if p == "*" {
+            return true;
+        }
+        let p = p.trim_start_matches("*.").trim_start_matches("www.");
+        !p.is_empty() && (host == p || host.ends_with(&format!(".{p}")))
+    })
+}
+
+/// The next tab in "recently used" order. `prev` is the snapshot and position of a cycle in
+/// progress. Returns the snapshot and the chosen position, or None with fewer than two tabs.
+fn mru_step(mru: &[u32], strip: &[u32], active: Option<u32>, prev: Option<(Vec<u32>, usize)>, dir: isize) -> Option<(Vec<u32>, usize)> {
+    let (snap, idx) = match prev {
+        Some(p) => p,
+        None => {
+            let mut list: Vec<u32> = mru.iter().copied().filter(|id| strip.contains(id)).collect();
+            for id in strip {
+                if !list.contains(id) {
+                    list.push(*id);
+                }
+            }
+            if let Some(a) = active {
+                list.retain(|i| *i != a);
+                list.insert(0, a);
+            }
+            (list, 0)
+        }
+    };
+    if snap.len() < 2 {
+        return None;
+    }
+    let n = snap.len() as isize;
+    let mut i = idx as isize;
+    for _ in 0..snap.len() {
+        i = (i + dir).rem_euclid(n);
+        if strip.contains(&snap[i as usize]) {
+            return Some((snap.clone(), i as usize));
+        }
+    }
+    None
+}
+
+struct Cycle {
+    list: Vec<u32>,
+    idx: usize,
+    last: Instant,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+struct Workspace {
+    name: String,
+    tabs: Vec<SessionTab>,
+}
+
+#[derive(Serialize)]
+struct TabInfo<'a> {
+    id: u32,
+    title: &'a str,
+    url: &'a str,
+    active: bool,
+    hibernated: bool,
+    can_back: bool,
+    can_forward: bool,
+    private: bool,
+    zoom: f64,
+    pinned: bool,
+    group: u8,
+    muted: bool,
+    audible: bool,
+    keep: bool,
+    vol: f64,
+    mem: u64,
+}
+
+#[derive(Serialize)]
+struct DownloadInfo<'a> {
+    id: u32,
+    name: &'a str,
+    done: bool,
+    ok: bool,
+    retry: bool,
+    size: u64,
+    total: u64,
+    speed: u64,
+    cancelled: bool,
+    /// Executable-type files can only be revealed, never launched, from the list.
+    risky: bool,
+}
+
+struct App {
+    window: Window,
+    chrome: WebView,
+    proxy_port: u16,
+    proxy: Arc<ProxyState>,
+    events: EventLoopProxy<UserEvent>,
+    settings: Settings,
+    monitor: Monitor,
+    stats: Stats,
+    tabs: Vec<Tab>,
+    active: Option<u32>,
+    next_id: u32,
+    panel_open: bool,
+    /// Ticks to wait before the RAM limiter may hibernate another tab, so the
+    /// OS has time to actually reclaim the memory.
+    limiter_cooldown: u32,
+    status: String,
+    status_ttl: u32,
+    ticks: u64,
+    bookmarks: Vec<Bookmark>,
+    history: Vec<HistoryItem>,
+    history_dirty: bool,
+    /// Pages saved to read later.
+    reading: Vec<store::ReadItem>,
+    /// Which webview last got keyboard focus (Linux), so we only move it when it changes.
+    focused: String,
+    downloads: Vec<Download>,
+    next_download_id: u32,
+    saved_session: Session,
+    last_tab_shortcut: Instant,
+    /// When pages opened background tabs in the last minute.
+    bg_opens: Vec<Instant>,
+    /// Random per run; proves a message came from the start page.
+    corner_token: String,
+    /// Another app is in front (Windows).
+    away: bool,
+    /// Animations are paused.
+    hold: bool,
+    upd: update::Status,
+    toast_view: Option<WebView>,
+    /// The version (and state) the pop-up was already shown for.
+    toast_for: String,
+    /// Installed Steam games, last played first: names for game mode, and whose news to show.
+    games: Vec<steam::Game>,
+    /// The Steam game running now, while game mode is on.
+    game: Option<(u32, String)>,
+    /// Start again after installing the update.
+    upd_restart: bool,
+    /// Where the open menu goes when it is a dropdown (x, y, width, height).
+    menu_at: Option<(f64, f64, f64, f64)>,
+    /// Extensions are on for this run (a change applies after a restart).
+    ext: bool,
+    vault: Vault,
+    pending: Option<Pending>,
+    pw_never: Vec<String>,
+    flags: Arc<privacy::Flags>,
+    side: Option<SideState>,
+    /// Side panels that were closed but kept loaded (only when "keep panels loaded" is on).
+    kept: Vec<SideState>,
+    workspaces: Vec<Workspace>,
+    habits: habits::Habits,
+    habit_hosts: std::collections::HashMap<u32, String>,
+    habit_last: Instant,
+    habit_dirty: bool,
+    tz_min: i64,
+    /// The Menu, drawn as its own overlay view above the page (the page keeps its size).
+    menu_view: Option<WebView>,
+    shot_view: Option<WebView>,
+    panel_view: Option<WebView>,
+    corner_cfg: String,
+    feed_cache: std::collections::HashMap<String, (Instant, String)>,
+    feeds_busy: Arc<std::sync::atomic::AtomicUsize>,
+    panel_name: String,
+    panel_local: bool,
+    head_view: Option<WebView>,
+    head_vars: Value,
+    scripts: Vec<UserScript>,
+    mru: Vec<u32>,
+    cyc: Option<Cycle>,
+    cycling: bool,
+    side_seq: u32,
+    locked: bool,
+    closed: Vec<ClosedTab>,
+    /// The tab shown in the right half of a split view.
+    split: Option<u32>,
+}
+
+struct ClosedTab {
+    url: String,
+    title: String,
+    pinned: bool,
+    group: u8,
+}
+
+/// The left side panel (a site opened from the sidebar).
+struct SideState {
+    view: WebView,
+    id: u32,
+    title: String,
+    hidden_at: Instant,
+    /// The sidebar entry's URL, used to highlight its icon and to toggle it closed.
+    site: String,
+    name: String,
+    /// Where the panel currently is (it can navigate away from `site`).
+    url: String,
+}
+
+/// A sign-in the user hasn't decided about yet. The password stays in Rust and
+/// is never sent to the browser UI.
+struct Pending {
+    origin: String,
+    username: String,
+    password: String,
+    update: bool,
+    at: Instant,
+}
+
+impl App {
+    // ---- layout ---------------------------------------------------------
+
+    fn top_h(&self) -> f64 {
+        control::tool_bar_height(self.settings.tab_size)
+            + if self.settings.show_tabbar { control::tab_bar_height(self.settings.tab_size) } else { 0.0 }
+            + if self.settings.bookmarks_bar { BOOKMARKS_H } else { 0.0 }
+    }
+
+    fn side_w(&self) -> f64 {
+        if self.settings.show_sidebar { SIDEBAR_W } else { 0.0 }
+    }
+
+    fn side_panel_w(&self) -> f64 {
+        if self.side.is_some() { self.settings.side_panel_w as f64 } else { 0.0 }
+    }
+
+    /// The whole page area (x, y, width, height) in logical pixels.
+    fn page_geom(&self) -> (f64, f64, f64, f64) {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size().to_logical::<f64>(scale);
+        // Big panels float over the page (like the Menu); only small chrome-only menus still dock.
+        let panel = if self.panel_open && (self.panel_local || self.settings.panel_pinned) { PANEL_W } else { 0.0 };
+        let top = self.top_h();
+        let spw = self.side_panel_w();
+        // The side panel floats over the page unless it is pinned, then the page makes room for it.
+        let left = self.side_w() + if self.settings.side_docked { spw } else { 0.0 };
+        ((left), top, (size.width - left - panel).max(1.0), (size.height - top).max(1.0))
+    }
+
+    fn mk_rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: WLogicalSize::new(w.max(1.0), h.max(1.0)).into(),
+        }
+    }
+
+    /// The active tab's area: the whole page, or the left half in split view.
+    fn content_rect(&self) -> Rect {
+        let (x, y, w, h) = self.page_geom();
+        if self.split.is_some() {
+            Self::mk_rect(x, y, ((w - SPLIT_GAP) / 2.0).floor(), h)
+        } else {
+            Self::mk_rect(x, y, w, h)
+        }
+    }
+
+    fn split_rect(&self) -> Rect {
+        let (x, y, w, h) = self.page_geom();
+        let lw = ((w - SPLIT_GAP) / 2.0).floor();
+        Self::mk_rect(x + lw + SPLIT_GAP, y, w - lw - SPLIT_GAP, h)
+    }
+
+    /// Where the side panel's webview goes (below its 36px header, which the chrome draws).
+    fn side_rect(&self) -> Rect {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size().to_logical::<f64>(scale);
+        let top = self.top_h() + SIDE_HEAD_H;
+        Rect {
+            position: LogicalPosition::new(self.side_w(), top).into(),
+            size: WLogicalSize::new(self.settings.side_panel_w as f64, (size.height - top).max(1.0)).into(),
+        }
+    }
+
+    fn chrome_rect(&self) -> Rect {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size().to_logical::<f64>(scale);
+        Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: WLogicalSize::new(size.width.max(1.0), size.height.max(1.0)).into(),
+        }
+    }
+
+    fn relayout(&self) {
+        let _ = self.chrome.set_bounds(self.chrome_rect());
+        for t in &self.tabs {
+            if let Some(v) = &t.view {
+                let _ = v.set_bounds(self.content_rect());
+            }
+        }
+        if let Some(sid) = self.split {
+            if let Some(v) = self.tabs.iter().find(|t| t.id == sid).and_then(|t| t.view.as_ref()) {
+                let _ = v.set_bounds(self.split_rect());
+            }
+        }
+        if let Some(s) = &self.side {
+            let _ = s.view.set_bounds(self.side_rect());
+        }
+        if let Some(h) = &self.head_view {
+            let _ = h.set_bounds(self.head_rect());
+        }
+        if let Some(p) = &self.panel_view {
+            let _ = p.set_bounds(self.panel_rect());
+        }
+        if let Some(m) = &self.menu_view {
+            let _ = m.set_bounds(self.menu_rect());
+        }
+        if let Some(v) = &self.toast_view {
+            let _ = v.set_bounds(self.toast_rect());
+        }
+        if let Some(v) = &self.shot_view {
+            let (x, y, w, h) = self.page_geom();
+            let _ = v.set_bounds(Self::mk_rect(x, y, w, h));
+        }
+    }
+
+    fn head_rect(&self) -> Rect {
+        Self::mk_rect(self.side_w(), self.top_h(), self.settings.side_panel_w as f64, SIDE_HEAD_H)
+    }
+
+    /// The side panel's little header (name, pin, reload, open as tab, close) floats over the page too.
+    fn make_head(&mut self) {
+        let ev = self.events.clone();
+        let init = format!("window.__init = {};", serde_json::json!({ "vars": self.head_vars }));
+        let view = new_view(self.ext)
+            .with_bounds(self.head_rect())
+            // Same proxy config as every other view, or WebView2 refuses to share its browser process.
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(HEAD_HTML)
+            .with_initialization_script_for_main_only(init, true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::HeadMsg(req.body().to_string()));
+            })
+            .build_as_child(&self.window);
+        self.head_view = view.ok();
+        self.relayout();
+        self.push_head();
+    }
+
+    fn push_head(&self) {
+        if let (Some(h), Some(s)) = (&self.head_view, &self.side) {
+            let body = serde_json::json!({
+                "name": if s.name.is_empty() { s.site.clone() } else { s.name.clone() },
+                "lock": s.url.starts_with("https:"),
+                "pinned": self.settings.side_docked,
+                "keep": self.settings.keep_sites.contains(&s.site)
+            });
+            let _ = h.evaluate_script(&format!("window.__set && window.__set({body})"));
+        }
+    }
+
+    fn on_head_msg(&mut self, raw: &str) {
+        let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
+        let cmd = match m["a"].as_str() {
+            Some("keep") => {
+                let Some((site, name)) = self.side.as_ref().map(|s| (s.site.clone(), s.name.clone())) else { return };
+                let list = &mut self.settings.keep_sites;
+                let on = !list.contains(&site);
+                list.retain(|x| *x != site);
+                if on {
+                    list.push(site);
+                    let extra = list.len().saturating_sub(50);
+                    list.drain(..extra);
+                }
+                self.settings.save();
+                self.set_status(if on { format!("{name} stays loaded after closing (uses memory)") } else { format!("{name} unloads when you close it") });
+                self.push_head();
+                self.push_state();
+                return;
+            }
+            Some("pin") => {
+                let now = !self.settings.side_docked;
+                self.on_ipc(&serde_json::json!({ "cmd": "side_dock", "docked": now }).to_string());
+                self.push_head();
+                return;
+            }
+            Some("reload") => "side_reload",
+            Some("tab") => "side_to_tab",
+            Some("newtab") => "side_to_newtab",
+            Some("close") => "side_close",
+            _ => return,
+        };
+        self.on_ipc(&serde_json::json!({ "cmd": cmd }).to_string());
+    }
+
+    fn menu_rect(&self) -> Rect {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size().to_logical::<f64>(scale);
+        let top = self.top_h();
+        if let Some((x, y, w, h)) = self.menu_at {
+            // A dropdown under a bookmark folder: keep it inside the window.
+            let w = w.min(size.width);
+            return Self::mk_rect(x.min(size.width - w).max(0.0), y, w, h.min(size.height - y - 6.0).max(40.0));
+        }
+        Self::mk_rect((size.width - PANEL_W).max(0.0), top, PANEL_W.min(size.width), (size.height - top).max(1.0))
+    }
+
+    fn open_menu(&mut self, items: &Value, vars: &Value) {
+        let init = serde_json::json!({ "items": items, "vars": vars });
+        let ev = self.events.clone();
+        let script = format!("window.__init = {};", init);
+        let view = new_view(self.ext)
+            .with_bounds(self.menu_rect())
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(MENU_HTML)
+            .with_initialization_script_for_main_only(script, true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::MenuMsg(req.body().to_string()));
+            })
+            .build_as_child(&self.window);
+        self.menu_view = view.ok();
+        self.focus_view("menu");
+        // Re-apply the bounds once the view exists: on Linux the first placement can be off by the screen scale.
+        self.relayout();
+    }
+
+    /// Moves keyboard focus to a named view: "chrome", "panel", "menu", "shot", or "t<tab id>" (side panel too).
+    fn focus_view(&mut self, which: &str) {
+        if self.focused == which {
+            return;
+        }
+        let view: Option<&WebView> = match which {
+            "chrome" => Some(&self.chrome),
+            "panel" => self.panel_view.as_ref(),
+            "menu" => self.menu_view.as_ref(),
+            "shot" => self.shot_view.as_ref(),
+            t => t.strip_prefix('t').and_then(|n| n.parse::<u32>().ok()).and_then(|id| {
+                if is_side(id) {
+                    self.side.as_ref().map(|s| &s.view)
+                } else {
+                    self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref())
+                }
+            }),
+        };
+        if let Some(v) = view {
+            focus_webview(v);
+            self.focused = which.to_string();
+        }
+    }
+
+    fn close_menu(&mut self, tell_chrome: bool) {
+        if self.menu_view.is_some() {
+            self.focused.clear();
+        }
+        if self.menu_view.take().is_some() && tell_chrome {
+            let _ = self.chrome.evaluate_script("window.ferrox && window.ferrox.menuClosed()");
+        }
+    }
+
+    fn on_menu_msg(&mut self, raw: &str) {
+        let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
+        match m["k"].as_str() {
+            Some("pick") => {
+                if let Some(i) = m["i"].as_u64() {
+                    self.close_menu(false);
+                    let how = m["how"].as_str().filter(|h| ["tab", "edit"].contains(h)).unwrap_or("");
+                    let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.menuPick({i}, '{how}')"));
+                }
+            }
+            Some("zoom") => {
+                if let Some(a) = m["a"].as_str().filter(|a| ["zoom_in", "zoom_out", "zoom_reset"].contains(a)) {
+                    self.handle_shortcut(a);
+                    let pct = self.active_tab().map_or(100, |t| (t.zoom * 100.0).round() as i64);
+                    if let Some(v) = &self.menu_view {
+                        let _ = v.evaluate_script(&format!("window.__zoom && window.__zoom({pct})"));
+                    }
+                }
+            }
+            Some("close") => self.close_menu(true),
+            _ => {}
+        }
+    }
+
+    /// Show or hide every page view (used while a dropdown or the palette is drawn by the
+    /// browser UI, which sits underneath the page views).
+    fn set_pages_visible(&self, vis: bool) {
+        if vis && self.locked {
+            return;
+        }
+        if let Some(v) = self.active_view() {
+            let _ = v.set_visible(vis);
+        }
+        if let Some(sid) = self.split {
+            if let Some(v) = self.tabs.iter().find(|t| t.id == sid).and_then(|t| t.view.as_ref()) {
+                let _ = v.set_visible(vis);
+            }
+        }
+        if let Some(sp) = &self.side {
+            let _ = sp.view.set_visible(vis);
+        }
+    }
+
+    fn set_status(&mut self, msg: impl Into<String>) {
+        self.status = msg.into();
+        self.status_ttl = 4;
+    }
+
+    // ---- tabs -----------------------------------------------------------
+
+    /// The injected page script with this session's privacy settings filled in.
+    fn tab_script(&self, side: bool) -> String {
+        let b = |v: bool| if v { "true" } else { "false" };
+        TAB_SCRIPT
+            .replace("__GPC__", b(self.settings.gpc))
+            .replace("__POPUPS__", b(self.settings.block_popups))
+            .replace("__PIP__", b(self.settings.pip_button))
+            .replace("__SIDE__", b(side))
+            .replace("__PIPCUSTOM__", b(self.settings.pip_window))
+            .replace("__PIPCC__", b(self.settings.pip_cc))
+            .replace("__PIPSZ__", &self.settings.pip_cc_size.clamp(1, 3).to_string())
+            .replace("__PIPOP__", &format!("{:.2}", self.settings.pip_opacity.clamp(0.3, 1.0)))
+            .replace("__STEAM__", b(self.settings.steam_tools))
+            .replace("__PWGEN__", b(self.settings.pw_offer))
+            .replace("__COOKIES__", b(self.settings.cookie_banners))
+            .replace("__KEYS__", &self.keys_json())
+    }
+
+    fn keys_json(&self) -> String {
+        serde_json::to_string(&self.settings.custom_keys).unwrap_or_else(|_| "[]".into())
+    }
+
+    fn build_view(&self, id: u32, url: &str, private: bool) -> wry::Result<WebView> {
+        self.make_view(id, url, private, self.content_rect())
+    }
+
+    fn make_view(&self, id: u32, url: &str, private: bool, bounds: Rect) -> wry::Result<WebView> {
+        let ev_nav = self.events.clone();
+        let flags_nav = self.flags.clone();
+        let flags_perm = self.flags.clone();
+        let ev_title = self.events.clone();
+        let ev_load = self.events.clone();
+        let ev_new = self.events.clone();
+        let ev_ipc = self.events.clone();
+        let ev_dl = self.events.clone();
+        let ev_dl_done = self.events.clone();
+
+        let mut b = new_view(self.ext)
+            .with_bounds(bounds)
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint {
+                host: "127.0.0.1".into(),
+                port: self.proxy_port.to_string(),
+            }))
+            .with_incognito(private)
+            .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
+            // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
+            // and load the cleaned-up address instead.
+            .with_navigation_handler(move |u: String| {
+                if flags_nav.https_only.load(Ordering::Relaxed) {
+                    if let Some(better) = privacy::upgrade_https(&u) {
+                        let _ = ev_nav.send_event(UserEvent::Load(id, better));
+                        return false;
+                    }
+                }
+                if flags_nav.strip_tracking.load(Ordering::Relaxed) {
+                    if let Some(clean) = privacy::strip_tracking(&u) {
+                        let _ = ev_nav.send_event(UserEvent::Load(id, clean));
+                        return false;
+                    }
+                }
+                true
+            })
+            // Sites that ask for camera, microphone, location or notifications are
+            // refused when blocked in Settings; otherwise Windows asks as usual.
+            .with_permission_handler(move |kind: PermissionKind| {
+                let f = &flags_perm;
+                let block = match kind {
+                    PermissionKind::Camera => f.block_camera.load(Ordering::Relaxed),
+                    PermissionKind::Microphone => f.block_mic.load(Ordering::Relaxed),
+                    PermissionKind::Geolocation => f.block_location.load(Ordering::Relaxed),
+                    PermissionKind::Notifications => f.block_notifications.load(Ordering::Relaxed),
+                    _ => false,
+                };
+                if block { PermissionResponse::Deny } else { PermissionResponse::Default }
+            })
+            .with_ipc_handler(move |req| {
+                let _ = ev_ipc.send_event(UserEvent::TabMsg(id, req.body().to_string()));
+            })
+            .with_document_title_changed_handler(move |t| {
+                let _ = ev_title.send_event(UserEvent::Title(id, t));
+            })
+            .with_on_page_load_handler(move |evt: PageLoadEvent, u: String| {
+                let ev = match evt {
+                    PageLoadEvent::Started => UserEvent::Url(id, u),
+                    PageLoadEvent::Finished => UserEvent::Loaded(id, u),
+                };
+                let _ = ev_load.send_event(ev);
+            })
+            .with_download_started_handler(move |src: String, path: &mut PathBuf| {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(store::sanitize_filename)
+                    .unwrap_or_else(|| store::filename_from_url(&src));
+                let dir = store::downloads_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                *path = store::unique_path(&dir, &name);
+                let _ = ev_dl.send_event(UserEvent::DlStart(src, path.clone()));
+                true
+            })
+            .with_download_completed_handler(move |src, path, ok| {
+                let _ = ev_dl_done.send_event(UserEvent::DlDone(src, path, ok));
+            });
+
+        #[cfg(not(target_os = "linux"))]
+        {
+            b = b.with_new_window_req_handler(move |u, f| {
+                if is_popup(&u, f.size.is_some(), f.position.is_some()) && input_just_now() {
+                    return NewWindowResponse::Allow; // a small window of its own that can answer the page
+                }
+                // Blank windows (e.g. a Document PiP request) must not become empty tabs.
+                if !is_blank(&u) {
+                    let _ = ev_new.send_event(UserEvent::OpenUrl(u));
+                }
+                NewWindowResponse::Deny
+            });
+        }
+        b = if url.is_empty() {
+            b.with_html(self.corner_html())
+        } else {
+            b.with_url(url)
+        };
+        let built = b.build_as_child(&self.window);
+        #[cfg(target_os = "linux")]
+        if let Ok(v) = &built {
+            linux_download_unshowable(v);
+            linux_popups(&wry::WebViewExtUnix::webview(v), ev_new);
+        }
+        built
+    }
+
+    fn push_tab(&mut self, title: &str, url: &str, awake: bool, private: bool) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let view = if awake { self.build_view(id, url, private).ok() } else { None };
+        self.tabs.push(Tab {
+            id,
+            title: title.to_string(),
+            url: url.to_string(),
+            view,
+            last_active: Instant::now(),
+            can_back: false,
+            can_forward: false,
+            zoom: 1.0,
+            private,
+            pinned: false,
+            group: 0,
+            muted: false,
+            audible: false,
+            vol: 1.0,
+            mem: 0,
+        });
+        id
+    }
+
+    fn new_tab(&mut self, url: &str) {
+        self.open_tab(url, false);
+    }
+
+    fn open_tab(&mut self, url: &str, private: bool) {
+        let title = if private { "Private tab" } else if url.is_empty() { "Fer Corner" } else { "Loading..." };
+        let id = self.push_tab(title, url, true, private);
+        self.activate(id);
+    }
+
+    /// Rebuild a sleeping tab's page.
+    fn wake(&mut self, id: u32) {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+        if !self.tabs[idx].hibernated() {
+            return;
+        }
+        let url = self.tabs[idx].url.clone();
+        let private = self.tabs[idx].private;
+        let view = self.build_view(id, &url, private).ok();
+        self.tabs[idx].view = view;
+        let z = self.tabs[idx].zoom;
+        if z != 1.0 {
+            if let Some(v) = &self.tabs[idx].view {
+                let _ = v.zoom(z);
+            }
+        }
+    }
+
+    fn activate(&mut self, id: u32) {
+        if self.side.is_some() && !self.settings.side_docked {
+            // A floating panel closes when you switch tabs.
+            self.stash_side();
+        }
+        if !self.tabs.iter().any(|t| t.id == id) {
+            return;
+        }
+        // Clicking the other half of a split view swaps the two halves.
+        if self.split == Some(id) {
+            let old = self.active;
+            self.split = old.filter(|a| *a != id && self.tabs.iter().any(|t| t.id == *a));
+        }
+        self.wake(id);
+        if let Some(sid) = self.split {
+            self.wake(sid);
+        }
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            t.last_active = Instant::now();
+        }
+        self.active = Some(id);
+        if !self.cycling {
+            self.cyc = None;
+            self.mru.retain(|x| *x != id);
+            self.mru.insert(0, id);
+            self.mru.truncate(200);
+        }
+        let split = self.split;
+        for t in &self.tabs {
+            if let Some(v) = &t.view {
+                let show = t.id == id || Some(t.id) == split;
+                let _ = v.set_visible(show);
+                if t.id == id {
+                    let _ = v.set_bounds(self.content_rect());
+                    let _ = v.focus();
+                } else if Some(t.id) == split {
+                    let _ = v.set_bounds(self.split_rect());
+                }
+            }
+        }
+        self.push_state();
+    }
+
+    fn close_tab(&mut self, id: u32) {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let t = self.tabs.remove(idx);
+        if !t.private && is_real_url(&t.url) {
+            self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group });
+            if self.closed.len() > 20 {
+                self.closed.remove(0);
+            }
+        }
+        if self.split == Some(id) {
+            self.split = None;
+            self.relayout();
+        }
+        if self.active == Some(id) {
+            self.active = None;
+            if let Some(next) = self.tabs.get(idx.min(self.tabs.len().saturating_sub(1))) {
+                let nid = next.id;
+                self.activate(nid);
+                return;
+            }
+        }
+        if self.tabs.is_empty() {
+            self.new_tab("");
+        } else {
+            self.push_state();
+        }
+    }
+
+    /// Ctrl+Tab: step through tabs in the order you used them. Keep pressing to go further back.
+    fn mru_cycle(&mut self, dir: isize) {
+        let strip: Vec<u32> = self.tabs.iter().map(|t| t.id).collect();
+        let going = self.cyc.as_ref().map_or(false, |c| c.last.elapsed() < Duration::from_millis(1400));
+        let prev = if going { self.cyc.take().map(|c| (c.list, c.idx)) } else { None };
+        let Some((snap, idx)) = mru_step(&self.mru, &strip, self.active, prev, dir) else { return };
+        let id = snap[idx];
+        self.cycling = true;
+        self.activate(id);
+        self.cycling = false;
+        self.cyc = Some(Cycle { list: snap, idx, last: Instant::now() });
+        if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+            let title: String = t.title.chars().take(60).collect();
+            self.set_status(title);
+        }
+    }
+
+    fn switch_tab(&mut self, delta: isize) {
+        if self.tabs.len() < 2 {
+            return;
+        }
+        let cur = self
+            .active
+            .and_then(|id| self.tabs.iter().position(|t| t.id == id))
+            .unwrap_or(0) as isize;
+        let n = self.tabs.len() as isize;
+        let next = (cur + delta).rem_euclid(n) as usize;
+        let id = self.tabs[next].id;
+        self.activate(id);
+    }
+
+    fn hibernate(&mut self, id: u32) -> bool {
+        if self.active == Some(id) || self.split == Some(id) {
+            return false;
+        }
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            // A private tab can't be put to sleep: its contents would be lost.
+            if t.private || t.audible {
+                return false;
+            }
+            if t.view.take().is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Hibernate the least-recently-used background tab that is still awake.
+    /// True when the tab's site is on the keep-awake list.
+    fn keeps_awake(&self, url: &str) -> bool {
+        let h = store::host_of(url).unwrap_or_default();
+        let h = h.trim_start_matches("www.");
+        !h.is_empty() && self.settings.awake_sites.iter().any(|s| h == s || h.ends_with(&format!(".{s}")))
+    }
+
+    fn hibernate_lru(&mut self) -> bool {
+        let victim = self
+            .tabs
+            .iter()
+            .filter(|t| !t.hibernated() && !t.private && !t.audible && !self.keeps_awake(&t.url) && Some(t.id) != self.active && Some(t.id) != self.split)
+            .min_by_key(|t| t.last_active)
+            .map(|t| t.id);
+        match victim {
+            Some(id) => self.hibernate(id),
+            None => false,
+        }
+    }
+
+    /// Turns what was typed into an address: a search shortcut (`yt cats`), a web address, or a search.
+    fn resolve_input(&self, text: &str) -> String {
+        if let Some((tpl, q)) = control::match_search_shortcut(text, &self.settings.search_shortcuts) {
+            return tpl.replace("%s", &percent_encode(&q));
+        }
+        normalize_input(text)
+    }
+
+    fn navigate(&mut self, text: &str) {
+        let url = self.resolve_input(text);
+        let Some(id) = self.active else { return };
+        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+        self.tabs[idx].url = url.clone();
+        self.tabs[idx].title = "Loading...".into();
+        if url.is_empty() {
+            // The start page is an HTML string, so rebuild the view for it.
+            let private = self.tabs[idx].private;
+            let view = self.build_view(id, "", private).ok();
+            self.tabs[idx].view = view;
+            self.activate(id);
+            return;
+        }
+        if let Some(v) = &self.tabs[idx].view {
+            let _ = v.load_url(&url);
+        }
+        self.push_state();
+    }
+
+    fn active_view(&self) -> Option<&WebView> {
+        let id = self.active?;
+        self.tabs.iter().find(|t| t.id == id)?.view.as_ref()
+    }
+
+    fn active_tab(&self) -> Option<&Tab> {
+        let id = self.active?;
+        self.tabs.iter().find(|t| t.id == id)
+    }
+
+    // ---- shortcuts / page actions ---------------------------------------
+
+    /// Ask the chrome UI to do something (open a panel, focus the address bar...).
+    fn chrome_cmd(&self, name: &str) {
+        let _ = self.chrome.focus();
+        let js = format!("window.ferrox && window.ferrox.cmd({});", Value::from(name));
+        let _ = self.chrome.evaluate_script(&js);
+    }
+
+    /// One entry point for keyboard shortcuts, from the chrome and from pages.
+    /// Only these fixed names are accepted, so a web page can't do more than this.
+    fn handle_shortcut(&mut self, key: &str) {
+        if self.settings.habits && !self.locked && key.len() < 30 {
+            self.habits.feature(key);
+            self.habit_dirty = true;
+        }
+        match key {
+            "newtab" => {
+                self.new_tab("");
+                self.chrome_cmd("focus_url");
+            }
+            "close" => {
+                if let Some(id) = self.active {
+                    self.close_tab(id);
+                }
+            }
+            "focus_url" | "find" | "history" | "downloads" | "bookmarks" => self.chrome_cmd(key),
+            "bookmark" => self.toggle_bookmark(),
+            "private_tab" => {
+                self.open_tab("", true);
+                self.chrome_cmd("focus_url");
+            }
+            "lock_app" => self.lock_app(),
+            "reopen" => self.reopen_closed(),
+            "home" => self.navigate(""),
+            "split" => self.split_toggle(),
+            "screenshot" => self.screenshot(),
+            "reader" => {
+                if let Some(v) = self.active_view() {
+                    let _ = v.evaluate_script("window.__ferReader && window.__ferReader()");
+                }
+            }
+            "dark" => self.toggle_dark(),
+            "reload" => {
+                if let (Some(v), Some(t)) = (self.active_view(), self.active_tab()) {
+                    let real = t.url.starts_with("http://") || t.url.starts_with("https://") || t.url.starts_with("file:");
+                    if !real {
+                        // The built-in Corner page has no address to reload; build it again.
+                        let _ = v.load_html(&self.corner_html());
+                    } else if t.title == "Loading..." || v.reload().is_err() {
+                        // Stuck or failed page: ask for the address again.
+                        let _ = v.load_url(&t.url);
+                    }
+                }
+            }
+            "back" => {
+                if let Some(v) = self.active_view() {
+                    let _ = v.evaluate_script("history.back()");
+                }
+            }
+            "forward" => {
+                if let Some(v) = self.active_view() {
+                    let _ = v.evaluate_script("history.forward()");
+                }
+            }
+            "zoom_in" => self.zoom_by(0.1),
+            "zoom_out" => self.zoom_by(-0.1),
+            "zoom_reset" => self.zoom_by(0.0),
+            "next_tab" => {
+                if self.settings.mru_tabs { self.mru_cycle(1) } else { self.switch_tab(1) }
+            }
+            "prev_tab" => {
+                if self.settings.mru_tabs { self.mru_cycle(-1) } else { self.switch_tab(-1) }
+            }
+            "strip_next" => self.switch_tab(1),
+            "strip_prev" => self.switch_tab(-1),
+            "screenshot_area" => self.screenshot_area(),
+            "mute_all" => self.mute_all(),
+            "print" => {
+                if let Some(v) = self.active_view() {
+                    let _ = v.print();
+                }
+            }
+            "reading_add" => self.reading_add_current(),
+            _ => {}
+        }
+    }
+
+    fn set_tab_muted(&mut self, idx: usize, on: bool) {
+        self.tabs[idx].muted = on;
+        if let Some(v) = &self.tabs[idx].view {
+            let _ = v.evaluate_script(&format!("window.__ferMute && window.__ferMute({on})"));
+        }
+    }
+
+    /// Mutes every tab, or unmutes them all if everything is already muted.
+    fn mute_all(&mut self) {
+        let on = self.tabs.iter().any(|t| !t.muted);
+        for i in 0..self.tabs.len() {
+            if self.tabs[i].muted != on {
+                self.set_tab_muted(i, on);
+            }
+        }
+        self.set_status(if on { "Muted all tabs" } else { "Unmuted all tabs" });
+        self.push_state();
+    }
+
+    fn site_is_muted(&self, url: &str) -> bool {
+        store::host_of(url).map_or(false, |h| {
+            let h = h.trim_start_matches("www.");
+            self.settings.muted_sites.iter().any(|m| m == h)
+        })
+    }
+
+    fn reading_add_current(&mut self) {
+        let Some(t) = self.active_tab() else { return };
+        let (url, title) = (t.url.clone(), t.title.clone());
+        if store::reading_add(&mut self.reading, &url, &title, store::now_secs()) {
+            store::save_json("reading.json", &self.reading);
+            self.set_status("Added to your reading list");
+            self.send_reading();
+        } else {
+            self.set_status("Only web pages can go on the reading list");
+        }
+        self.push_state();
+    }
+
+    fn send_reading(&self) {
+        let items: Vec<Value> = self.reading.iter().map(|r| serde_json::json!({ "url": r.url, "title": r.title, "added": r.added, "read": r.read })).collect();
+        let js = format!("window.ferrox && window.ferrox.readingBody({})", Value::from(items));
+        self.ui_eval(&js);
+    }
+
+    fn zoom_by(&mut self, delta: f64) {
+        let Some(id) = self.active else { return };
+        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let z = if delta == 0.0 {
+            1.0
+        } else {
+            ((self.tabs[idx].zoom + delta) * 10.0).round().clamp(3.0, 40.0) / 10.0
+        };
+        self.tabs[idx].zoom = z;
+        if let Some(v) = &self.tabs[idx].view {
+            let _ = v.zoom(z);
+        }
+        // Remember the zoom for this site.
+        if let Some(host) = store::host_of(&self.tabs[idx].url) {
+            let p = self.settings.site_prefs.entry(host).or_default();
+            p.zoom = if (z - 1.0).abs() < 0.01 { 0.0 } else { z };
+            self.save_prefs();
+        }
+        self.set_status(format!("Zoom {}%", (z * 100.0).round() as i32));
+        self.push_state();
+    }
+
+    fn toggle_bookmark(&mut self) {
+        let Some(tab) = self.active_tab() else { return };
+        if tab.url.is_empty() {
+            self.set_status("The start page can't be bookmarked");
+            self.push_state();
+            return;
+        }
+        let url = tab.url.clone();
+        let title = tab.title.clone();
+        if let Some(pos) = self.bookmarks.iter().position(|b| b.url == url) {
+            self.bookmarks.remove(pos);
+            self.set_status("Bookmark removed");
+        } else {
+            self.bookmarks.push(Bookmark { title, url, folder: String::new(), icon: false });
+            self.set_status("Bookmarked");
+        }
+        store::save_json("bookmarks.json", &self.bookmarks);
+        self.push_state();
+    }
+
+    /// step: 0 = first match (or stay), 1 = next, -1 = previous.
+    fn find_in_page(&self, text: &str, case: bool, all: bool, step: i32) {
+        if text.is_empty() {
+            self.clear_find();
+            let _ = self.chrome.evaluate_script("window.ferrox && window.ferrox.findres(0,0)");
+            return;
+        }
+        if let Some(v) = self.active_view() {
+            let js = format!("window.__ferFind && window.__ferFind({}, {}, {}, {});", Value::from(text), case, all, step);
+            let _ = v.evaluate_script(&js);
+        }
+    }
+
+    fn clear_find(&self) {
+        if let Some(v) = self.active_view() {
+            let _ = v.evaluate_script("window.__ferFindClear && window.__ferFindClear();");
+            let _ = v.focus();
+        }
+    }
+
+    // ---- v3 features: closed tabs, split view, dial, site prefs ------------
+
+    fn run_action(&mut self, a: &str) {
+        if control::UI_ACTIONS.contains(&a) {
+            self.chrome_cmd(a);
+        } else {
+            self.handle_shortcut(a);
+        }
+    }
+
+    fn sort_pinned(&mut self) {
+        self.tabs.sort_by_key(|t| !t.pinned); // stable: keeps the order inside each part
+    }
+
+    fn reopen_closed(&mut self) {
+        let Some(c) = self.closed.pop() else {
+            self.set_status("No recently closed tabs");
+            self.push_state();
+            return;
+        };
+        let id = self.push_tab(&c.title, &c.url, true, false);
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            t.pinned = c.pinned;
+            t.group = c.group;
+        }
+        self.sort_pinned();
+        self.activate(id);
+    }
+
+    fn split_toggle(&mut self) {
+        if self.split.is_some() {
+            self.split_close();
+            return;
+        }
+        let Some(active) = self.active else { return };
+        let other = self
+            .tabs
+            .iter()
+            .filter(|t| t.id != active)
+            .max_by_key(|t| t.last_active)
+            .map(|t| t.id);
+        let other = match other {
+            Some(o) => o,
+            None => self.push_tab("Fer Corner", "", false, false),
+        };
+        self.split_with(other);
+    }
+
+    fn split_with(&mut self, id: u32) {
+        let Some(active) = self.active else { return };
+        if id == active || !self.tabs.iter().any(|t| t.id == id) {
+            return;
+        }
+        self.split = Some(id);
+        self.activate(active);
+    }
+
+    fn split_close(&mut self) {
+        if let Some(old) = self.split.take() {
+            if let Some(v) = self.tabs.iter().find(|t| t.id == old).and_then(|t| t.view.as_ref()) {
+                let _ = v.set_visible(false);
+            }
+        }
+        if let Some(a) = self.active {
+            self.activate(a);
+        }
+    }
+
+    /// Is this tab showing the built-in Corner page? (Only it may save settings or fetch feeds.)
+    fn corner_html(&self) -> String {
+        CORNER_HTML.replace("__TOKEN__", &self.corner_token).replace("\"__THEME__\"", &self.theme_json())
+    }
+
+    /// What the start page needs to draw the theme.
+    fn theme_json(&self) -> String {
+        serde_json::json!({ "look": self.settings.look, "motion": self.settings.motion, "hold": self.hold }).to_string()
+    }
+
+    /// Redraw open start pages after the theme, the animation setting or `hold` changed.
+    fn push_theme(&self) {
+        let js = format!("window.__theme && window.__theme({})", self.theme_json());
+        for v in self.tabs.iter().filter(|t| t.url.is_empty()).filter_map(|t| t.view.as_ref()) {
+            let _ = v.evaluate_script(&js);
+        }
+        let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.hold({})", self.hold));
+    }
+
+    /// Animations stop while Ferrox is minimised or another app (a game) is in front.
+    fn update_hold(&mut self) {
+        let hold = self.away || self.game.is_some() || self.window.is_minimized();
+        if hold != self.hold {
+            self.hold = hold;
+            self.push_theme();
+        }
+    }
+
+    fn is_corner(&self, id: u32) -> bool {
+        self.tabs.iter().find(|t| t.id == id).map_or(false, |t| t.url.is_empty())
+    }
+
+    /// Download a feed for the Corner (news RSS, Steam specials). Cached for 15 minutes.
+    fn corner_fetch(&mut self, id: u32, key: &str, url: &str) {
+        if !feed_url_ok(url) {
+            return;
+        }
+        if let Some((at, text)) = self.feed_cache.get(url) {
+            if at.elapsed() < Duration::from_secs(900) {
+                let _ = self.events.send_event(UserEvent::CornerFeed(id, key.to_string(), text.clone()));
+                return;
+            }
+        }
+        if self.feeds_busy.load(Ordering::Relaxed) >= 9 {
+            let _ = self.events.send_event(UserEvent::CornerFeed(id, key.to_string(), String::new()));
+            return;
+        }
+        self.feeds_busy.fetch_add(1, Ordering::Relaxed);
+        let busy = self.feeds_busy.clone();
+        let ev = self.events.clone();
+        let (key, url) = (key.to_string(), url.to_string());
+        std::thread::spawn(move || {
+            let out = fetch_text(&url, 12);
+            busy.fetch_sub(1, Ordering::Relaxed);
+            let _ = ev.send_event(UserEvent::CornerFeed(id, format!("{key}\u{1}{url}"), out));
+        });
+    }
+
+    /// Load the big ad list from disk, and download it when it is missing or a week old.
+    fn load_blocklist(&self, force: bool) {
+        if !self.settings.big_blocklist {
+            self.proxy.set_extra(Default::default());
+            return;
+        }
+        let (proxy, ev) = (self.proxy.clone(), self.events.clone());
+        std::thread::spawn(move || {
+            let path = store::config_dir().join("blocklist.txt");
+            let fresh = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map_or(false, |age| age < Duration::from_secs(7 * 86_400));
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                proxy.set_extra(proxy::parse_hosts(&text));
+            }
+            let mut ok = true;
+            if force || !fresh {
+                let text = fetch_text(BLOCKLIST_URL, 60);
+                let list = proxy::parse_hosts(&text);
+                // A short answer is an error page or a cut-off download: keep what we have.
+                ok = list.len() > 10_000 && store::write_atomic(&path, text.as_bytes()).is_ok();
+                if ok {
+                    proxy.set_extra(list);
+                }
+            }
+            let _ = ev.send_event(UserEvent::Blocklist(!force || ok, force));
+        });
+    }
+
+    /// Tiles for the start page: Speed Dial bookmarks (or all bookmarks), then most visited sites.
+    fn send_dial(&self, id: u32) {
+        let dial: Vec<&Bookmark> = self.bookmarks.iter().filter(|b| b.folder == "Speed Dial").collect();
+        let src: Vec<&Bookmark> = if dial.is_empty() { self.bookmarks.iter().collect() } else { dial };
+        let mut items: Vec<(String, String)> = src
+            .iter()
+            .take(16)
+            .map(|b| (b.url.clone(), if b.title.is_empty() { b.url.clone() } else { b.title.clone() }))
+            .collect();
+        for (u, t) in store::frequent_sites(&self.history, 16) {
+            if items.len() >= 16 {
+                break;
+            }
+            if !items.iter().any(|i| store::host_of(&i.0) == store::host_of(&u)) {
+                items.push((u, t));
+            }
+        }
+        let list: Vec<Value> = items.iter().map(|(u, t)| serde_json::json!({ "url": u, "title": t })).collect();
+        let bg = match self.settings.corner_bg.as_str() {
+            "image" => std::fs::read_to_string(store::config_dir().join("corner_bg.txt")).unwrap_or_default(),
+            c if control::valid_color(c) => c.to_string(),
+            _ => String::new(),
+        };
+        let js = format!(
+            "window.__bg && window.__bg({}); window.__cfg && window.__cfg({}); window.__dial && window.__dial({});",
+            Value::from(bg),
+            Value::from(self.corner_cfg.clone()),
+            Value::Array(list)
+        );
+        if let Some(v) = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
+            let _ = v.evaluate_script(&js);
+        }
+    }
+
+    fn sync_allow(&self) {
+        let hosts: Vec<String> = self
+            .settings
+            .site_prefs
+            .iter()
+            .filter(|(_, p)| p.adblock_off)
+            .map(|(h, _)| h.clone())
+            .collect();
+        self.proxy.set_allow(hosts);
+    }
+
+    fn save_prefs(&mut self) {
+        let m = std::mem::take(&mut self.settings.site_prefs);
+        self.settings.site_prefs = control::clean_prefs(m);
+        self.apply_settings();
+    }
+
+    fn toggle_dark(&mut self) {
+        let Some(host) = self.active_tab().and_then(|t| store::host_of(&t.url)) else {
+            self.set_status("Dark mode works on web pages");
+            self.push_state();
+            return;
+        };
+        let on = !self.settings.site_prefs.get(&host).map_or(false, |p| p.dark);
+        self.settings.site_prefs.entry(host).or_default().dark = on;
+        self.save_prefs();
+        if let Some(v) = self.active_view() {
+            let _ = v.evaluate_script(&format!("window.__ferDark && window.__ferDark({on})"));
+        }
+        self.push_state();
+    }
+
+    /// Page finished loading: apply this site's saved zoom and dark look, and keep mute.
+    /// Run the matching page scripts for a page that just finished loading.
+    fn run_scripts(&self, id: u32, url: &str) {
+        if self.locked || is_side(id) {
+            return;
+        }
+        let Some(host) = store::host_of(url) else { return };
+        let Some(view) = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) else { return };
+        for sc in self.scripts.iter().filter(|s| s.enabled && script_matches(&s.matches, &host)) {
+            if !sc.css.is_empty() {
+                let js = format!(
+                    "(function(c,i){{try{{var s=document.createElement('style');s.setAttribute('data-ferrox-script',i);s.textContent=c;(document.head||document.documentElement).appendChild(s)}}catch(e){{}}}})({},{});",
+                    Value::from(sc.css.clone()),
+                    Value::from(sc.name.clone())
+                );
+                let _ = view.evaluate_script(&js);
+            }
+            if !sc.js.is_empty() {
+                let js = format!(
+                    "(function(){{try{{\n{}\n}}catch(e){{console.error('Ferrox script error in', {}, e)}}}})();",
+                    sc.js,
+                    Value::from(sc.name.clone())
+                );
+                let _ = view.evaluate_script(&js);
+            }
+        }
+    }
+
+    fn screenshot_area(&mut self) {
+        #[cfg(windows)]
+        {
+            self.close_menu(false);
+            self.close_shot();
+            let scale = self.window.scale_factor();
+            let Ok(pos) = self.window.inner_position() else { return };
+            let (x, y, w, h) = self.page_geom();
+            let (px, py) = (pos.x + (x * scale).round() as i32, pos.y + (y * scale).round() as i32);
+            let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
+            let file = std::env::temp_dir().join(format!("ferrox-area-{}.png", store::now_secs()));
+            let script = "$ErrorActionPreference='Stop'; Start-Sleep -Milliseconds 350; \
+                Add-Type -AssemblyName System.Drawing; \
+                Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class FerDpi2 { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'; \
+                [void][FerDpi2]::SetProcessDPIAware(); \
+                $b = New-Object System.Drawing.Bitmap __W__, __H__; \
+                $g = [System.Drawing.Graphics]::FromImage($b); \
+                $g.CopyFromScreen(__X__, __Y__, 0, 0, $b.Size); \
+                $b.Save('__P__', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()"
+                .replace("__W__", &pw.max(1).to_string())
+                .replace("__H__", &ph.max(1).to_string())
+                .replace("__X__", &px.to_string())
+                .replace("__Y__", &py.to_string())
+                .replace("__P__", &file.to_string_lossy().replace('\'', "''"));
+            let encoded = store::ps_encoded(&script);
+            let ev = self.events.clone();
+            std::thread::spawn(move || {
+                use std::os::windows::process::CommandExt;
+                let ok = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()])
+                    .creation_flags(0x0800_0000)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                let _ = ev.send_event(UserEvent::AreaShot(file, ok));
+            });
+            self.set_status("Preparing the area screenshot...");
+            self.push_state();
+        }
+        #[cfg(not(windows))]
+        {
+            self.close_menu(false);
+            self.close_shot();
+            let scale = self.window.scale_factor();
+            let Ok(pos) = self.window.inner_position() else { return };
+            let (x, y, w, h) = self.page_geom();
+            let (px, py) = (pos.x + (x * scale).round() as i32, pos.y + (y * scale).round() as i32);
+            let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
+            let file = std::env::temp_dir().join(format!("ferrox-area-{}.png", store::now_secs()));
+            let ev = self.events.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(350));
+                let ok = capture_region(px, py, pw.max(1), ph.max(1), &file);
+                let _ = ev.send_event(UserEvent::AreaShot(file, ok));
+            });
+            self.set_status("Preparing the area screenshot...");
+            self.push_state();
+        }
+    }
+
+    fn close_shot(&mut self) {
+        self.shot_view = None;
+        self.focused.clear();
+    }
+
+    fn open_shot_overlay(&mut self, path: &std::path::Path) {
+        let bytes = std::fs::read(path).ok().filter(|b| b.len() < 40_000_000);
+        let _ = std::fs::remove_file(path);
+        let Some(bytes) = bytes else {
+            self.set_status("The screenshot couldn't be read");
+            self.push_state();
+            return;
+        };
+        let data = format!("data:image/png;base64,{}", store::b64_encode(&bytes));
+        let (x, y, w, h) = self.page_geom();
+        let ev = self.events.clone();
+        let view = new_view(self.ext)
+            .with_bounds(Self::mk_rect(x, y, w, h))
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(SHOT_HTML)
+            .with_initialization_script_for_main_only(format!("window.__shot = {};", Value::from(data)), true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::ShotMsg(req.body().to_string()));
+            })
+            .build_as_child(&self.window);
+        self.shot_view = view.ok();
+        self.relayout();
+        self.focus_view("shot");
+        self.set_status("");
+        self.push_state();
+    }
+
+    fn on_shot_msg(&mut self, raw: &str) {
+        let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
+        match m["k"].as_str() {
+            Some("cancel") => self.close_shot(),
+            Some("crop") => {
+                let d = m["data"].as_str().unwrap_or("");
+                let bytes = d
+                    .strip_prefix("data:image/png;base64,")
+                    .filter(|b| b.len() < 60_000_000)
+                    .and_then(store::b64_decode)
+                    .filter(|b| b.starts_with(&[0x89, b'P', b'N', b'G']));
+                self.close_shot();
+                let Some(bytes) = bytes else {
+                    self.set_status("The selection couldn't be saved");
+                    self.push_state();
+                    return;
+                };
+                let (save, copy) = (m["save"].as_bool().unwrap_or(false), m["copy"].as_bool().unwrap_or(false));
+                let mut msg = Vec::new();
+                if save {
+                    let dir = home_dir()
+                        .map(|p| PathBuf::from(p).join("Pictures").join("Ferrox"))
+                        .unwrap_or_else(|| store::config_dir().join("screenshots"));
+                    let _ = std::fs::create_dir_all(&dir);
+                    let f = dir.join(format!("Ferrox-area-{}.png", store::now_secs()));
+                    if std::fs::write(&f, &bytes).is_ok() {
+                        msg.push(if cfg!(windows) { "saved in Pictures\\Ferrox" } else { "saved in Pictures/Ferrox" });
+                    }
+                }
+                if copy {
+                    let tmp = std::env::temp_dir().join(format!("ferrox-clip-{}.png", store::now_secs()));
+                    if std::fs::write(&tmp, &bytes).is_ok() {
+                        #[cfg(windows)]
+                        {
+                            let script = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; \
+                                $i = [System.Drawing.Image]::FromFile('__P__'); [System.Windows.Forms.Clipboard]::SetImage($i); $i.Dispose(); Remove-Item -LiteralPath '__P__'"
+                                .replace("__P__", &tmp.to_string_lossy().replace('\'', "''"));
+                            let encoded = store::ps_encoded(&script);
+                            std::thread::spawn(move || {
+                                use std::os::windows::process::CommandExt;
+                                let _ = std::process::Command::new("powershell")
+                                    .args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()])
+                                    .creation_flags(0x0800_0000)
+                                    .status();
+                            });
+                            msg.push("copied to the clipboard");
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            // wl-copy on Wayland, xclip on X11 (whichever exists); the tool keeps serving the clipboard.
+                            let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+                            let t = tmp.to_string_lossy().to_string();
+                            let tried = if wayland {
+                                std::process::Command::new("sh").args(["-c", "wl-copy -t image/png < \"$1\"", "sh", &t]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
+                            } else {
+                                std::process::Command::new("xclip").args(["-selection", "clipboard", "-t", "image/png", "-i", &t]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
+                            };
+                            if tried {
+                                msg.push("copied to the clipboard (needs xclip or wl-clipboard)");
+                            } else {
+                                msg.push("not copied: install xclip or wl-clipboard");
+                            }
+                        }
+                    }
+                }
+                self.set_status(if msg.is_empty() { "Nothing was saved".to_string() } else { format!("Screenshot {}", msg.join(" and ")) });
+                self.push_state();
+            }
+            _ => {}
+        }
+    }
+
+    fn habit_host(&self, id: u32) -> Option<String> {
+        if !self.settings.habits || self.locked || is_side(id) {
+            return None;
+        }
+        let t = self.tabs.iter().find(|t| t.id == id)?;
+        if t.private || !is_real_url(&t.url) {
+            return None;
+        }
+        let h = store::host_of(&t.url)?;
+        if self.settings.habits_skip.iter().any(|s| h == *s || h.ends_with(&format!(".{s}"))) {
+            return None;
+        }
+        Some(h)
+    }
+
+    fn local_hour(&self) -> usize {
+        (((store::now_secs() as i64 + self.tz_min * 60).rem_euclid(86_400)) / 3600) as usize
+    }
+
+    fn habit_ctx(&self) -> habits::Ctx {
+        habits::Ctx {
+            sidebar_hosts: self.settings.sidebar_sites.iter().filter_map(|s| store::host_of(&s.url)).collect(),
+            cookie_banners: self.settings.cookie_banners,
+            mru_tabs: self.settings.mru_tabs,
+            workspaces: self.workspaces.len(),
+        }
+    }
+
+    /// Fer Notes: count a page load (only when the site changed in this tab) and active time.
+    fn habit_note_load(&mut self, id: u32) {
+        let Some(h) = self.habit_host(id) else { return };
+        if self.habit_hosts.get(&id) != Some(&h) {
+            self.habit_hosts.insert(id, h.clone());
+            let hour = self.local_hour();
+            self.habits.visit(&h, hour, store::now_secs());
+            self.habit_dirty = true;
+        }
+    }
+
+    fn habit_flush(&mut self) {
+        if self.habit_last.elapsed() < Duration::from_secs(20) {
+            return;
+        }
+        let el = self.habit_last.elapsed().as_secs().min(30);
+        self.habit_last = Instant::now();
+        if let Some(h) = self.active.and_then(|id| self.habit_host(id)) {
+            self.habits.add_time(&h, el);
+            self.habit_dirty = true;
+        }
+        if self.habit_dirty {
+            self.habit_dirty = false;
+            store::save_json("habits.json", &self.habits);
+        }
+    }
+
+    fn habits_body(&self) -> Value {
+        let now = store::now_secs();
+        let mut top: Vec<(&String, &habits::SiteStat)> = self.habits.sites.iter().collect();
+        top.sort_by(|a, b| b.1.visits.cmp(&a.1.visits).then(a.0.cmp(b.0)));
+        serde_json::json!({
+            "enabled": self.settings.habits,
+            "days": self.habits.days_tracked(now),
+            "visits": self.habits.total_visits(),
+            "lines": self.habits.summary_lines(now),
+            "top": top.iter().take(8).map(|(h, s)| serde_json::json!({ "host": h, "visits": s.visits, "time": habits::fmt_dur(s.secs) })).collect::<Vec<_>>(),
+            "sugg": self.habits.suggestions(&self.habit_ctx()),
+            "digest": self.habits.digest(now),
+        })
+    }
+
+    fn on_loaded(&mut self, id: u32, url: &str) {
+        self.habit_note_load(id);
+        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+        if !self.tabs[idx].muted && self.site_is_muted(url) {
+            self.tabs[idx].muted = true;
+        }
+        if let Some(host) = store::host_of(url) {
+            let pref = self.settings.site_prefs.get(&host).cloned().unwrap_or_default();
+            let want = if pref.zoom > 0.0 { pref.zoom } else { 1.0 };
+            if (self.tabs[idx].zoom - want).abs() > 0.001 {
+                self.tabs[idx].zoom = want;
+                if let Some(v) = &self.tabs[idx].view {
+                    let _ = v.zoom(want);
+                }
+            }
+            if pref.dark {
+                if let Some(v) = &self.tabs[idx].view {
+                    let _ = v.evaluate_script("window.__ferDark && window.__ferDark(true)");
+                }
+            }
+        }
+        if self.tabs[idx].muted {
+            if let Some(v) = &self.tabs[idx].view {
+                let _ = v.evaluate_script("window.__ferMute && window.__ferMute(true)");
+            }
+        }
+        if self.tabs[idx].vol < 1.0 {
+            self.apply_vol(idx);
+        }
+    }
+
+    fn apply_vol(&self, idx: usize) {
+        if let Some(v) = &self.tabs[idx].view {
+            let _ = v.evaluate_script(&format!("window.__ferVol && window.__ferVol({:.2})", self.tabs[idx].vol));
+        }
+    }
+
+    fn push_keys(&self) {
+        let js = format!("window.__ferKeys = {};", self.keys_json());
+        for t in &self.tabs {
+            if let Some(v) = &t.view {
+                let _ = v.evaluate_script(&js);
+            }
+        }
+    }
+
+    /// Save the visible page area as a PNG in Pictures\Ferrox (Windows, via PowerShell).
+    fn screenshot(&mut self) {
+        #[cfg(windows)]
+        {
+            let scale = self.window.scale_factor();
+            let Ok(pos) = self.window.inner_position() else { return };
+            let (x, y, w, h) = self.page_geom();
+            let (px, py) = (pos.x + (x * scale).round() as i32, pos.y + (y * scale).round() as i32);
+            let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
+            let Ok(profile) = std::env::var("USERPROFILE") else { return };
+            let dir = PathBuf::from(profile).join("Pictures").join("Ferrox");
+            if std::fs::create_dir_all(&dir).is_err() {
+                self.set_status("Couldn't create the Pictures\\Ferrox folder");
+                return;
+            }
+            let file = dir.join(format!("Ferrox-{}.png", store::now_secs()));
+            let script = "$ErrorActionPreference='Stop'; Start-Sleep -Milliseconds 700; \
+                Add-Type -AssemblyName System.Drawing; \
+                Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class FerDpi { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'; \
+                [void][FerDpi]::SetProcessDPIAware(); \
+                $b = New-Object System.Drawing.Bitmap __W__, __H__; \
+                $g = [System.Drawing.Graphics]::FromImage($b); \
+                $g.CopyFromScreen(__X__, __Y__, 0, 0, $b.Size); \
+                $b.Save('__P__', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose()"
+                .replace("__W__", &pw.max(1).to_string())
+                .replace("__H__", &ph.max(1).to_string())
+                .replace("__X__", &px.to_string())
+                .replace("__Y__", &py.to_string())
+                .replace("__P__", &file.to_string_lossy().replace('\'', "''"));
+            let encoded = store::ps_encoded(&script);
+            let ev = self.events.clone();
+            std::thread::spawn(move || {
+                use std::os::windows::process::CommandExt;
+                let ok = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()])
+                    .creation_flags(0x0800_0000)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                let _ = ev.send_event(UserEvent::Shot(file, ok));
+            });
+            self.set_status("Taking screenshot...");
+            self.push_state();
+        }
+        #[cfg(not(windows))]
+        {
+            let scale = self.window.scale_factor();
+            let Ok(pos) = self.window.inner_position() else { return };
+            let (x, y, w, h) = self.page_geom();
+            let (px, py) = (pos.x + (x * scale).round() as i32, pos.y + (y * scale).round() as i32);
+            let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
+            let Some(home) = home_dir() else { return };
+            let dir = home.join("Pictures").join("Ferrox");
+            if std::fs::create_dir_all(&dir).is_err() {
+                self.set_status("Couldn't create the Pictures/Ferrox folder");
+                return;
+            }
+            let file = dir.join(format!("Ferrox-{}.png", store::now_secs()));
+            let ev = self.events.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(700));
+                let ok = capture_region(px, py, pw.max(1), ph.max(1), &file);
+                let _ = ev.send_event(UserEvent::Shot(file, ok));
+            });
+            self.set_status("Taking screenshot...");
+            self.push_state();
+        }
+    }
+
+    /// Look for a new release in the background, and download it when allowed.
+    /// `asked`: the user pressed the button, so say what happened and download even in "ask" mode.
+    fn update_check(&mut self, asked: bool, download: bool) {
+        if ["checking", "loading"].contains(&self.upd.st) {
+            return;
+        }
+        let repo = self.settings.update_repo.trim().to_string();
+        let (ev, had) = (self.events.clone(), self.upd.clone());
+        let get = download || (self.settings.update_mode == "auto" && update::can_install());
+        if asked {
+            self.upd.st = "checking";
+            self.push_state();
+        }
+        std::thread::spawn(move || {
+            let send = |s: update::Status| {
+                let _ = ev.send_event(UserEvent::Update(s));
+            };
+            match update::check(&repo, &full_version()) {
+                // A silent check that fails (no internet) changes nothing on screen.
+                Err(()) => send(if asked { update::Status::new("failed", "", "") } else { had }),
+                Ok(None) => send(update::Status::new("latest", "", "")),
+                Ok(Some(f)) => {
+                    if update::ready(&full_version()).map_or(false, |r| r.version == f.version) {
+                        send(update::Status::new("ready", &f.version, &f.url));
+                    } else if !get || !update::can_install() || update::gave_up(&f.version) {
+                        if download {
+                            // This copy can't replace itself: hand over the file instead.
+                            open_in_default_browser(&f.url);
+                        }
+                        send(update::Status::new("available", &f.version, &f.url));
+                    } else {
+                        send(update::Status::new("loading", &f.version, &f.url));
+                        let st = if update::download(&f) { "ready" } else { "available" };
+                        send(update::Status::new(st, &f.version, &f.url));
+                    }
+                }
+            }
+        });
+    }
+
+    /// Show the "new version" note once per version, but never over a game or while Ferrox isn't in front.
+    fn maybe_toast(&mut self) {
+        let ready = self.upd.st == "ready";
+        let key = format!("{} {}", self.upd.st, self.upd.version);
+        if !(ready || self.upd.st == "available") || self.toast_for == key || self.hold || self.locked {
+            return;
+        }
+        self.toast_for = key;
+        let init = serde_json::json!({ "version": self.upd.version, "ready": ready, "auto": self.settings.update_mode == "auto", "look": self.settings.look });
+        let ev = self.events.clone();
+        self.toast_view = new_view(self.ext)
+            .with_bounds(self.toast_rect())
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(TOAST_HTML)
+            .with_initialization_script_for_main_only(format!("window.__init = {init};"), true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::ToastMsg(req.body().to_string()));
+            })
+            .build_as_child(&self.window)
+            .ok();
+        self.relayout();
+    }
+
+    fn toast_rect(&self) -> Rect {
+        let (x, y, w, h) = self.page_geom();
+        let (tw, th) = (340.0_f64.min(w), 112.0_f64.min(h));
+        Self::mk_rect((x + w - tw - 18.0).max(x), (y + h - th - 18.0).max(y), tw, th)
+    }
+
+    /// A Steam game started or stopped: make room for it, then put things back.
+    fn game_changed(&mut self, id: u32) {
+        if id > 0 && self.settings.game_mode {
+            if self.games.is_empty() {
+                self.games = steam::games();
+            }
+            let name = self.games.iter().find(|g| g.id == id).map_or("a Steam game".to_string(), |g| g.name.clone());
+            let ids: Vec<u32> = self.tabs.iter().filter(|t| !self.keeps_awake(&t.url)).map(|t| t.id).collect();
+            let slept = ids.into_iter().filter(|t| self.hibernate(*t)).count();
+            self.toast_view = None;
+            self.set_status(format!("Game mode: {name}. {slept} tab(s) put to sleep"));
+            self.game = Some((id, name));
+        } else if self.game.take().is_some() {
+            self.set_status("Game mode off. Everything is back to normal");
+        } else {
+            return;
+        }
+        self.proxy.limit_kbps.store(self.net_limit(), Ordering::Relaxed);
+        self.update_hold();
+        self.push_state();
+    }
+
+    /// The network cap in force: the game mode cap can only make it stricter. 0 = none.
+    fn net_limit(&self) -> u64 {
+        stricter(self.settings.net_limit_kbps, if self.game.is_some() { self.settings.game_net_kbps } else { 0 })
+    }
+
+    /// Everything is saved: put a waiting update in place as Ferrox closes.
+    fn finish_update(&self, restart: bool) {
+        if self.upd.st == "ready" && (restart || self.settings.update_mode == "auto") {
+            update::install(&full_version(), restart);
+        }
+    }
+
+    /// Make Ferrox's PiP window see-through (Windows only; done with a short PowerShell step
+    /// that finds the window by its title).
+    fn set_pip_opacity(&self, v: f64) {
+        #[cfg(windows)]
+        {
+            let alpha = (v * 255.0).round().clamp(60.0, 255.0) as u32;
+            let script = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class FerWin { \
+                [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); \
+                [DllImport(\"user32.dll\")] public static extern int GetWindowLong(IntPtr h, int i); \
+                [DllImport(\"user32.dll\")] public static extern int SetWindowLong(IntPtr h, int i, int v); \
+                [DllImport(\"user32.dll\")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint k, byte a, uint f); }'; \
+                $h = [IntPtr]::Zero; \
+                for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) { $h = [FerWin]::FindWindow($null, 'Ferrox PiP'); if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 } } \
+                if ($h -ne [IntPtr]::Zero) { $s = [FerWin]::GetWindowLong($h, -20); [void][FerWin]::SetWindowLong($h, -20, $s -bor 0x80000); [void][FerWin]::SetLayeredWindowAttributes($h, 0, __A__, 2) }"
+                .replace("__A__", &alpha.to_string());
+            let encoded = store::ps_encoded(&script);
+            std::thread::spawn(move || {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()])
+                    .creation_flags(0x0800_0000)
+                    .status();
+            });
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = v;
+        }
+    }
+
+    // ---- side panel --------------------------------------------------------
+
+    /// Take the open side panel away: keep it loaded (hidden) or drop it, per the setting.
+    fn stash_side(&mut self) {
+        self.head_view = None;
+        if let Some(mut sp) = self.side.take() {
+            if self.settings.keep_sites.contains(&sp.site) {
+                let _ = sp.view.set_visible(false);
+                sp.hidden_at = Instant::now();
+                self.kept.retain(|k| k.site != sp.site);
+                self.kept.push(sp);
+                if self.kept.len() > 8 {
+                    self.kept.remove(0);
+                }
+            }
+        }
+        // Keyboard focus was in the closed panel: give it back to the page.
+        self.focused.clear();
+        if let Some(id) = self.active {
+            self.focus_view(&format!("t{id}"));
+        }
+    }
+
+    fn side_by_id(&self, id: u32) -> Option<&SideState> {
+        self.side.iter().chain(self.kept.iter()).find(|s| s.id == id)
+    }
+
+    fn side_by_id_mut(&mut self, id: u32) -> Option<&mut SideState> {
+        if self.side.as_ref().map_or(false, |s| s.id == id) {
+            self.side.as_mut()
+        } else {
+            self.kept.iter_mut().find(|s| s.id == id)
+        }
+    }
+
+    fn open_side(&mut self, name: &str, url: &str) {
+        self.stash_side();
+        if let Some(pos) = self.kept.iter().position(|k| k.site == url) {
+            // Bring a kept panel back exactly as you left it.
+            let sp = self.kept.remove(pos);
+            let _ = sp.view.set_bounds(self.side_rect());
+            let _ = sp.view.set_visible(true);
+            let _ = sp.view.focus();
+            self.side = Some(sp);
+            self.make_head();
+            self.relayout();
+            self.push_state();
+            return;
+        }
+        self.side_seq += 1;
+        let id = SIDE_BASE + self.side_seq;
+        match self.make_view(id, url, false, self.side_rect()) {
+            Ok(v) => {
+                let _ = v.focus();
+                self.side = Some(SideState {
+                    view: v,
+                    id,
+                    title: String::new(),
+                    hidden_at: Instant::now(),
+                    site: url.to_string(),
+                    name: name.to_string(),
+                    url: url.to_string(),
+                });
+                self.make_head();
+                self.relayout();
+            }
+            Err(_) => self.set_status("Couldn't open the side panel"),
+        }
+        self.push_state();
+    }
+
+    fn close_side(&mut self) {
+        self.stash_side();
+        self.relayout();
+        if let Some(v) = self.active_view() {
+            let _ = v.focus();
+        }
+        self.push_state();
+    }
+
+    /// While the divider is being dragged the page views are hidden, so the browser
+    /// UI underneath receives the mouse movements.
+    fn side_drag(&mut self, on: bool) {
+        self.set_pages_visible(!on);
+    }
+
+    fn side_width(&mut self, w: f64, fin: bool) {
+        let scale = self.window.scale_factor();
+        let total = self.window.inner_size().to_logical::<f64>(scale).width;
+        let max = (total * 0.7 - self.side_w()).max(320.0);
+        self.settings.side_panel_w = w.clamp(280.0, max) as u64;
+        self.relayout();
+        let _ = self.chrome.evaluate_script(&format!(
+            "document.documentElement.style.setProperty('--spW','{}px')",
+            self.settings.side_panel_w
+        ));
+        if fin {
+            self.settings.save();
+            self.push_state();
+        }
+    }
+
+    // ---- app lock ----------------------------------------------------------
+
+    fn lock_app(&mut self) {
+        if !(self.settings.app_lock && self.vault.exists()) {
+            self.set_status("Turn on App lock in Privacy settings to use this");
+            self.push_state();
+            return;
+        }
+        self.vault.lock();
+        self.locked = true;
+        self.panel_view = None;
+        self.panel_open = false;
+        for t in &self.tabs {
+            if let Some(v) = &t.view {
+                let _ = v.set_visible(false);
+            }
+        }
+        if let Some(s) = &self.side {
+            let _ = s.view.set_visible(false);
+        }
+        self.push_state();
+    }
+
+    fn unlock_app(&mut self) {
+        self.locked = false;
+        if self.tabs.is_empty() {
+            let session = self.saved_session.clone();
+            if self.settings.restore_tabs && !session.tabs.is_empty() {
+                self.restore(&session);
+            } else {
+                self.new_tab("");
+            }
+        } else if let Some(id) = self.active {
+            self.activate(id);
+        }
+        if let Some(s) = &self.side {
+            let _ = s.view.set_visible(true);
+        }
+    }
+
+    // ---- passwords ---------------------------------------------------------
+
+    /// A page reported a sign-in. Work out the site from the tab itself (never from
+    /// the page's own claims) and queue a "save password?" prompt.
+    fn on_credentials(&mut self, tab_id: u32, username: &str, password: &str) {
+        if !self.settings.pw_offer || password.is_empty() || password.len() > 1024 || username.len() > 256 {
+            return;
+        }
+        let (url, private) = if is_side(tab_id) {
+            match self.side_by_id(tab_id) {
+                Some(s) => (s.url.clone(), false),
+                None => return,
+            }
+        } else {
+            match self.tabs.iter().find(|t| t.id == tab_id) {
+                Some(t) => (t.url.clone(), t.private),
+                None => return,
+            }
+        };
+        if private {
+            return; // never offer to save passwords typed in a private tab
+        }
+        let Some(origin) = vault::origin_of(&url) else { return };
+        if !vault::is_secure_origin(&origin) || self.pw_never.contains(&origin) {
+            return;
+        }
+        let mut update = false;
+        if self.vault.unlocked() {
+            match self.vault.find(&origin, username) {
+                Some(e) if e.password == password => return, // already saved
+                Some(_) => update = true,
+                None => {}
+            }
+        }
+        self.pending = Some(Pending {
+            origin,
+            username: username.to_string(),
+            password: password.to_string(),
+            update,
+            at: Instant::now(),
+        });
+        self.push_state();
+    }
+
+    fn save_pending(&mut self) {
+        let Some(p) = self.pending.take() else { return };
+        match self.vault.upsert(&p.origin, &p.username, &p.password) {
+            Ok(vault::Upsert::Added) => self.set_status("Password saved"),
+            Ok(vault::Upsert::Updated) => self.set_status("Password updated"),
+            Ok(vault::Upsert::Unchanged) => self.set_status("Already saved"),
+            Err(e) => {
+                // Locked: keep the prompt so the user can unlock and try again.
+                self.set_status(e);
+                self.pending = Some(p);
+            }
+        }
+        self.push_state();
+    }
+
+    /// Fill a saved login into the active tab, only if it belongs to that exact site.
+    fn fill_login(&mut self, id: u64) {
+        let Some(entry) = self.vault.get(id).cloned() else { return };
+        let site = self.active_tab().and_then(|t| vault::origin_of(&t.url));
+        if site.as_deref() != Some(entry.origin.as_str()) || !vault::is_secure_origin(&entry.origin) {
+            self.set_status("That login belongs to a different site");
+            self.push_state();
+            return;
+        }
+        self.vault.touch();
+        let js = FILL_SCRIPT
+            .replace("__U__", &Value::from(entry.username.as_str()).to_string())
+            .replace("__P__", &Value::from(entry.password.as_str()).to_string());
+        if let Some(v) = self.active_view() {
+            let _ = v.evaluate_script(&js);
+            let _ = v.focus();
+        }
+        self.set_status("Filled sign-in");
+        self.push_state();
+    }
+
+    // ---- downloads -------------------------------------------------------
+
+    fn download_path(&self, id: u32) -> Option<PathBuf> {
+        self.downloads.iter().find(|d| d.id == id && d.done && d.ok).map(|d| d.path.clone())
+    }
+
+    fn open_download(&mut self, id: u32) {
+        let Some(path) = self.download_path(id) else { return };
+        if store::is_risky_ext(&path) {
+            self.set_status("That file type can't be opened from here. Use Show in folder.");
+            self.push_state();
+            return;
+        }
+        launch_path(&path);
+    }
+
+    fn reveal_download(&self, id: u32) {
+        let Some(d) = self.downloads.iter().find(|d| d.id == id) else { return };
+        reveal_path(&d.path);
+    }
+
+    // ---- history / session ----------------------------------------------
+
+    /// The newest 500 visits that contain `q` (everything when it is empty).
+    fn send_history(&self, q: &str) {
+        let q = q.to_lowercase();
+        let recent: Vec<&HistoryItem> = self
+            .history
+            .iter()
+            .rev()
+            .filter(|h| q.is_empty() || h.title.to_lowercase().contains(&q) || h.url.to_lowercase().contains(&q))
+            .take(500)
+            .collect();
+        let js = format!(
+            "window.ferrox && window.ferrox.history({});",
+            serde_json::to_string(&recent).unwrap_or_else(|_| "[]".into())
+        );
+        self.ui_eval(&js);
+    }
+
+    fn current_session(&self) -> Session {
+        let kept: Vec<&Tab> = self.tabs.iter().filter(|t| !t.private).collect();
+        Session {
+            tabs: kept
+                .iter()
+                .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group })
+                .collect(),
+            active: self
+                .active
+                .and_then(|id| kept.iter().position(|t| t.id == id))
+                .unwrap_or(0),
+        }
+    }
+
+    fn save_session_if_changed(&mut self) {
+        if self.locked || self.tabs.is_empty() {
+            return;
+        }
+        let s = self.current_session();
+        if s != self.saved_session {
+            store::save_json("session.json", &s);
+            self.saved_session = s;
+        }
+    }
+
+    /// Reopen last time's tabs. Only the active one is loaded; the rest wait asleep.
+    fn restore(&mut self, session: &Session) {
+        let mut active_id = None;
+        for (i, st) in session.tabs.iter().enumerate() {
+            let is_active = i == session.active;
+            let title = if st.title.is_empty() { "Tab" } else { st.title.as_str() };
+            let id = self.push_tab(title, &st.url, is_active, false);
+            if let Some(t) = self.tabs.last_mut() {
+                t.pinned = st.pinned;
+                t.group = st.group.min(6);
+            }
+            if is_active {
+                active_id = Some(id);
+            }
+        }
+        self.tabs.sort_by_key(|t| !t.pinned);
+        let id = active_id.or_else(|| self.tabs.first().map(|t| t.id));
+        match id {
+            Some(id) => self.activate(id),
+            None => self.new_tab(""),
+        }
+    }
+
+    fn shutdown(&mut self) {
+        if self.settings.clear_on_exit {
+            // History and the saved session are wiped here; cookies and cache are
+            // cleared at the next start (Windows clears them in the background, which
+            // an exiting app can't wait for).
+            self.history.clear();
+            self.history_dirty = true;
+            store::save_json("session.json", &Session::default());
+            self.saved_session = Session::default();
+            self.locked = true; // stops the session saver below from writing tabs again
+        }
+        self.save_session_if_changed();
+        if self.history_dirty {
+            store::save_json("history.json", &self.history);
+            self.history_dirty = false;
+        }
+        self.settings.save();
+    }
+
+    // ---- state sync -----------------------------------------------------
+
+    fn state_value(&self) -> Value {
+        let tabs: Vec<TabInfo> = self
+            .tabs
+            .iter()
+            .map(|t| TabInfo {
+                id: t.id,
+                title: &t.title,
+                url: &t.url,
+                active: Some(t.id) == self.active,
+                hibernated: t.hibernated(),
+                can_back: t.can_back,
+                can_forward: t.can_forward,
+                private: t.private,
+                zoom: t.zoom,
+                pinned: t.pinned,
+                group: t.group,
+                muted: t.muted,
+                audible: t.audible,
+                keep: self.keeps_awake(&t.url),
+                vol: t.vol,
+                mem: if t.hibernated() { 0 } else { t.mem },
+            })
+            .collect();
+        let downloads: Vec<DownloadInfo> = self
+            .downloads
+            .iter()
+            .rev()
+            .take(30)
+            .map(|d| DownloadInfo {
+                id: d.id,
+                name: &d.name,
+                done: d.done,
+                ok: d.ok,
+                retry: d.url.starts_with("http://") || d.url.starts_with("https://"),
+                size: d.size,
+                total: d.total,
+                speed: d.speed,
+                cancelled: d.cancelled,
+                risky: store::is_risky_ext(&d.path),
+            })
+            .collect();
+        let logins: Vec<Value> = self
+            .vault
+            .entries()
+            .iter()
+            .map(|e| serde_json::json!({ "id": e.id, "origin": e.origin, "username": e.username }))
+            .collect();
+        serde_json::json!({
+            "tabs": tabs,
+            "settings": self.settings,
+            "stats": self.stats,
+            "blocklist_n": self.proxy.extra_len(),
+            "blocked": self.proxy.blocked.load(Ordering::Relaxed),
+            "awake": self.tabs.iter().filter(|t| !t.hibernated()).count(),
+            "status": self.status,
+            "version": env!("CARGO_PKG_VERSION"),
+            "platform": std::env::consts::OS,
+            "revision": revision(),
+            "bookmarks": self.bookmarks,
+            "downloads": downloads,
+            "dl_active": self.downloads.iter().filter(|d| !d.done).count(),
+            "scripts": self.scripts.iter().map(|x| serde_json::json!({ "id": x.id, "name": x.name, "matches": x.matches, "enabled": x.enabled, "css_n": x.css.len(), "js_n": x.js.len() })).collect::<Vec<_>>(),
+            "workspaces": self.workspaces.iter().map(|w| serde_json::json!({ "name": w.name, "n": w.tabs.len() })).collect::<Vec<_>>(),
+            "vault": {
+                "exists": self.vault.exists(),
+                "unlocked": self.vault.unlocked(),
+                "site_origin": self.active_tab().and_then(|t| vault::origin_of(&t.url)),
+            },
+            "logins": logins,
+            "locked": self.locked,
+            "ext_on": self.ext,
+            "upd": self.upd,
+            "game": self.game.as_ref().map(|g| &g.1),
+            "split": self.split,
+            "closed_n": self.closed.len(),
+            "side": self.side.as_ref().map(|s| serde_json::json!({
+                "name": s.name, "site": s.site, "url": s.url,
+                "unread": store::unread_count(&s.title),
+            })),
+            "kept": self.kept.iter().map(|k| serde_json::json!({
+                "site": k.site, "unread": store::unread_count(&k.title),
+            })).collect::<Vec<_>>(),
+            "pending": self.pending.as_ref().map(|p| serde_json::json!({
+                "origin": p.origin, "username": p.username, "update": p.update,
+            })),
+        })
+    }
+
+    fn push_state(&self) {
+        self.push_head();
+        let js = format!("window.ferrox && window.ferrox.state({});", self.state_value());
+        self.ui_eval(&js);
+    }
+
+    /// Run a script in the browser UI and in the floating panel (if one is open).
+    fn ui_eval(&self, js: &str) {
+        let _ = self.chrome.evaluate_script(js);
+        if let Some(p) = &self.panel_view {
+            let _ = p.evaluate_script(js);
+        }
+    }
+
+    /// Closes the right-hand panel if it is not pinned. Used for clicks on the page, on the top bar,
+    /// and when the window loses focus, so the app (not the page script) decides.
+    fn close_unpinned_panel(&mut self) {
+        if self.panel_open && !self.panel_local && !self.settings.panel_pinned {
+            self.panel_open = false;
+            self.panel_view = None;
+            self.focused.clear();
+            let _ = self.chrome.evaluate_script("window.ferrox && window.ferrox.panelSet(null, null)");
+            self.relayout();
+        }
+    }
+
+    fn resync_after_focus(&mut self) {
+        self.push_state();
+        if self.panel_open && !self.panel_local && !self.panel_name.is_empty() {
+            let js = format!("window.ferrox && window.ferrox.panelSet({}, null)", Value::from(self.panel_name.clone()));
+            let _ = self.chrome.evaluate_script(&js);
+        }
+    }
+
+    fn panel_rect(&self) -> Rect {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size().to_logical::<f64>(scale);
+        let top = self.top_h();
+        Self::mk_rect((size.width - PANEL_W).max(0.0), top, PANEL_W.min(size.width), (size.height - top).max(1.0))
+    }
+
+    /// Open (or re-point) the floating panel. It is the same UI page in a small overlay webview.
+    fn open_panel_view(&mut self, name: &str, ask: Option<&str>) {
+        if let Some(p) = &self.panel_view {
+            let js = format!("window.ferrox && window.ferrox.panelSet({}, {})", Value::from(name), ask.map_or(Value::Null, Value::from));
+            let _ = p.evaluate_script(&js);
+            return;
+        }
+        let ev = self.events.clone();
+        let init = format!(
+            "window.__ov = true; window.__ovPanel = {}; window.__ovAsk = {}; window.__ovState = {};",
+            Value::from(name),
+            ask.map_or(Value::Null, Value::from),
+            self.state_value()
+        );
+        let view = new_view(self.ext)
+            .with_bounds(self.panel_rect())
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(UI_HTML)
+            .with_initialization_script_for_main_only(init, true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::Ipc(req.body().to_string()));
+            })
+            .build_as_child(&self.window);
+        self.panel_view = view.ok();
+        self.relayout();
+        self.focus_view("panel");
+    }
+
+    fn apply_settings(&mut self) {
+        sync_flags(&self.flags, &self.settings);
+        self.sync_allow();
+        self.proxy.adblock.store(self.settings.adblock, Ordering::Relaxed);
+        self.proxy.limit_kbps.store(self.net_limit(), Ordering::Relaxed);
+        self.settings.save();
+    }
+
+    // ---- IPC from tabs --------------------------------------------------
+
+    fn on_tab_msg(&mut self, id: u32, raw: &str) {
+        let Ok(msg) = serde_json::from_str::<Value>(raw) else { return };
+        let Some(k) = msg["k"].as_str() else { return };
+        if k == "nav" {
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                t.can_back = msg["b"].as_bool().unwrap_or(true);
+                t.can_forward = msg["f"].as_bool().unwrap_or(true);
+            }
+            if self.active == Some(id) {
+                self.push_state();
+            }
+            return;
+        }
+        if k == "side_resize" {
+            if is_side(id) {
+                let w = msg["w"].as_f64().unwrap_or(0.0);
+                if w.is_finite() && self.side.as_ref().map_or(false, |s| s.id == id) {
+                    self.side_width(w, msg["f"].as_bool().unwrap_or(false));
+                }
+            }
+            return;
+        }
+        if k == "find_res" {
+            if self.active == Some(id) {
+                let n = msg["n"].as_u64().unwrap_or(0);
+                let i = msg["i"].as_u64().unwrap_or(0);
+                let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.findres({n},{i})"));
+            }
+            return;
+        }
+        if k == "open_bg" {
+            if let Some(u) = msg["url"].as_str().filter(|u| (u.starts_with("https://") || u.starts_with("http://")) && u.len() < 4000) {
+                if self.active == Some(id) && !self.locked {
+                    if !allow_bg_open(&mut self.bg_opens, Instant::now()) {
+                        self.set_status("Stopped a page from opening too many tabs");
+                        self.push_state();
+                        return;
+                    }
+                    let private = self.tabs.iter().find(|t| t.id == id).map_or(false, |t| t.private);
+                    let nid = self.push_tab("Loading...", u, true, private);
+                    // It loads in the background, hidden behind the current tab.
+                    if let Some(v) = self.tabs.iter().find(|t| t.id == nid).and_then(|t| t.view.as_ref()) {
+                        let _ = v.set_visible(false);
+                    }
+                    self.set_status("Opened in a background tab");
+                    self.push_state();
+                }
+            }
+            return;
+        }
+        if k == "pip_open" {
+            let _ = self.events.send_event(UserEvent::Pip(id, raw.to_string()));
+            return;
+        }
+        if k == "pip_pref" {
+            if let Some(b) = msg["cc"].as_bool() {
+                self.settings.pip_cc = b;
+            }
+            if let Some(n) = msg["size"].as_u64() {
+                self.settings.pip_cc_size = n.clamp(1, 3) as u8;
+            }
+            if let Some(o) = msg["opacity"].as_f64() {
+                if o.is_finite() {
+                    self.settings.pip_opacity = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
+                }
+            }
+            self.settings.save();
+            return;
+        }
+        if k == "pip_opacity" {
+            if let Some(o) = msg["v"].as_f64() {
+                if o.is_finite() {
+                    self.set_pip_opacity(o.clamp(0.3, 1.0));
+                }
+            }
+            return;
+        }
+        if k == "mem" {
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                t.mem = msg["mb"].as_u64().unwrap_or(0).min(65_536);
+            }
+            return;
+        }
+        if k == "audio" {
+            let on = msg["on"].as_bool().unwrap_or(false);
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                if t.audible != on {
+                    t.audible = on;
+                    self.push_state();
+                }
+            }
+            return;
+        }
+        if k == "corner_save" {
+            if self.is_corner(id) {
+                if let Some(c) = msg["cfg"].as_str().filter(|c| c.len() < 60_000 && serde_json::from_str::<Value>(c).is_ok()) {
+                    self.corner_cfg = c.to_string();
+                    let _ = store::write_atomic(&store::config_dir().join("corner.json"), c.as_bytes());
+                }
+            }
+            return;
+        }
+        if k == "corner_fetch" {
+            if self.is_corner(id) {
+                let key: String = msg["key"].as_str().unwrap_or("").chars().take(60).collect();
+                self.corner_fetch(id, &key, msg["url"].as_str().unwrap_or(""));
+            }
+            return;
+        }
+        if k == "dial_get" {
+            // Any page can send this message; only the start page knows the token.
+            if msg["t"].as_str() == Some(self.corner_token.as_str()) {
+                self.send_dial(id);
+                let ev = self.events.clone();
+                std::thread::spawn(move || {
+                    let _ = ev.send_event(UserEvent::Games(id, steam::games()));
+                });
+            }
+            return;
+        }
+        if k == "reader_fail" {
+            self.set_status("Reader mode couldn't find an article on this page");
+            self.push_state();
+            return;
+        }
+        if k == "page_click" {
+            if self.active == Some(id) {
+                self.close_menu(true);
+            }
+            if self.active == Some(id) && self.side.is_some() && !self.settings.side_docked {
+                self.close_side();
+            }
+            // An unlocked floating panel closes when you click the page.
+            self.close_unpinned_panel();
+            self.focused.clear();
+            self.focus_view(&format!("t{id}"));
+            return;
+        }
+        if k == "popup_blocked" {
+            self.set_status("Blocked a pop-up");
+            self.push_state();
+            return;
+        }
+        if k == "cred" {
+            self.on_credentials(id, msg["u"].as_str().unwrap_or(""), msg["p"].as_str().unwrap_or(""));
+            return;
+        }
+        // Shortcuts are only honoured from the tab the user is looking at, and
+        // rate-limited so a hostile page can't spam them via window.ipc.
+        if self.active == Some(id) && self.last_tab_shortcut.elapsed() > Duration::from_millis(120) {
+            self.last_tab_shortcut = Instant::now();
+            self.run_action(k);
+        }
+    }
+
+    // ---- IPC from the chrome UI -----------------------------------------
+
+    fn on_ipc(&mut self, raw: &str) {
+        let Ok(msg) = serde_json::from_str::<Value>(raw) else { return };
+        let cmd = msg["cmd"].as_str().unwrap_or("");
+        let id = msg["id"].as_u64().map(|v| v as u32);
+        if self.locked && cmd != "ready" && cmd != "vault_unlock" {
+            return;
+        }
+        match cmd {
+            "ready" => self.push_state(),
+            "new_tab" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                let u = self.resolve_input(url);
+                self.new_tab(&u);
+            }
+            "close_tab" => {
+                if let Some(id) = id {
+                    self.close_tab(id)
+                }
+            }
+            "activate" => {
+                if let Some(id) = id {
+                    self.activate(id)
+                }
+            }
+            "navigate" => self.navigate(msg["text"].as_str().unwrap_or("")),
+            "shortcut" => self.handle_shortcut(msg["k"].as_str().unwrap_or("")),
+            "reload" => self.run_action("reload"),
+            "find" => self.find_in_page(
+                msg["text"].as_str().unwrap_or(""),
+                msg["case"].as_bool().unwrap_or(false),
+                msg["all"].as_bool().unwrap_or(true),
+                msg["step"].as_i64().unwrap_or(0).clamp(-1, 1) as i32,
+            ),
+            "find_clear" => self.clear_find(),
+            "panel" => {
+                let open = msg["open"].as_bool().unwrap_or(false);
+                let name: String = msg["name"].as_str().unwrap_or("").chars().filter(|c| c.is_ascii_lowercase() || *c == '_').take(24).collect();
+                let local = msg["local"].as_bool().unwrap_or(false);
+                let ask = msg["ask"].as_str().map(|a| a.chars().take(2000).collect::<String>());
+                self.panel_open = open;
+                self.panel_local = open && local;
+                if open && !local && !name.is_empty() && !self.locked {
+                    self.panel_name = name.clone();
+                    self.open_panel_view(&name, ask.as_deref());
+                } else {
+                    self.panel_view = None;
+                    self.focused.clear();
+                }
+                let js = format!("window.ferrox && window.ferrox.panelSet({}, null)", if open { Value::from(name) } else { Value::Null });
+                let _ = self.chrome.evaluate_script(&js);
+                self.relayout();
+            }
+            "outside_click" => self.close_unpinned_panel(),
+            "focus_view" => {
+                let v = msg["v"].as_str().unwrap_or("");
+                if v == "chrome" || v == "panel" {
+                    self.focused.clear(); // a real click: a page may have taken the focus since
+                    self.focus_view(v);
+                }
+            }
+            "get_history" => self.send_history(msg["q"].as_str().unwrap_or("")),
+            "side_toggle" => {
+                let url = msg["url"].as_str().unwrap_or("").to_string();
+                let name = msg["name"].as_str().unwrap_or("").to_string();
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    if self.side.as_ref().map_or(false, |s| s.site == url) {
+                        self.close_side();
+                    } else {
+                        self.open_side(&name, &url);
+                    }
+                }
+            }
+            "side_close" => self.close_side(),
+            "tab_pin" => {
+                if let Some(id) = id {
+                    let p = msg["pinned"].as_bool().unwrap_or(false);
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.pinned = p;
+                    }
+                    self.sort_pinned();
+                    self.push_state();
+                }
+            }
+            "tab_group" => {
+                if let Some(id) = id {
+                    let g = msg["group"].as_u64().unwrap_or(0).min(6) as u8;
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.group = g;
+                    }
+                    self.push_state();
+                }
+            }
+            "site_mute" => {
+                let host = msg["host"].as_str().unwrap_or("").to_string();
+                let host = control::clean_hosts(vec![host]).into_iter().next();
+                if let Some(h) = host {
+                    let on = !self.settings.muted_sites.contains(&h);
+                    if on {
+                        self.settings.muted_sites.push(h.clone());
+                        self.settings.muted_sites = control::clean_hosts(std::mem::take(&mut self.settings.muted_sites));
+                    } else {
+                        self.settings.muted_sites.retain(|x| x != &h);
+                    }
+                    let idxs: Vec<usize> = (0..self.tabs.len())
+                        .filter(|&i| store::host_of(&self.tabs[i].url).map_or(false, |x| x.trim_start_matches("www.") == h))
+                        .collect();
+                    for i in idxs {
+                        self.set_tab_muted(i, on);
+                    }
+                    self.settings.save();
+                    self.push_state();
+                }
+            }
+            "reading_get" => self.send_reading(),
+            "reading_open" => {
+                let url = msg["url"].as_str().unwrap_or("").to_string();
+                if let Some(r) = self.reading.iter_mut().find(|r| r.url == url) {
+                    r.read = true;
+                    store::save_json("reading.json", &self.reading);
+                    self.new_tab(&url);
+                    self.send_reading();
+                }
+            }
+            "reading_read" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                if let Some(r) = self.reading.iter_mut().find(|r| r.url == url) {
+                    r.read = !r.read;
+                    store::save_json("reading.json", &self.reading);
+                    self.send_reading();
+                }
+            }
+            "reading_del" => {
+                let url = msg["url"].as_str().unwrap_or("").to_string();
+                self.reading.retain(|r| r.url != url);
+                store::save_json("reading.json", &self.reading);
+                self.send_reading();
+            }
+            "reading_clear_read" => {
+                self.reading.retain(|r| !r.read);
+                store::save_json("reading.json", &self.reading);
+                self.send_reading();
+            }
+            "tab_mute" => {
+                if let Some(id) = id {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.muted = !t.muted;
+                        if let Some(v) = &t.view {
+                            let _ = v.evaluate_script(&format!("window.__ferMute && window.__ferMute({})", t.muted));
+                        }
+                    }
+                    self.push_state();
+                }
+            }
+            "tab_vol" => {
+                if let Some(i) = id.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
+                    self.tabs[i].vol = msg["v"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0);
+                    self.apply_vol(i);
+                }
+            }
+            "tab_sleep" => {
+                if id.map_or(false, |id| self.hibernate(id)) {
+                    self.push_state();
+                }
+            }
+            "tab_dup" => {
+                if let Some(t) = id.and_then(|id| self.tabs.iter().find(|t| t.id == id)) {
+                    let (u, private) = (t.url.clone(), t.private);
+                    self.open_tab(&u, private);
+                }
+            }
+            "split_with" => {
+                if let Some(id) = id {
+                    self.split_with(id);
+                }
+            }
+            "split_close" => self.split_close(),
+            "bm_folder" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                let folder: String = msg["folder"].as_str().unwrap_or("").trim().chars().take(60).collect();
+                if let Some(b) = self.bookmarks.iter_mut().find(|b| b.url == url) {
+                    b.folder = folder;
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.push_state();
+                }
+            }
+            "bm_import" => {
+                if let Ok(list) = serde_json::from_value::<Vec<Bookmark>>(msg["items"].clone()) {
+                    let n = store::merge_bookmarks(&mut self.bookmarks, store::clean_bookmarks(list), 5000);
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.set_status(format!("Imported {n} bookmarks"));
+                    self.push_state();
+                }
+            }
+            "pw_import" => {
+                if !self.vault.unlocked() {
+                    self.set_status("Unlock your password vault first");
+                } else if let Some(arr) = msg["items"].as_array() {
+                    let mut n = 0;
+                    for it in arr.iter().take(2000) {
+                        let (u, user, pw) = (it["url"].as_str().unwrap_or(""), it["username"].as_str().unwrap_or(""), it["password"].as_str().unwrap_or(""));
+                        if pw.is_empty() || pw.len() > 1024 || user.len() > 256 {
+                            continue;
+                        }
+                        if let Some(origin) = vault::origin_of(u) {
+                            if vault::is_secure_origin(&origin) && self.vault.upsert(&origin, user, pw).is_ok() {
+                                n += 1;
+                            }
+                        }
+                    }
+                    self.set_status(format!("Imported {n} passwords. Delete the CSV file now: it holds them in plain text"));
+                }
+                self.push_state();
+            }
+            "site_pref" => {
+                if let Some(host) = self.active_tab().and_then(|t| store::host_of(&t.url)) {
+                    if let Some(z) = msg["zoom"].as_f64() {
+                        let z = if z <= 0.0 { 0.0 } else { z.clamp(0.3, 4.0) };
+                        self.settings.site_prefs.entry(host.clone()).or_default().zoom = if (z - 1.0).abs() < 0.01 { 0.0 } else { z };
+                        let zz = if z == 0.0 { 1.0 } else { z };
+                        if let Some(t) = self.active.and_then(|id| self.tabs.iter_mut().find(|t| t.id == id)) {
+                            t.zoom = zz;
+                            if let Some(v) = &t.view {
+                                let _ = v.zoom(zz);
+                            }
+                        }
+                    }
+                    if let Some(b) = msg["adblock_off"].as_bool() {
+                        self.settings.site_prefs.entry(host.clone()).or_default().adblock_off = b;
+                    }
+                    if let Some(b) = msg["dark"].as_bool() {
+                        self.settings.site_prefs.entry(host).or_default().dark = b;
+                        if let Some(v) = self.active_view() {
+                            let _ = v.evaluate_script(&format!("window.__ferDark && window.__ferDark({b})"));
+                        }
+                    }
+                    self.save_prefs();
+                    self.push_state();
+                }
+            }
+            "keys_set" => {
+                if let Ok(list) = serde_json::from_value::<Vec<control::KeyBind>>(msg["keys"].clone()) {
+                    self.settings.custom_keys = control::clean_keys(list);
+                    self.apply_settings();
+                    self.push_keys();
+                    self.push_state();
+                }
+            }
+            "side_unload_all" => {
+                self.kept.clear();
+                self.set_status("Unloaded all kept side panels");
+                self.push_state();
+            }
+            "exit" => {
+                let _ = self.events.send_event(UserEvent::Quit);
+            }
+            "update_check" => self.update_check(true, false),
+            "update_get" => self.update_check(true, true),
+            "update_restart" => {
+                self.upd_restart = true;
+                let _ = self.events.send_event(UserEvent::Quit);
+            }
+            "action" => {
+                let a = msg["name"].as_str().unwrap_or("");
+                if control::ACTIONS.contains(&a) && a != "palette" {
+                    self.run_action(a);
+                }
+            }
+            "side_home" => {
+                if let Some(s) = &self.side {
+                    let _ = s.view.load_url(&s.site);
+                }
+            }
+            "side_dock" => {
+                self.settings.side_docked = msg["docked"].as_bool().unwrap_or(false);
+                self.settings.save();
+                self.relayout();
+                self.push_state();
+            }
+            "side_reload" => {
+                if let Some(s) = &self.side {
+                    let _ = s.view.reload();
+                }
+            }
+            "side_to_tab" => {
+                if let Some(u) = self.side.as_ref().map(|s| s.url.clone()) {
+                    self.close_side();
+                    self.navigate(&u);
+                }
+            }
+            "side_to_newtab" => {
+                if let Some(u) = self.side.as_ref().map(|s| s.url.clone()) {
+                    self.close_side();
+                    self.new_tab(&u);
+                }
+            }
+            "side_head_vars" => {
+                if let Some(v) = msg.get("vars").filter(|v| v.is_object()) {
+                    self.head_vars = v.clone();
+                    if self.head_view.is_some() {
+                        self.make_head();
+                    }
+                }
+            }
+            "side_drag" => self.side_drag(msg["on"].as_bool().unwrap_or(false)),
+            "side_width" => self.side_width(
+                msg["w"].as_f64().unwrap_or(440.0),
+                msg["final"].as_bool().unwrap_or(false),
+            ),
+            "sites_set" => {
+                if let Ok(list) = serde_json::from_value::<Vec<SideSite>>(msg["sites"].clone()) {
+                    self.settings.sidebar_sites = control::clean_sites(list);
+                    let gone = self
+                        .side
+                        .as_ref()
+                        .map_or(false, |s| !self.settings.sidebar_sites.iter().any(|x| x.url == s.site));
+                    if gone {
+                        self.side = None;
+                        self.relayout();
+                    }
+                    let sites = self.settings.sidebar_sites.clone();
+                    self.kept.retain(|k| sites.iter().any(|x| x.url == k.site));
+                    self.apply_settings();
+                    self.push_state();
+                }
+            }
+            "vault_create" => {
+                let master = msg["master"].as_str().unwrap_or("");
+                match self.vault.create(master) {
+                    Ok(()) => self.set_status("Password vault created and unlocked"),
+                    Err(e) => self.set_status(e),
+                }
+                self.push_state();
+            }
+            "vault_unlock" => {
+                let master = msg["master"].as_str().unwrap_or("");
+                match self.vault.unlock(master) {
+                    Ok(()) => self.set_status("Password vault unlocked"),
+                    Err(e) => self.set_status(e),
+                }
+                if self.locked && self.vault.unlocked() {
+                    self.unlock_app();
+                }
+                self.push_state();
+            }
+            "vault_lock" => {
+                self.vault.lock();
+                self.set_status("Password vault locked");
+                self.push_state();
+            }
+            "vault_save" => self.save_pending(),
+            "vault_never" => {
+                if let Some(p) = self.pending.take() {
+                    if !self.pw_never.contains(&p.origin) {
+                        self.pw_never.push(p.origin);
+                        store::save_json("pw_never.json", &self.pw_never);
+                    }
+                }
+                self.push_state();
+            }
+            "vault_dismiss" => {
+                self.pending = None;
+                self.push_state();
+            }
+            "vault_fill" => {
+                if let Some(id) = msg["id"].as_u64() {
+                    self.fill_login(id);
+                }
+            }
+            "vault_delete" => {
+                if let Some(id) = msg["id"].as_u64() {
+                    match self.vault.delete(id) {
+                        Ok(()) => self.set_status("Login deleted"),
+                        Err(e) => self.set_status(e),
+                    }
+                    self.push_state();
+                }
+            }
+            "vault_reset" => {
+                self.vault.reset();
+                self.pending = None;
+                self.set_status("Password vault deleted");
+                self.push_state();
+            }
+            "suggest_open" => {
+                // The suggestions dropdown is drawn by the chrome webview, which sits
+                // underneath the page views, so hide the page while it is showing.
+                let open = msg["open"].as_bool().unwrap_or(false);
+                self.set_pages_visible(!open);
+            }
+            "ai_usage" => {
+                let tin = msg["in"].as_u64().unwrap_or(0).min(10_000_000);
+                let tout = msg["out"].as_u64().unwrap_or(0).min(10_000_000);
+                self.settings.record_ai_usage(store::now_secs(), tin, tout);
+                self.settings.save();
+                self.push_state();
+            }
+            "clear_history" => {
+                self.history.clear();
+                self.history_dirty = true;
+                store::save_json("history.json", &self.history);
+                self.send_history("");
+            }
+            "bm_move" => {
+                // Reorder: put the bookmark in front of `before` (empty = at the end).
+                let url = msg["url"].as_str().unwrap_or("");
+                let before = msg["before"].as_str().unwrap_or("");
+                if before != url {
+                    if let Some(pos) = self.bookmarks.iter().position(|b| b.url == url) {
+                        let mut b = self.bookmarks.remove(pos);
+                        if let Some(f) = msg["folder"].as_str() {
+                            b.folder = f.trim().chars().take(60).collect();
+                        }
+                        let at = if before.is_empty() {
+                            self.bookmarks.len()
+                        } else {
+                            self.bookmarks.iter().position(|x| x.url == before).unwrap_or(self.bookmarks.len())
+                        };
+                        self.bookmarks.insert(at, b);
+                        store::save_json("bookmarks.json", &self.bookmarks);
+                        self.push_state();
+                    }
+                }
+            }
+            "tab_move" => {
+                // Reorder a tab: put it in front of tab `before` (0 = at the end).
+                if let Some(id) = id {
+                    let before = msg["before"].as_u64().unwrap_or(0) as u32;
+                    if before != id {
+                        if let Some(pos) = self.tabs.iter().position(|t| t.id == id) {
+                            let t = self.tabs.remove(pos);
+                            let at = if before == 0 {
+                                self.tabs.len()
+                            } else {
+                                self.tabs.iter().position(|x| x.id == before).unwrap_or(self.tabs.len())
+                            };
+                            let g = self.tabs.get(at).map(|x| x.group).filter(|g| *g != 0);
+                            self.tabs.insert(at, t);
+                            if let Some(g) = g {
+                                self.tabs[at].group = g;
+                            }
+                            self.sort_pinned();
+                            self.push_state();
+                        }
+                    }
+                }
+            }
+            "ws_save" => {
+                let name: String = msg["name"].as_str().unwrap_or("").trim().chars().take(40).collect();
+                let tabs: Vec<SessionTab> = self
+                    .tabs
+                    .iter()
+                    .filter(|t| !t.private && is_real_url(&t.url))
+                    .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group })
+                    .collect();
+                if name.is_empty() || tabs.is_empty() {
+                    self.set_status("Give the workspace a name and open at least one page");
+                } else {
+                    self.workspaces.retain(|w| w.name != name);
+                    self.workspaces.push(Workspace { name: name.clone(), tabs });
+                    self.workspaces.truncate(30);
+                    store::save_json("workspaces.json", &self.workspaces);
+                    self.set_status(format!("Saved workspace {name}"));
+                }
+                self.push_state();
+            }
+            "ws_open" => {
+                let name = msg["name"].as_str().unwrap_or("");
+                if let Some(w) = self.workspaces.iter().find(|w| w.name == name).cloned() {
+                    if msg["replace"].as_bool().unwrap_or(false) {
+                        self.tabs.retain(|t| t.private);
+                        self.active = None;
+                        self.split = None;
+                    }
+                    self.restore(&Session { tabs: w.tabs, active: 0 });
+                    self.relayout();
+                }
+            }
+            "ws_delete" => {
+                let name = msg["name"].as_str().unwrap_or("").to_string();
+                self.workspaces.retain(|w| w.name != name);
+                store::save_json("workspaces.json", &self.workspaces);
+                self.push_state();
+            }
+            "awake_toggle" => {
+                let host = control::clean_hosts(vec![msg["host"].as_str().unwrap_or("").to_string()]);
+                if let Some(h) = host.first() {
+                    if let Some(p) = self.settings.awake_sites.iter().position(|x| x == h) {
+                        self.settings.awake_sites.remove(p);
+                    } else {
+                        self.settings.awake_sites.push(h.clone());
+                    }
+                    self.settings.awake_sites = control::clean_hosts(std::mem::take(&mut self.settings.awake_sites));
+                    self.settings.save();
+                    self.push_state();
+                }
+            }
+            "tab_to_side" => {
+                if let Some(id) = id {
+                    if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+                        let (u, title) = (t.url.clone(), t.title.clone());
+                        if u.starts_with("https://") || u.starts_with("http://") {
+                            let name: String = title.chars().take(30).collect();
+                            self.open_side(&name, &u);
+                            self.close_tab(id);
+                        } else {
+                            self.set_status("Only web pages can go in the side panel");
+                        }
+                    }
+                }
+            }
+            "dl_retry" => {
+                let did = msg["id"].as_u64().unwrap_or(0) as u32;
+                let url = self.downloads.iter().find(|d| d.id == did).map(|d| d.url.clone());
+                match (url, self.active_view()) {
+                    (Some(u), Some(v)) if u.starts_with("https://") || u.starts_with("http://") => {
+                        let js = format!(
+                            "(function(u){{var f=document.createElement('iframe');f.style.display='none';f.src=u;document.documentElement.appendChild(f);setTimeout(function(){{f.remove()}},60000)}})({});",
+                            Value::from(u)
+                        );
+                        let _ = v.evaluate_script(&js);
+                        self.set_status("Trying the download again");
+                    }
+                    _ => self.set_status("This download can't be retried"),
+                }
+                self.push_state();
+            }
+            "pw_health" => {
+                if self.vault.unlocked() {
+                    let h = self.vault.health();
+                    let n = self.vault.entries().len();
+                    let js = format!(
+                        "window.ferrox && window.ferrox.pwHealth({});",
+                        serde_json::json!({ "total": n, "items": h })
+                    );
+                    self.ui_eval(&js);
+                } else {
+                    self.set_status("Unlock your vault first");
+                    self.push_state();
+                }
+            }
+            "history_clear_range" => {
+                let secs: u64 = match msg["range"].as_str().unwrap_or("all") {
+                    "hour" => 3600,
+                    "day" => 86_400,
+                    "week" => 604_800,
+                    _ => 0,
+                };
+                if secs == 0 {
+                    self.history.clear();
+                } else {
+                    let cut = store::now_secs().saturating_sub(secs);
+                    self.history.retain(|h| h.time < cut);
+                }
+                self.history_dirty = true;
+                store::save_json("history.json", &self.history);
+                self.send_history("");
+                self.set_status("History cleared");
+                self.push_state();
+            }
+            "site_reset" => {
+                let host = msg["host"].as_str().unwrap_or("").to_string();
+                self.settings.site_prefs.remove(&host);
+                self.save_prefs();
+            }
+            "site_reset_all" => {
+                self.settings.site_prefs.clear();
+                self.save_prefs();
+            }
+            "bg_set" => {
+                let d = msg["data"].as_str().unwrap_or("");
+                let ok = d.starts_with("data:image/jpeg;base64,")
+                    && d.len() < 4_000_000
+                    && d[23..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=');
+                if ok {
+                    let dir = store::config_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::fs::write(dir.join("corner_bg.txt"), d);
+                    self.settings.corner_bg = "image".into();
+                    self.settings.save();
+                } else {
+                    self.set_status("That image didn't work. Try a smaller picture");
+                }
+                self.push_state();
+            }
+            "bg_clear" => {
+                let _ = std::fs::remove_file(store::config_dir().join("corner_bg.txt"));
+                self.settings.corner_bg = String::new();
+                self.settings.save();
+                self.push_state();
+            }
+            "imp_detect" => {
+                let list: Vec<Value> = store::browser_bookmark_files()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, path))| {
+                        let n = std::fs::read_to_string(path).map(|t| store::parse_chromium_bookmarks(&t).len()).unwrap_or(0);
+                        serde_json::json!({ "i": i, "name": name, "n": n })
+                    })
+                    .collect();
+                self.ui_eval(&format!("window.ferrox && window.ferrox.impList({})", Value::Array(list)));
+            }
+            "imp_run" => {
+                let i = msg["i"].as_u64().unwrap_or(u64::MAX) as usize;
+                let files = store::browser_bookmark_files();
+                if let Some((name, path)) = files.get(i) {
+                    let text = std::fs::read_to_string(path).ok().filter(|t| t.len() < 30_000_000).unwrap_or_default();
+                    let found = store::parse_chromium_bookmarks(&text);
+                    let n = store::merge_bookmarks(&mut self.bookmarks, found, 5000);
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.set_status(format!("Imported {n} new bookmarks from {name}"));
+                } else {
+                    self.set_status("That browser wasn't found");
+                }
+                self.push_state();
+            }
+            "us_save" => {
+                let name: String = msg["name"].as_str().unwrap_or("").trim().chars().take(60).collect();
+                let matches: String = msg["matches"].as_str().unwrap_or("").trim().chars().take(200).collect();
+                let css: String = msg["css"].as_str().unwrap_or("").chars().take(40_000).collect();
+                let js: String = msg["js"].as_str().unwrap_or("").chars().take(40_000).collect();
+                if name.is_empty() || matches.is_empty() || (css.trim().is_empty() && js.trim().is_empty()) {
+                    self.set_status("A script needs a name, at least one site, and some CSS or JavaScript");
+                } else {
+                    let enabled = msg["enabled"].as_bool().unwrap_or(true);
+                    let want = msg["id"].as_u64().unwrap_or(0) as u32;
+                    if let Some(sc) = self.scripts.iter_mut().find(|x| x.id == want && want != 0) {
+                        sc.name = name;
+                        sc.matches = matches;
+                        sc.css = css;
+                        sc.js = js;
+                        sc.enabled = enabled;
+                    } else if self.scripts.len() < 50 {
+                        let id = self.scripts.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+                        self.scripts.push(UserScript { id, name, matches, css, js, enabled });
+                    } else {
+                        self.set_status("You can keep up to 50 scripts");
+                    }
+                    store::save_json("userscripts.json", &self.scripts);
+                }
+                self.push_state();
+            }
+            "tz" => {
+                if let Some(m) = msg["min"].as_i64().filter(|m| m.abs() <= 14 * 60) {
+                    self.tz_min = m;
+                }
+            }
+            "habits_get" => {
+                if let Some(m) = msg["tz"].as_i64().filter(|m| m.abs() <= 14 * 60) {
+                    self.tz_min = m;
+                }
+                self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "habits_dismiss" => {
+                if let Some(id) = msg["id"].as_str() {
+                    self.habits.dismiss(id);
+                    store::save_json("habits.json", &self.habits);
+                }
+                self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "habits_apply" => {
+                let (id, action, arg) = (msg["id"].as_str().unwrap_or(""), msg["action"].as_str().unwrap_or(""), msg["arg"].as_str().unwrap_or(""));
+                let known = self.habits.suggestions(&self.habit_ctx()).into_iter().find(|s| s.id == id && s.action == action && s.arg == arg);
+                if let Some(sg) = known {
+                    match sg.action.as_str() {
+                        "add_site" => {
+                            let host = sg.arg.clone();
+                            if self.settings.sidebar_sites.len() < 40 {
+                                let name = host.split('.').next().unwrap_or(&host);
+                                let name: String = name.chars().enumerate().map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c }).collect();
+                                self.settings.sidebar_sites.push(SideSite { name, url: format!("https://{host}/"), mode: String::new() });
+                                self.settings.sidebar_sites = control::clean_sites(std::mem::take(&mut self.settings.sidebar_sites));
+                                self.settings.save();
+                                self.set_status(format!("Added {host} to your sidebar"));
+                            }
+                        }
+                        "set" => {
+                            match sg.arg.as_str() {
+                                "cookie_banners" => self.settings.cookie_banners = true,
+                                "mru_tabs" => self.settings.mru_tabs = true,
+                                _ => {}
+                            }
+                            self.settings.save();
+                        }
+                        _ => {}
+                    }
+                    self.habits.dismiss(id);
+                    store::save_json("habits.json", &self.habits);
+                    self.push_state();
+                }
+                self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "habits_skip" => {
+                if let Some(h) = msg["host"].as_str() {
+                    let h = h.to_ascii_lowercase();
+                    self.habits.forget_site(&h);
+                    self.settings.habits_skip.push(h);
+                    self.settings.habits_skip = control::clean_hosts(std::mem::take(&mut self.settings.habits_skip));
+                    self.settings.save();
+                    store::save_json("habits.json", &self.habits);
+                }
+                self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "habits_clear" => {
+                self.habits = habits::Habits::default();
+                self.habit_hosts.clear();
+                store::save_json("habits.json", &self.habits);
+                self.set_status("Fer Notes forgot everything it learned");
+                self.push_state();
+                self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "habits_export" => {
+                let dir = home_dir().map(|p| p.join("Downloads")).unwrap_or_else(store::config_dir);
+                let f = dir.join("ferrox-habits.json");
+                let ok = serde_json::to_string_pretty(&self.habits).ok().map_or(false, |j| std::fs::write(&f, j).is_ok());
+                self.set_status(if ok { "Saved ferrox-habits.json in Downloads" } else { "Couldn't save the file" });
+                self.push_state();
+            }
+            "us_toggle" => {
+                let want = msg["id"].as_u64().unwrap_or(0) as u32;
+                if let Some(sc) = self.scripts.iter_mut().find(|x| x.id == want) {
+                    sc.enabled = !sc.enabled;
+                    store::save_json("userscripts.json", &self.scripts);
+                }
+                self.push_state();
+            }
+            "us_delete" => {
+                let want = msg["id"].as_u64().unwrap_or(0) as u32;
+                self.scripts.retain(|x| x.id != want);
+                store::save_json("userscripts.json", &self.scripts);
+                self.push_state();
+            }
+            "us_get" => {
+                let want = msg["id"].as_u64().unwrap_or(0) as u32;
+                if let Some(sc) = self.scripts.iter().find(|x| x.id == want) {
+                    let body = serde_json::json!({ "id": sc.id, "name": sc.name, "matches": sc.matches, "css": sc.css, "js": sc.js, "enabled": sc.enabled });
+                    self.ui_eval(&format!("window.ferrox && window.ferrox.usBody({})", body));
+                }
+            }
+            "menu_open" => {
+                self.close_menu(false);
+                let n = |k: &str| msg["at"][k].as_f64().filter(|v| (0.0..20_000.0).contains(v));
+                self.menu_at = n("x").zip(n("y")).zip(n("w").zip(n("h"))).map(|((x, y), (w, h))| (x, y, w, h));
+                self.open_menu(&msg["items"], &msg["vars"]);
+            }
+            "menu_close" => self.close_menu(false),
+            "theme_export" => {
+                let name = msg["name"].as_str().unwrap_or("");
+                if let Some(t) = self.settings.my_themes.iter().find(|t| t.name == name) {
+                    let file = store::sanitize_filename(&format!("{}.ferrox-theme.json", t.name));
+                    let path = store::unique_path(&store::downloads_dir(), &file);
+                    let text = serde_json::json!({ "ferrox_theme": 1, "name": t.name, "look": t.look }).to_string();
+                    if store::write_atomic(&path, text.as_bytes()).is_ok() {
+                        self.set_status("Theme saved in Downloads. Send that file to a friend");
+                        reveal_path(&path);
+                    } else {
+                        self.set_status("Couldn't save the theme file");
+                    }
+                    self.push_state();
+                }
+            }
+            "blocklist_update" => {
+                self.load_blocklist(msg["force"].as_bool().unwrap_or(false));
+            }
+            "backup" => {
+                let path = store::unique_path(&store::downloads_dir(), "Ferrox-backup.json");
+                self.settings.save();
+                match store::write_atomic(&path, store::make_backup().as_bytes()) {
+                    Ok(()) => {
+                        self.set_status("Backup saved in Downloads");
+                        reveal_path(&path);
+                    }
+                    Err(e) => self.set_status(format!("Couldn't save the backup: {e}")),
+                }
+                self.push_state();
+            }
+            "restore" => {
+                let ok = store::queue_restore(msg["data"].as_str().unwrap_or(""));
+                self.set_status(if ok { "Backup ready. Close and reopen Ferrox to finish" } else { "That isn't a Ferrox backup file" });
+                self.push_state();
+            }
+            "ext_folder" => {
+                let dir = store::config_dir().join("extensions");
+                let _ = std::fs::create_dir_all(&dir);
+                launch_path(&dir);
+            }
+            "default_browser" => {
+                #[cfg(windows)]
+                {
+                    let _ = std::process::Command::new("explorer").arg("ms-settings:defaultapps?registeredAppUser=Ferrox").spawn();
+                }
+                #[cfg(windows)]
+                self.set_status("Choose Ferrox in the Windows list (web browser, and http/https links)");
+                #[cfg(not(windows))]
+                {
+                    let ok = std::process::Command::new("xdg-settings")
+                        .args(["set", "default-web-browser", "ferrox.desktop"])
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                    self.set_status(if ok { "Ferrox is now your default browser" } else { "Couldn't set it. Run ./install.sh first, or pick Ferrox in your desktop's Default Applications" });
+                }
+            }
+            "bm_icon" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                if let Some(b) = self.bookmarks.iter_mut().find(|b| b.url == url) {
+                    b.icon = !b.icon;
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.push_state();
+                }
+            }
+            "bm_rename" => {
+                let url = msg["url"].as_str().unwrap_or("");
+                let title: String = msg["title"].as_str().unwrap_or("").trim().chars().take(200).collect();
+                if !title.is_empty() {
+                    if let Some(b) = self.bookmarks.iter_mut().find(|b| b.url == url) {
+                        b.title = title;
+                        store::save_json("bookmarks.json", &self.bookmarks);
+                        self.push_state();
+                    }
+                }
+            }
+            "folder_rename" => {
+                let from = msg["from"].as_str().unwrap_or("");
+                let to: String = msg["to"].as_str().unwrap_or("").trim().chars().take(60).collect();
+                if !to.is_empty() && from != "Speed Dial" && from != to {
+                    for b in self.bookmarks.iter_mut().filter(|b| b.folder == from) {
+                        b.folder = to.clone();
+                    }
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.push_state();
+                }
+            }
+            "folder_delete" => {
+                let name = msg["name"].as_str().unwrap_or("").to_string();
+                if !name.is_empty() {
+                    if msg["remove"].as_bool().unwrap_or(false) {
+                        self.bookmarks.retain(|b| b.folder != name);
+                    } else {
+                        for b in self.bookmarks.iter_mut().filter(|b| b.folder == name) {
+                            b.folder = String::new();
+                        }
+                    }
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.push_state();
+                }
+            }
+            "del_bookmark" => {
+                if let Some(u) = msg["url"].as_str() {
+                    self.bookmarks.retain(|b| b.url != u);
+                    store::save_json("bookmarks.json", &self.bookmarks);
+                    self.push_state();
+                }
+            }
+            "open_download" => {
+                if let Some(id) = id {
+                    self.open_download(id)
+                }
+            }
+            "show_download" => {
+                if let Some(id) = id {
+                    self.reveal_download(id)
+                }
+            }
+            "dl_cancel" => {
+                if let Some(id) = id {
+                    let proxy = self.proxy.clone();
+                    if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id && !d.done && !d.cancelled) {
+                        let min = (d.size / 6).max(64 * 1024);
+                        proxy.cancel_transfers(&d.snap, min);
+                        d.cancelled = true;
+                        d.cancelled_at = Some(Instant::now());
+                        d.speed = 0;
+                        let name = d.name.clone();
+                        self.set_status(format!("Cancelled {name}"));
+                    }
+                    self.push_state();
+                }
+            }
+            "dl_remove" => {
+                if let Some(id) = id {
+                    self.downloads.retain(|d| !(d.id == id && d.done));
+                    self.push_state();
+                }
+            }
+            "clear_downloads" => {
+                self.downloads.retain(|d| !d.done);
+                self.push_state();
+            }
+            "open_url" => {
+                // Used by the updater: open the download page in the default browser.
+                if let Some(u) = msg["url"].as_str() {
+                    open_in_default_browser(u);
+                }
+            }
+            "set" => {
+                let s = &mut self.settings;
+                if let Some(v) = msg["theme"].as_str() {
+                    s.theme = v.chars().take(40).collect();
+                }
+                if let Ok(v) = serde_json::from_value::<control::Look>(msg["look"].clone()) {
+                    s.look = Some(v.clean());
+                }
+                if let Some(v) = msg["motion"].as_str().filter(|v| ["off", "calm", "full"].contains(v)) {
+                    s.motion = v.to_string();
+                }
+                if let Some(v) = msg["glow"].as_bool() {
+                    s.glow = v;
+                }
+                if let Ok(v) = serde_json::from_value::<Vec<control::MyTheme>>(msg["my_themes"].clone()) {
+                    s.my_themes = control::clean_themes(v);
+                }
+                if let Some(arr) = msg["search_shortcuts"].as_array() {
+                    let list: Vec<control::SearchShortcut> = arr
+                        .iter()
+                        .filter_map(|x| Some(control::SearchShortcut { key: x["key"].as_str()?.to_string(), url: x["url"].as_str()?.to_string() }))
+                        .collect();
+                    s.search_shortcuts = control::clean_search_shortcuts(list);
+                }
+                if let Some(v) = msg["panel_pinned"].as_bool() {
+                    s.panel_pinned = v;
+                }
+                if let Some(v) = msg["habits"].as_bool() {
+                    s.habits = v;
+                }
+                if let Some(v) = msg["mru_tabs"].as_bool() {
+                    s.mru_tabs = v;
+                }
+                if let Some(v) = msg["seen_rev"].as_u64() {
+                    s.seen_rev = v as u32;
+                }
+                if let Some(v) = msg["extensions"].as_bool() {
+                    s.extensions = v;
+                }
+                if let Some(v) = msg["big_blocklist"].as_bool() {
+                    s.big_blocklist = v;
+                }
+                if let Some(v) = msg["cookie_banners"].as_bool() {
+                    s.cookie_banners = v;
+                }
+                if let Some(v) = msg["appearance"].as_str() {
+                    if ["dark", "light", "windows", "time"].contains(&v) {
+                        s.appearance = v.to_string();
+                    }
+                }
+                if let Some(v) = msg["corner_bg"].as_str() {
+                    if control::valid_color(v) {
+                        s.corner_bg = v.to_string();
+                    }
+                }
+                if let Some(v) = msg["adblock"].as_bool() {
+                    s.adblock = v;
+                }
+                if let Some(v) = msg["ram_limit_mb"].as_u64() {
+                    s.ram_limit_mb = v;
+                }
+                if let Some(v) = msg["net_limit_kbps"].as_u64() {
+                    s.net_limit_kbps = v;
+                }
+                if let Some(v) = msg["idle_minutes"].as_u64() {
+                    s.idle_minutes = v;
+                }
+                if let Some(v) = msg["update_repo"].as_str() {
+                    s.update_repo = v.trim().to_string();
+                }
+                if let Some(v) = msg["set_cat"].as_str() {
+                    s.set_cat = v.chars().take(40).collect();
+                }
+                if let Some(v) = msg["game_mode"].as_bool() {
+                    s.game_mode = v;
+                }
+                if let Some(v) = msg["game_net_kbps"].as_u64() {
+                    s.game_net_kbps = v;
+                }
+                if let Some(v) = msg["steam_tools"].as_bool() {
+                    s.steam_tools = v;
+                }
+                if let Some(v) = msg["update_mode"].as_str().filter(|v| ["auto", "ask", "off"].contains(v)) {
+                    s.update_mode = v.to_string();
+                }
+                if let Some(v) = msg["restore_tabs"].as_bool() {
+                    s.restore_tabs = v;
+                }
+                if let Some(v) = msg["bookmarks_bar"].as_bool() {
+                    s.bookmarks_bar = v;
+                }
+                if let Some(v) = msg["suggest_web"].as_bool() {
+                    s.suggest_web = v;
+                }
+                if let Some(v) = msg["pw_offer"].as_bool() {
+                    s.pw_offer = v;
+                }
+                if let Some(v) = msg["sidebar_open"].as_str() {
+                    if ["panel", "tab", "newtab"].contains(&v) {
+                        s.sidebar_open = v.to_string();
+                    }
+                }
+                if let Some(v) = msg["https_only"].as_bool() {
+                    s.https_only = v;
+                }
+                if let Some(v) = msg["strip_tracking"].as_bool() {
+                    s.strip_tracking = v;
+                }
+                if let Some(v) = msg["gpc"].as_bool() {
+                    s.gpc = v;
+                }
+                if let Some(v) = msg["block_popups"].as_bool() {
+                    s.block_popups = v;
+                }
+                if let Some(v) = msg["block_camera"].as_bool() {
+                    s.block_camera = v;
+                }
+                if let Some(v) = msg["block_mic"].as_bool() {
+                    s.block_mic = v;
+                }
+                if let Some(v) = msg["block_location"].as_bool() {
+                    s.block_location = v;
+                }
+                if let Some(v) = msg["block_notifications"].as_bool() {
+                    s.block_notifications = v;
+                }
+                if let Some(v) = msg["clear_on_exit"].as_bool() {
+                    s.clear_on_exit = v;
+                }
+                if let Some(v) = msg["pip_window"].as_bool() {
+                    s.pip_window = v;
+                }
+                if let Some(v) = msg["pip_cc"].as_bool() {
+                    s.pip_cc = v;
+                }
+                if let Some(n) = msg["pip_cc_size"].as_u64() {
+                    s.pip_cc_size = n.clamp(1, 3) as u8;
+                }
+                if let Some(o) = msg["pip_opacity"].as_f64() {
+                    if o.is_finite() {
+                        s.pip_opacity = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
+                    }
+                }
+                if let Some(v) = msg["toolbar_icons"].as_bool() {
+                    s.toolbar_icons = v;
+                }
+                if let Some(v) = msg["pip_button"].as_bool() {
+                    s.pip_button = v;
+                }
+                if let Some(v) = msg["app_lock"].as_bool() {
+                    // App lock needs the password vault, because the vault's master password is the key.
+                    if v && !self.vault.exists() {
+                        self.status = "Create your password vault first (the key button), then turn on App lock".into();
+                        self.status_ttl = 6;
+                    } else {
+                        s.app_lock = v;
+                    }
+                }
+                if let Some(v) = msg["vault_autolock_min"].as_u64() {
+                    s.vault_autolock_min = v.min(1440);
+                }
+                if let Some(v) = msg["show_sidebar"].as_bool() {
+                    s.show_sidebar = v;
+                }
+                if let Some(v) = msg["tab_size"].as_u64() {
+                    s.tab_size = v.min(6) as u8;
+                }
+                if let Some(v) = msg["show_tabbar"].as_bool() {
+                    s.show_tabbar = v;
+                }
+                if let Some(v) = msg["show_shield"].as_bool() {
+                    s.show_shield = v;
+                }
+                if let Some(v) = msg["suggest_enabled"].as_bool() {
+                    s.suggest_enabled = v;
+                }
+                if let Some(v) = msg["suggest_history"].as_bool() {
+                    s.suggest_history = v;
+                }
+                if let Some(v) = msg["suggest_inline"].as_bool() {
+                    s.suggest_inline = v;
+                }
+                if let Some(v) = msg["suggest_aimode"].as_bool() {
+                    s.suggest_aimode = v;
+                }
+                if let Some(v) = msg["ai_enabled"].as_bool() {
+                    s.ai_enabled = v;
+                }
+                if let Some(v) = msg["ai_key"].as_str() {
+                    s.ai_key = v.trim().to_string();
+                }
+                if let Some(v) = msg["ai_model"].as_str() {
+                    if control::AI_MODELS.contains(&v) {
+                        s.ai_model = v.to_string();
+                    }
+                }
+                if let Some(v) = msg["ai_daily_cap"].as_u64() {
+                    s.ai_daily_cap = v.min(10_000);
+                }
+                self.apply_settings();
+                self.relayout();
+                self.push_state();
+                if msg.get("look").is_some() || msg.get("motion").is_some() {
+                    self.push_theme();
+                    set_icon(&self.window, self.settings.look.as_ref());
+                }
+            }
+            "sleep_others" => {
+                let mut n = 0;
+                let ids: Vec<u32> = self.tabs.iter().map(|t| t.id).collect();
+                for id in ids {
+                    if self.hibernate(id) {
+                        n += 1;
+                    }
+                }
+                self.set_status(format!("Put {n} background tab(s) to sleep"));
+                self.push_state();
+            }
+            "clean" => {
+                for t in &self.tabs {
+                    if let Some(v) = &t.view {
+                        let _ = v.clear_all_browsing_data();
+                    }
+                }
+                self.proxy.blocked.store(0, Ordering::Relaxed);
+                self.set_status("Cleaned cookies, cache and site data");
+                self.push_state();
+            }
+            _ => {}
+        }
+    }
+
+    // ---- housekeeping ---------------------------------------------------
+
+    /// Ask the server how big a download is (best effort, used only for the progress bar).
+    fn dl_probe_total(&self, id: u32, url: &str) {
+        #[cfg(windows)]
+        {
+            if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 1500 || url.contains(['\'', '`', '\n', '\r']) {
+                return;
+            }
+            let ev = self.events.clone();
+            let url = url.to_string();
+            std::thread::spawn(move || {
+                use std::os::windows::process::CommandExt;
+                let script = format!(
+                    "$ProgressPreference='SilentlyContinue'; try {{ $r = Invoke-WebRequest -UseBasicParsing -Method Head -Uri '{url}' -TimeoutSec 8 -MaximumRedirection 5 -UserAgent 'Mozilla/5.0 Ferrox'; \
+                     [Console]::Out.Write($r.Headers['Content-Length']) }} catch {{ }}"
+                );
+                let encoded = store::ps_encoded(&script);
+                let out = std::process::Command::new("powershell")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()])
+                    .creation_flags(0x0800_0000)
+                    .output()
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                    .unwrap_or_default();
+                if let Ok(n) = out.parse::<u64>() {
+                    if n > 0 {
+                        let _ = ev.send_event(UserEvent::DlTotal(id, n));
+                    }
+                }
+            });
+        }
+        #[cfg(not(windows))]
+        {
+            if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 1500 || url.contains(['\'', '`', '\n', '\r', ' ']) {
+                return;
+            }
+            let ev = self.events.clone();
+            let url = url.to_string();
+            std::thread::spawn(move || {
+                let head = curl_get(&url, true, 8);
+                // Several header blocks appear after redirects; the last Content-Length wins.
+                let n = head
+                    .lines()
+                    .filter_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<u64>().ok()))
+                    .last()
+                    .unwrap_or(0);
+                if n > 0 {
+                    let _ = ev.send_event(UserEvent::DlTotal(id, n));
+                }
+            });
+        }
+    }
+
+    /// Once a second: measure how far each running download has got, and rescue ones whose
+    /// "finished" signal never arrived.
+    fn track_downloads(&mut self) -> bool {
+        let mut changed = false;
+        for d in self.downloads.iter_mut().filter(|d| !d.done) {
+            if d.cancelled {
+                // Give the browser a moment to notice, then tidy up the half-written file.
+                if d.cancelled_at.map_or(false, |t| t.elapsed() > Duration::from_secs(4)) {
+                    d.done = true;
+                    d.ok = false;
+                    d.speed = 0;
+                    remove_partial(&d.path);
+                    changed = true;
+                }
+                continue;
+            }
+            let (size, from_final) = download_size(&d.path);
+            let dt = d.last_at.elapsed().as_secs_f64().max(0.2);
+            let inst = (size.saturating_sub(d.last_size) as f64 / dt) as u64;
+            d.speed = if d.speed == 0 { inst } else { (d.speed * 2 + inst) / 3 };
+            if size > d.last_size {
+                d.idle_since = Instant::now();
+            } else {
+                d.speed = d.speed / 2;
+            }
+            if size != d.size {
+                d.size = size;
+            }
+            d.last_size = size;
+            d.last_at = Instant::now();
+            // The file is complete on disk, nothing is growing, and no temporary copy exists.
+            if from_final && size > 0 && d.idle_since.elapsed() > Duration::from_secs(25) {
+                d.done = true;
+                d.ok = true;
+                d.total = size;
+                d.speed = 0;
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    fn on_tick(&mut self) {
+        self.ticks += 1;
+        self.update_hold();
+        // Shortly after starting, then every four hours.
+        if self.ticks % (4 * 3600) == 12 && self.settings.update_mode != "off" && self.game.is_none() {
+            self.update_check(false, false);
+        }
+        self.maybe_toast();
+        if self.ext && self.ticks == 10 {
+            let _ = std::fs::remove_file(store::config_dir().join("extensions-starting"));
+        }
+        if self.track_downloads() {
+            self.push_state();
+        }
+        if self.settings.habits {
+            self.habit_flush();
+        }
+        if self.cyc.as_ref().map_or(false, |c| c.last.elapsed() >= Duration::from_millis(1400)) {
+            self.cyc = None;
+            if let Some(a) = self.active {
+                self.mru.retain(|x| *x != a);
+                self.mru.insert(0, a);
+            }
+        }
+        self.settings.roll_ai_day(store::now_secs());
+        let mut changed = false;
+
+        if self.status_ttl > 0 {
+            self.status_ttl -= 1;
+            if self.status_ttl == 0 {
+                self.status.clear();
+                changed = true;
+            }
+        }
+
+        // Scanning every process is the costly part; only do it when someone
+        // is looking at the numbers or the RAM limiter needs them.
+        let need_stats = self.panel_open || self.settings.ram_limit_mb > 0;
+        if need_stats {
+            self.stats = self.monitor.sample();
+        }
+        if self.panel_open && self.panel_name == "control" && self.ticks % 3 == 0 {
+            for v in self.tabs.iter().filter_map(|t| t.view.as_ref()) {
+                let _ = v.evaluate_script("window.__ferMem && window.__ferMem()");
+            }
+        }
+        self.limiter_cooldown = self.limiter_cooldown.saturating_sub(1);
+
+        // Fer Control: RAM limiter.
+        let cap = self.settings.ram_limit_mb;
+        if cap > 0 && self.stats.mem_mb > cap && self.limiter_cooldown == 0 {
+            if !self.kept.is_empty() {
+                self.kept.remove(0);
+                self.limiter_cooldown = 4;
+                self.set_status(format!("RAM limit ({cap} MB) hit - unloaded a kept side panel"));
+            } else if self.hibernate_lru() {
+                self.limiter_cooldown = 4;
+                self.set_status(format!("RAM limit ({cap} MB) hit - put a tab to sleep"));
+            } else {
+                self.limiter_cooldown = 4;
+                self.set_status(format!("Over RAM limit ({cap} MB) but no tabs left to sleep"));
+            }
+            changed = true;
+        }
+
+        // Hot-tabs-killer style idle sleeper.
+        let idle = self.settings.idle_minutes;
+        if idle > 0 {
+            let limit = Duration::from_secs(idle * 60);
+            let before = self.kept.len();
+            self.kept.retain(|k| k.hidden_at.elapsed() <= limit);
+            if self.kept.len() != before {
+                changed = true;
+            }
+            let stale: Vec<u32> = self
+                .tabs
+                .iter()
+                .filter(|t| !t.hibernated() && !t.audible && !self.keeps_awake(&t.url) && Some(t.id) != self.active && Some(t.id) != self.split && t.last_active.elapsed() > limit)
+                .map(|t| t.id)
+                .collect();
+            for id in stale {
+                if self.hibernate(id) {
+                    changed = true;
+                }
+            }
+        }
+
+        // Password vault: lock when idle, and drop stale save prompts.
+        let lock_after = self.settings.vault_autolock_min;
+        if self.vault.unlocked() && lock_after > 0
+            && self.vault.last_used.elapsed() > Duration::from_secs(lock_after * 60)
+        {
+            self.vault.lock();
+            self.set_status("Password vault locked after inactivity");
+            changed = true;
+        }
+        if self.pending.as_ref().map_or(false, |p| p.at.elapsed() > Duration::from_secs(600)) {
+            self.pending = None;
+            changed = true;
+        }
+
+        // Persist history every few seconds and the session when it changes.
+        if self.history_dirty && self.ticks % 5 == 0 {
+            store::save_json("history.json", &self.history);
+            self.history_dirty = false;
+        }
+        self.save_session_if_changed();
+
+        if need_stats || changed {
+            self.push_state();
+        }
+    }
+}
+
+fn sync_flags(f: &privacy::Flags, s: &Settings) {
+    f.https_only.store(s.https_only, Ordering::Relaxed);
+    f.strip_tracking.store(s.strip_tracking, Ordering::Relaxed);
+    f.block_camera.store(s.block_camera, Ordering::Relaxed);
+    f.block_mic.store(s.block_mic, Ordering::Relaxed);
+    f.block_location.store(s.block_location, Ordering::Relaxed);
+    f.block_notifications.store(s.block_notifications, Ordering::Relaxed);
+}
+
+/// Turn whatever the user typed into a URL. Empty input means the start page.
+fn normalize_input(text: &str) -> String {
+    let t = text.trim();
+    if t.is_empty() || t == "ferrox://corner" || t == "about:newtab" {
+        return String::new();
+    }
+    if t.contains("://") {
+        return t.to_string();
+    }
+    let looks_like_host = !t.contains(' ')
+        && (t.contains('.') || t.starts_with("localhost"))
+        && !t.ends_with('.');
+    if looks_like_host {
+        let local = privacy::is_local_host(privacy::host_of(t));
+        return format!("{}://{}", if local { "http" } else { "https" }, t);
+    }
+    format!("https://www.google.com/search?q={}", percent_encode(t))
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// Linux: give keyboard focus to one of the child webviews. Each webview is its own X11 child window,
+/// and nothing moves the X input focus into it when you click, so typing would go nowhere.
+#[cfg(target_os = "linux")]
+fn focus_webview(v: &WebView) {
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+    let wv = v.webview();
+    wv.grab_focus();
+    let Some(top) = wv.toplevel() else { return };
+    let Some(win) = top.window() else { return };
+    let Ok(x) = win.downcast::<gdkx11::X11Window>() else { return };
+    let xid = x.xid();
+    unsafe {
+        if let Ok(xlib) = x11_dl::xlib::Xlib::open() {
+            let d = gtk::gdk::Display::default()
+                .and_then(|d| d.downcast::<gdkx11::X11Display>().ok())
+                .map_or(std::ptr::null_mut(), |d| d.xdisplay() as *mut x11_dl::xlib::Display);
+            if !d.is_null() {
+                (xlib.XSetInputFocus)(d, xid, x11_dl::xlib::RevertToParent, x11_dl::xlib::CurrentTime);
+                (xlib.XFlush)(d);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn focus_webview(_v: &WebView) {}
+
+/// Linux: a response WebKit cannot show (a zip, an installer, a plain octet-stream) is saved
+/// as a download, the same way WebView2 does it on Windows.
+#[cfg(target_os = "linux")]
+fn linux_download_unshowable(v: &WebView) {
+    use webkit2gtk::{PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt, URIResponseExt, WebViewExt};
+    use wry::WebViewExtUnix;
+    use gtk::prelude::Cast;
+    v.webview().connect_decide_policy(|_w, decision, kind| {
+        if kind != PolicyDecisionType::Response {
+            return false;
+        }
+        if let Some(r) = decision.downcast_ref::<ResponsePolicyDecision>() {
+            // An error answer (site unreachable) is not a file.
+            let failed = r.response().map_or(false, |x| x.status_code() >= 400);
+            if !failed && !r.is_mime_type_supported() {
+                decision.download();
+                return true;
+            }
+        }
+        false
+    });
+}
+
+fn is_blank(u: &str) -> bool {
+    u.is_empty() || u.starts_with("about:")
+}
+
+/// Sites ask for a size when they want a popup (sign-in windows). Those must stay linked to the page,
+/// or the sign-in can never report back. Anything else becomes a tab. A blank one also needs a
+/// position: some sign-ins start blank, but so does a Document PiP request, which has no position.
+#[cfg(any(test, not(target_os = "linux")))]
+fn is_popup(u: &str, size: bool, position: bool) -> bool {
+    size && (position || !is_blank(u))
+}
+
+/// Was a key or mouse button used in the last seconds? Pages must not open windows by themselves.
+#[cfg(windows)]
+fn input_just_now() -> bool {
+    #[repr(C)]
+    struct LastInput {
+        size: u32,
+        time: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetLastInputInfo(i: *mut LastInput) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    let mut i = LastInput { size: 8, time: 0 };
+    unsafe { GetLastInputInfo(&mut i) != 0 && GetTickCount().wrapping_sub(i.time) < 5000 }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn input_just_now() -> bool {
+    true
+}
+
+/// Linux: the same as `is_popup`, but WebKit only tells what kind of window it is once it is ready.
+/// Popups get a small window with the address on top; everything else is handed over to a tab.
+#[cfg(target_os = "linux")]
+fn linux_popups(page: &webkit2gtk::WebView, ev: EventLoopProxy<UserEvent>) {
+    use gtk::prelude::*;
+    use webkit2gtk::{NavigationType, URIRequestExt, WebViewExt, WindowPropertiesExt};
+    page.connect_create(move |page, action| {
+        let url = action.request().and_then(|r| r.uri()).map(|u| u.to_string()).unwrap_or_default();
+        if action.navigation_type() == NavigationType::LinkClicked {
+            if !is_blank(&url) {
+                let _ = ev.send_event(UserEvent::OpenUrl(url));
+            }
+            return None;
+        }
+        if !action.is_user_gesture() {
+            return None;
+        }
+        let view = webkit2gtk::WebView::with_related_view(page);
+        if let Some(s) = WebViewExt::settings(page) {
+            view.set_settings(&s);
+        }
+        linux_popups(&view, ev.clone());
+        let win = gtk::Window::new(gtk::WindowType::Toplevel);
+        let address = gtk::Label::new(None);
+        address.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        address.set_margin(6);
+        let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        col.pack_start(&address, false, false, 0);
+        col.pack_start(&view, true, true, 0);
+        win.add(&col);
+        view.connect_uri_notify(move |v| address.set_text(&v.uri().unwrap_or_default()));
+        let w = win.clone();
+        view.connect_title_notify(move |v| w.set_title(&v.title().unwrap_or_default()));
+        let w = win.clone();
+        view.connect_close(move |_| w.close());
+        let ev = ev.clone();
+        // WebKit reports the opener's own size when the page did not ask for one.
+        let own = (page.allocated_width(), page.allocated_height());
+        view.connect_ready_to_show(move |v| {
+            let (w, h) = v.window_properties().map(|p| p.geometry()).map_or((0, 0), |g| (g.width(), g.height()));
+            if w <= 0 || (w, h) == own {
+                win.close();
+                if !is_blank(&url) {
+                    let _ = ev.send_event(UserEvent::OpenUrl(url.clone()));
+                }
+                return;
+            }
+            win.set_position(gtk::WindowPosition::Center);
+            win.set_default_size(w.clamp(300, 1200), h.clamp(300, 1000));
+            win.show_all();
+        });
+        Some(view.upcast())
+    });
+}
+
+/// The user's home folder (USERPROFILE on Windows, HOME elsewhere).
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
+}
+
+/// The big ad and tracker list (MIT licence): one "0.0.0.0 name" per line.
+const BLOCKLIST_URL: &str = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts";
+
+/// Download a text file. Empty when it fails. `url` must already be checked for quotes.
+fn fetch_text(url: &str, secs: u32) -> String {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = format!(
+            "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; \
+             try {{ $r = Invoke-WebRequest -UseBasicParsing -Uri '{url}' -TimeoutSec {secs} -MaximumRedirection 3 -UserAgent 'Mozilla/5.0 Ferrox'; \
+             $c = $r.Content; if ($c -is [byte[]]) {{ $c = [System.Text.Encoding]::UTF8.GetString($c) }}; [Console]::Out.Write($c) }} catch {{ }}"
+        );
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", store::ps_encoded(&script).as_str()])
+            .creation_flags(0x0800_0000)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).chars().take(8_000_000).collect())
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    curl_get(url, false, secs)
+}
+
+/// Download a file. `url` must already be checked for quotes.
+fn fetch_file(url: &str, file: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = format!(
+            "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{}' -TimeoutSec 600 -UserAgent 'Mozilla/5.0 Ferrox'",
+            file.to_string_lossy().replace('\'', "''")
+        );
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", store::ps_encoded(&script).as_str()])
+            .creation_flags(0x0800_0000)
+            .status()
+            .map_or(false, |s| s.success())
+    }
+    #[cfg(not(windows))]
+    std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "900", "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Ferrox", "-o"])
+        .arg(file)
+        .arg("--")
+        .arg(url)
+        .status()
+        .map_or(false, |s| s.success())
+}
+
+/// Linux: fetch a web address with curl (a body, or only the headers). Returns what curl printed.
+#[cfg(not(windows))]
+fn curl_get(url: &str, head_only: bool, secs: u32) -> String {
+    let mut c = std::process::Command::new("curl");
+    c.args(["-fsSL", "--max-time", &secs.to_string(), "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Ferrox"]);
+    if head_only {
+        c.arg("-I");
+    }
+    c.arg("--").arg(url);
+    c.output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).chars().take(8_000_000).collect::<String>())
+        .unwrap_or_default()
+}
+
+/// Linux: save a rectangle of the screen as a PNG with whichever capture tool is installed.
+#[cfg(not(windows))]
+fn capture_region(x: i32, y: i32, w: i32, h: i32, file: &std::path::Path) -> bool {
+    use std::process::Command;
+    let f = file.to_string_lossy().to_string();
+    let geo = format!("{w}x{h}+{x}+{y}");
+    let tries: Vec<(&str, Vec<String>)> = vec![
+        ("import", vec!["-window".into(), "root".into(), "-crop".into(), geo.clone(), "+repage".into(), f.clone()]),
+        ("maim", vec!["-g".into(), geo.clone(), f.clone()]),
+        ("scrot", vec!["-a".into(), format!("{x},{y},{w},{h}"), "-o".into(), f.clone()]),
+    ];
+    for (tool, args) in tries {
+        if Command::new(tool).args(&args).status().map(|s| s.success()).unwrap_or(false) && file.is_file() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Open an https URL in the user's default browser.
+fn open_in_default_browser(url: &str) {
+    if !url.starts_with("https://") || url.contains(char::is_whitespace) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(url).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+/// Open a file with its default app (callers must have vetted the path).
+fn launch_path(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(path).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    }
+}
+
+/// Show a file in File Explorer with it selected.
+fn reveal_path(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(dir) = path.parent() {
+            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        }
+    }
+}
+
+/// A data URL/about page reported by the webview is not a real navigation.
+/// Only plain https feed addresses on public hosts (no IPs, localhost or local names).
+fn feed_url_ok(u: &str) -> bool {
+    let Some(rest) = u.strip_prefix("https://") else { return false };
+    if u.len() > 500 || !u.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/?#[]@!&()*+,;=%".contains(c)) {
+        return false;
+    }
+    let host = rest.split(|c| c == '/' || c == '?' || c == '#').next().unwrap_or("");
+    if host.is_empty() || host.contains('@') || host.contains(':') || host.contains('[') {
+        return false;
+    }
+    let h = host.to_ascii_lowercase();
+    if h == "localhost" || h.ends_with(".local") || h.ends_with(".internal") || h.ends_with(".lan") || h.ends_with(".home") || !h.contains('.') {
+        return false;
+    }
+    if h.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return false;
+    }
+    true
+}
+
+fn is_real_url(u: &str) -> bool {
+    u.starts_with("http://") || u.starts_with("https://")
+}
+
+/// Turn a command-line argument into something Ferrox can open (web address or local page).
+fn arg_to_url(a: &str) -> Option<String> {
+    let l = a.to_ascii_lowercase();
+    if l.starts_with("http://") || l.starts_with("https://") {
+        return Some(a.to_string());
+    }
+    let p = std::path::Path::new(a);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if p.is_file() && ["html", "htm", "xhtml", "svg", "pdf", "txt"].contains(&ext.as_str()) {
+        let full = p.canonicalize().ok()?;
+        let s = full.to_string_lossy().replace("\\\\?\\", "").replace('\\', "/");
+        let s = s.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F");
+        return Some(format!("file:///{}", s.trim_start_matches('/')));
+    }
+    None
+}
+
+const IPC_PORT: u16 = 47931;
+
+/// If Ferrox is already running, hand it the link and return true (this launch then exits).
+fn forward_to_running(url: &str) -> bool {
+    use std::io::{BufRead, BufReader, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], IPC_PORT));
+    let Ok(mut c) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else { return false };
+    let _ = c.set_read_timeout(Some(Duration::from_millis(1500)));
+    if c.write_all(format!("FERROX-OPEN {url}\n").as_bytes()).is_err() {
+        return false;
+    }
+    let mut line = String::new();
+    let _ = BufReader::new(c).read_line(&mut line);
+    line.trim() == "FERROX-OK"
+}
+
+/// Listen for links from later launches (loopback only; one line, web addresses only).
+fn listen_for_links(events: tao::event_loop::EventLoopProxy<UserEvent>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", IPC_PORT)) else { return };
+    std::thread::spawn(move || {
+        for conn in l.incoming().flatten() {
+            let mut conn = conn;
+            let _ = conn.set_read_timeout(Some(Duration::from_millis(1000)));
+            let mut line = String::new();
+            let Ok(c2) = conn.try_clone() else { continue };
+            let mut r = BufReader::new(c2.take(4096));
+            if r.read_line(&mut line).is_ok() {
+                if let Some(rest) = line.trim().strip_prefix("FERROX-OPEN") {
+                    let rest = rest.trim();
+                    let okurl = rest.is_empty() || ["http://", "https://", "file:///"].iter().any(|p| rest.to_ascii_lowercase().starts_with(p));
+                    if okurl {
+                        let _ = events.send_event(UserEvent::External(rest.to_string()));
+                        let _ = conn.write_all(b"FERROX-OK\n");
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Linux: menus, panels and tabs are X11 windows of their own. GTK sometimes still asks about one that
+/// just closed, and its answer to such an error is to end the whole program. Those errors are harmless,
+/// so note them and carry on. (GTK puts its own handler back while it expects an error itself.)
+#[cfg(target_os = "linux")]
+fn survive_x_errors() {
+    use x11_dl::xlib;
+    unsafe extern "C" fn on_error(_d: *mut xlib::Display, e: *mut xlib::XErrorEvent) -> std::os::raw::c_int {
+        if !e.is_null() {
+            eprintln!("Ferrox: ignored X11 error {} (request {}.{})", (*e).error_code, (*e).request_code, (*e).minor_code);
+        }
+        0
+    }
+    if let Ok(x) = xlib::Xlib::open() {
+        unsafe { (x.XSetErrorHandler)(Some(on_error)) };
+    }
+}
+
+/// Window and taskbar icon in the theme's colours. (Shortcuts keep the icon inside the exe.)
+fn set_icon(window: &Window, look: Option<&control::Look>) {
+    let rgba = control::themed_icon(include_bytes!("../assets/ferrox-64.rgba"), 64, look);
+    if let Ok(icon) = tao::window::Icon::from_rgba(rgba, 64, 64) {
+        #[cfg(windows)]
+        {
+            use tao::platform::windows::WindowExtWindows;
+            window.set_taskbar_icon(Some(icon.clone()));
+        }
+        window.set_window_icon(Some(icon));
+    }
+}
+
+/// All views share one browser process on Windows, so all of them must agree on extensions.
+fn new_view<'a>(ext: bool) -> WebViewBuilder<'a> {
+    let b = WebViewBuilder::new();
+    #[cfg(windows)]
+    {
+        use wry::WebViewBuilderExtWindows;
+        return b.with_browser_extensions_enabled(ext);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ext;
+        b
+    }
+}
+
+fn main() -> wry::Result<()> {
+    // The updater runs this to see whether a new version starts on this computer.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("Ferrox {}", full_version());
+        return Ok(());
+    }
+    // Linux: child webviews need X11 (XWayland works on Wayland desktops), and the DMA-BUF renderer
+    // is a common cause of blank windows on some graphics drivers.
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("GDK_BACKEND").is_none() {
+            std::env::set_var("GDK_BACKEND", "x11");
+        }
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
+    // Opened from another program (default browser) or double-clicked while already running?
+    let launch_url = std::env::args().skip(1).find_map(|a| arg_to_url(&a)).unwrap_or_default();
+    if forward_to_running(&launch_url) {
+        return Ok(());
+    }
+    store::apply_restore();
+    let first_run = !store::config_dir().join("settings.json").exists();
+    let mut settings = Settings::load();
+    if first_run {
+        settings.seen_rev = revision(); // "What's new" is for people who update
+    }
+    // Extensions can break the web engine. If the last start with them never finished, turn them off.
+    let ext_mark = store::config_dir().join("extensions-starting");
+    if ext_mark.exists() {
+        settings.extensions = false;
+        settings.save();
+        let _ = std::fs::remove_file(&ext_mark);
+    }
+    let mut ext = cfg!(windows) && settings.extensions;
+    if ext {
+        let _ = std::fs::create_dir_all(store::config_dir().join("extensions"));
+        let _ = std::fs::write(&ext_mark, "");
+    }
+    if settings.update_repo.trim().is_empty() {
+        settings.update_repo = default_update_repo();
+    }
+    settings.roll_ai_day(store::now_secs());
+
+    // Start the filtering/throttling proxy before any webview exists.
+    let proxy_state = ProxyState::new(settings.adblock, settings.net_limit_kbps);
+    let proxy_port = proxy::start(proxy_state.clone()).expect("failed to start local proxy");
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title("Ferrox")
+        .with_inner_size(LogicalSize::new(1280.0, 820.0))
+        .with_min_inner_size(LogicalSize::new(640.0, 400.0))
+        .build(&event_loop)
+        .expect("failed to create window");
+
+    set_icon(&window, settings.look.as_ref());
+    #[cfg(target_os = "linux")]
+    survive_x_errors();
+
+    let events = event_loop.create_proxy();
+    listen_for_links(events.clone());
+
+    let ipc_events = events.clone();
+    let scale = window.scale_factor();
+    let size = window.inner_size().to_logical::<f64>(scale);
+    let make_chrome = |ext: bool| {
+        let ipc_events = ipc_events.clone();
+        let b = new_view(ext);
+        #[cfg(windows)]
+        let b = {
+            use wry::WebViewBuilderExtWindows;
+            if ext { b.with_extensions_path(store::config_dir().join("extensions")) } else { b }
+        };
+        b
+        .with_bounds(Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: WLogicalSize::new(size.width, size.height).into(),
+        })
+        // Same proxy config as the tabs, so WebView2 can share one browser process.
+        .with_proxy_config(ProxyConfig::Http(ProxyEndpoint {
+            host: "127.0.0.1".into(),
+            port: proxy_port.to_string(),
+        }))
+        .with_html(UI_HTML)
+        .with_ipc_handler(move |req| {
+            let _ = ipc_events.send_event(UserEvent::Ipc(req.body().to_string()));
+        })
+        .build_as_child(&window)
+    };
+    let chrome = make_chrome(ext).or_else(|e| {
+        if !ext {
+            return Err(e);
+        }
+        ext = false;
+        make_chrome(false)
+    })?;
+
+    #[cfg(windows)]
+    fgwatch::spawn(events.clone());
+
+    // 1 Hz tick for stats / limiter.
+    {
+        let tick = events.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(1));
+            if tick.send_event(UserEvent::Tick).is_err() {
+                break;
+            }
+        });
+    }
+
+    // Watch for Steam games, only on computers that have Steam.
+    if steam::root().is_some() {
+        let ev = events.clone();
+        std::thread::spawn(move || {
+            let mut last = 0;
+            loop {
+                let now = steam::running();
+                if now != last {
+                    last = now;
+                    if ev.send_event(UserEvent::GameRunning(now)).is_err() {
+                        break;
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(4));
+            }
+        });
+    }
+
+    if settings.clear_on_exit {
+        // Wipe cookies and cache now, before any site loads (history and session were
+        // already cleared on exit). The chrome view shares the browsing profile.
+        let _ = chrome.clear_all_browsing_data();
+        store::save_json("history.json", &Vec::<HistoryItem>::new());
+        store::save_json("session.json", &Session::default());
+    }
+    let flags = Arc::new(privacy::Flags::default());
+    sync_flags(&flags, &settings);
+    let vault = Vault::open(store::config_dir().join("vault.json"));
+    let locked = settings.app_lock && vault.exists();
+
+    let session: Session = store::load_json("session.json");
+    let mut app = App {
+        ext,
+        window,
+        chrome,
+        proxy_port,
+        proxy: proxy_state,
+        events,
+        settings,
+        monitor: Monitor::new(),
+        stats: Stats::default(),
+        tabs: Vec::new(),
+        active: None,
+        next_id: 1,
+        panel_open: false,
+        limiter_cooldown: 0,
+        status: String::new(),
+        status_ttl: 0,
+        ticks: 0,
+        bookmarks: store::load_json("bookmarks.json"),
+        history: store::load_json("history.json"),
+        history_dirty: false,
+        reading: store::load_json("reading.json"),
+        focused: String::new(),
+        downloads: Vec::new(),
+        next_download_id: 1,
+        saved_session: session.clone(),
+        last_tab_shortcut: Instant::now(),
+        bg_opens: Vec::new(),
+        corner_token: vault::random_token(),
+        away: false,
+        hold: false,
+        upd: update::ready(&full_version()).map(|r| update::Status::new("ready", &r.version, "")).unwrap_or_default(),
+        upd_restart: false,
+        toast_view: None,
+        toast_for: String::new(),
+        games: Vec::new(),
+        game: None,
+        menu_at: None,
+        vault,
+        pending: None,
+        pw_never: store::load_json("pw_never.json"),
+        flags,
+        side: None,
+        kept: Vec::new(),
+        workspaces: store::load_json("workspaces.json"),
+        habits: store::load_json("habits.json"),
+        habit_hosts: std::collections::HashMap::new(),
+        habit_last: Instant::now(),
+        habit_dirty: false,
+        tz_min: 0,
+        menu_view: None,
+        shot_view: None,
+        panel_view: None,
+        corner_cfg: std::fs::read_to_string(store::config_dir().join("corner.json")).unwrap_or_default(),
+        feed_cache: std::collections::HashMap::new(),
+        feeds_busy: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        panel_name: String::new(),
+        panel_local: false,
+        head_view: None,
+        head_vars: Value::Null,
+        scripts: store::load_json("userscripts.json"),
+        mru: Vec::new(),
+        cyc: None,
+        cycling: false,
+        side_seq: 0,
+        locked,
+        closed: Vec::new(),
+        split: None,
+    };
+    app.sync_allow();
+    app.load_blocklist(false);
+    if app.locked {
+        // Nothing is loaded until the vault's master password is entered.
+        app.push_state();
+    } else if app.settings.restore_tabs && !session.tabs.is_empty() {
+        app.restore(&session);
+    } else {
+        app.new_tab("");
+    }
+
+    if !launch_url.is_empty() {
+        let _ = app.events.send_event(UserEvent::External(launch_url.clone()));
+    }
+    let mut pip: Option<(Window, WebView)> = None;
+    event_loop.run(move |event, target, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
+                if pip.as_ref().map_or(false, |p| p.0.id() == window_id) =>
+            {
+                pip = None;
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                app.shutdown();
+                app.finish_update(false);
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. }
+            | Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                app.relayout();
+            }
+            Event::UserEvent(ue) => match ue {
+                UserEvent::Ipc(raw) => app.on_ipc(&raw),
+                UserEvent::MenuMsg(raw) => app.on_menu_msg(&raw),
+                UserEvent::HeadMsg(raw) => app.on_head_msg(&raw),
+                // Clicking another app closes an unlocked panel.
+                UserEvent::FgBlur => {
+                    app.close_unpinned_panel();
+                    app.away = true;
+                    app.update_hold();
+                }
+                // Coming back: re-send the state so every view agrees on what is open.
+                UserEvent::FgBack => {
+                    app.resync_after_focus();
+                    app.away = false;
+                    app.update_hold();
+                }
+                UserEvent::Blocklist(ok, asked) => {
+                    if asked {
+                        app.set_status(if ok { "Ad list updated" } else { "Couldn't download the ad list. The old one is still in use" });
+                    }
+                    app.push_state();
+                }
+                UserEvent::CornerFeed(id, key, text) => {
+                    // The key may carry the url after a \u{1} (fresh downloads) so the result can be cached.
+                    let (key, url) = match key.split_once('\u{1}') {
+                        Some((k, u)) => (k.to_string(), Some(u.to_string())),
+                        None => (key, None),
+                    };
+                    if let Some(u) = url {
+                        if !text.is_empty() {
+                            app.feed_cache.insert(u, (Instant::now(), text.clone()));
+                            if app.feed_cache.len() > 60 {
+                                app.feed_cache.clear();
+                            }
+                        }
+                    }
+                    if app.is_corner(id) {
+                        if let Some(v) = app.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
+                            let _ = v.evaluate_script(&format!("window.__feed && window.__feed({}, {})", Value::from(key), Value::from(text)));
+                        }
+                    }
+                }
+                UserEvent::ShotMsg(raw) => app.on_shot_msg(&raw),
+                UserEvent::AreaShot(path, ok) => {
+                    if ok {
+                        app.open_shot_overlay(&path);
+                    } else {
+                        app.set_status("The screenshot failed");
+                        app.push_state();
+                    }
+                }
+                UserEvent::Pip(id, raw) => {
+                    if pip.is_some() {
+                        pip = None; // the same button closes it
+                    } else if let Ok(m) = serde_json::from_str::<Value>(&raw) {
+                        let page = m["url"].as_str().unwrap_or("").to_string();
+                        let t = m["t"].as_f64().unwrap_or(0.0).max(0.0);
+                        let paused = m["paused"].as_bool().unwrap_or(false);
+                        if page.starts_with("http://") || page.starts_with("https://") {
+                            let host = page.split('/').nth(2).unwrap_or("").to_lowercase();
+                            let url = if host.ends_with("youtube.com") && !page.contains("/shorts/") {
+                                let base = page.split('#').next().unwrap_or(&page);
+                                let sep = if base.contains('?') { '&' } else { '?' };
+                                format!("{}{}t={}s", base, sep, t.floor() as u64)
+                            } else {
+                                page.clone()
+                            };
+                            let ev = app.events.clone();
+                            let script = PIP_SCRIPT
+                                .replace("__T__", &format!("{:.1}", t))
+                                .replace("__PAUSED__", if paused { "true" } else { "false" });
+                            let win = WindowBuilder::new()
+                                .with_title("Ferrox PiP")
+                                .with_inner_size(LogicalSize::new(480.0, 270.0))
+                                .with_min_inner_size(LogicalSize::new(200.0, 120.0))
+                                .with_always_on_top(true)
+                                .build(target);
+                            if let Ok(win) = win {
+                                let wv = new_view(app.ext)
+                                    .with_proxy_config(ProxyConfig::Http(ProxyEndpoint {
+                                        host: "127.0.0.1".into(),
+                                        port: app.proxy_port.to_string(),
+                                    }))
+                                    .with_url(&url)
+                                    .with_initialization_script_for_main_only(script, true)
+                                    .with_new_window_req_handler(|_u, _f| NewWindowResponse::Deny)
+                                    .with_ipc_handler(move |req| {
+                                        let _ = ev.send_event(UserEvent::PipMsg(req.body().to_string()));
+                                    })
+                                    .build(&win);
+                                if let Ok(wv) = wv {
+                                    // Stop the original video so the sound isn't doubled.
+                                    if let Some(v) = app.tabs.iter().find(|x| x.id == id).and_then(|x| x.view.as_ref()) {
+                                        let _ = v.evaluate_script("document.querySelectorAll('video').forEach(function(v){try{v.pause()}catch(e){}})");
+                                    }
+                                    app.set_pip_opacity(app.settings.pip_opacity.clamp(0.3, 1.0));
+                                    pip = Some((win, wv));
+                                }
+                            }
+                        }
+                    }
+                }
+                UserEvent::PipMsg(raw) => {
+                    if let Ok(m) = serde_json::from_str::<Value>(&raw) {
+                        match m["k"].as_str() {
+                            Some("pip_close") => pip = None,
+                            Some("pip_opacity") => {
+                                if let Some(o) = m["v"].as_f64().filter(|o| o.is_finite()) {
+                                    let o = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
+                                    app.settings.pip_opacity = o;
+                                    app.settings.save();
+                                    app.set_pip_opacity(o);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                UserEvent::TabMsg(id, raw) => app.on_tab_msg(id, &raw),
+                UserEvent::Title(id, title) if is_side(id) => {
+                    if let Some(sp) = app.side_by_id_mut(id) {
+                        sp.title = title;
+                    }
+                    app.push_state();
+                }
+                UserEvent::Url(id, url) if is_side(id) => {
+                    if is_real_url(&url) {
+                        if let Some(sp) = app.side_by_id_mut(id) {
+                            sp.url = url;
+                        }
+                        app.push_state();
+                    }
+                }
+                UserEvent::Loaded(id, _) if is_side(id) => {}
+                UserEvent::Load(id, url) if is_side(id) => {
+                    if let Some(sp) = app.side_by_id(id) {
+                        let _ = sp.view.load_url(&url);
+                    }
+                }
+                UserEvent::Load(id, url) => {
+                    if let Some(v) = app.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
+                        let _ = v.load_url(&url);
+                    }
+                }
+                UserEvent::Title(id, title) => {
+                    if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
+                        if !title.is_empty() {
+                            t.title = title.clone();
+                        }
+                        // Pages often set their title after the load finished.
+                        let url = t.url.clone();
+                        if let Some(h) = app.history.iter_mut().rev().take(5).find(|h| h.url == url) {
+                            if !title.is_empty() && h.title != title {
+                                h.title = title;
+                                app.history_dirty = true;
+                            }
+                        }
+                    }
+                    app.push_state();
+                }
+                UserEvent::Url(id, url) => {
+                    if is_real_url(&url) {
+                        if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
+                            t.url = url;
+                        }
+                        app.push_state();
+                    }
+                }
+                UserEvent::Loaded(id, url) => {
+                    app.on_loaded(id, &url);
+                    app.run_scripts(id, &url);
+                    let private = app.tabs.iter().find(|t| t.id == id).map_or(false, |t| t.private);
+                    if is_real_url(&url) && !private {
+                        let title = app
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .map(|t| t.title.clone())
+                            .unwrap_or_default();
+                        let title = if title == "Loading..." { String::new() } else { title };
+                        store::add_history(&mut app.history, &url, &title, store::now_secs(), HISTORY_CAP);
+                        app.history_dirty = true;
+                    }
+                }
+                UserEvent::OpenUrl(url) => app.new_tab(&url),
+                UserEvent::External(url) => {
+                    app.window.set_minimized(false);
+                    app.window.set_focus();
+                    if !url.is_empty() && !app.locked {
+                        app.new_tab(&url);
+                    }
+                }
+                UserEvent::DlStart(url, path) => {
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("download")
+                        .to_string();
+                    let id = app.next_download_id;
+                    app.next_download_id += 1;
+                    let fetch_url = url.clone();
+                    let snap = app.proxy.snapshot();
+                    app.downloads.push(Download {
+                        id,
+                        url,
+                        name: name.clone(),
+                        path,
+                        done: false,
+                        ok: false,
+                        size: 0,
+                        total: 0,
+                        speed: 0,
+                        last_size: 0,
+                        last_at: Instant::now(),
+                        idle_since: Instant::now(),
+                        snap,
+                        cancelled: false,
+                        cancelled_at: None,
+                    });
+                    app.dl_probe_total(id, &fetch_url);
+                    app.set_status(format!("Downloading {name}"));
+                    app.push_state();
+                    app.chrome_cmd("downloads");
+                }
+                UserEvent::DlTotal(id, n) => {
+                    if let Some(d) = app.downloads.iter_mut().find(|d| d.id == id) {
+                        d.total = n;
+                    }
+                    app.push_state();
+                }
+                UserEvent::DlDone(url, path, ok) => {
+                    if let Some(d) = app.downloads.iter_mut().rev().find(|d| !d.done && d.url == url) {
+                        let was_cancelled = d.cancelled && !ok;
+                        d.done = true;
+                        d.ok = ok;
+                        if let Some(p) = path {
+                            d.path = p;
+                        }
+                        if ok {
+                            d.size = std::fs::metadata(&d.path).map(|m| m.len()).unwrap_or(d.size);
+                            d.total = d.size;
+                            d.speed = 0;
+                        }
+                        if was_cancelled {
+                            remove_partial(&d.path);
+                        }
+                        let msg = if d.cancelled && !ok { format!("Cancelled {}", d.name) } else if ok { format!("Downloaded {}", d.name) } else { format!("Download failed: {}", d.name) };
+                        app.set_status(msg);
+                    }
+                    app.push_state();
+                }
+                UserEvent::Shot(path, ok) => {
+                    if ok {
+                        app.set_status(if cfg!(windows) { "Screenshot saved in Pictures\\Ferrox" } else { "Screenshot saved in Pictures/Ferrox" });
+                        reveal_path(&path);
+                    } else {
+                        app.set_status("Screenshot failed");
+                    }
+                    app.push_state();
+                }
+                UserEvent::Games(id, list) => {
+                    if app.is_corner(id) {
+                        if let Some(v) = app.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
+                            let _ = v.evaluate_script(&format!("window.__games && window.__games({})", serde_json::json!(list)));
+                        }
+                    }
+                    app.games = list;
+                }
+                UserEvent::GameRunning(id) => app.game_changed(id),
+                UserEvent::ToastMsg(what) => {
+                    app.toast_view = None;
+                    if what == "go" {
+                        let cmd = if app.upd.st == "ready" { "update_restart" } else { "update_get" };
+                        app.on_ipc(&serde_json::json!({ "cmd": cmd }).to_string());
+                    }
+                }
+                UserEvent::Update(s) => {
+                    app.upd = s;
+                    app.push_state();
+                }
+                UserEvent::Quit => {
+                    app.shutdown();
+                    app.finish_update(app.upd_restart);
+                    *control_flow = ControlFlow::Exit;
+                }
+                UserEvent::Tick => app.on_tick(),
+            },
+            _ => {}
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn popups_and_tabs() {
+        let g = "https://accounts.google.com/gsi/transform";
+        assert!(super::is_popup(g, true, false) && super::is_popup("about:blank", true, true));
+        assert!(!super::is_popup(g, false, false) && !super::is_popup("about:blank", true, false) && !super::is_popup("", true, false));
+    }
+
+    use super::*;
+
+    #[test]
+    fn game_cap_only_tightens() {
+        assert_eq!([stricter(0, 0), stricter(0, 1024), stricter(512, 1024), stricter(2048, 1024), stricter(512, 0)], [0, 1024, 512, 1024, 512]);
+    }
+
+    #[test]
+    fn typed_addresses() {
+        assert_eq!(normalize_input("10.0.0.1/admin"), "http://10.0.0.1/admin");
+        assert_eq!(normalize_input("192.168.1.1:8080"), "http://192.168.1.1:8080");
+        assert_eq!(normalize_input("localhost:3000"), "http://localhost:3000");
+        assert_eq!(normalize_input("printer.local"), "http://printer.local");
+        assert_eq!(normalize_input("example.com"), "https://example.com");
+        assert_eq!(normalize_input("10.example.com"), "https://10.example.com");
+        assert!(normalize_input("two words").starts_with("https://www.google.com/search?q="));
+    }
+
+    #[test]
+    fn background_tabs_are_limited() {
+        let (mut v, t) = (Vec::new(), Instant::now());
+        let at = |ms| t + Duration::from_millis(ms);
+        assert!(allow_bg_open(&mut v, at(0)));
+        assert!(!allow_bg_open(&mut v, at(10)));
+        assert_eq!((1..100).filter(|i| allow_bg_open(&mut v, at(i * 400))).count(), 19);
+        assert!(allow_bg_open(&mut v, at(61_000)));
+    }
+}

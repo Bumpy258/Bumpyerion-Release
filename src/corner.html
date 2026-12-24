@@ -1,0 +1,720 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Corner</title>
+<style>
+  :root { --ac: #ff2d55; --acbg: #ff2d5522; --gold: #ffc83d; --on: #000;
+    --bg: #0d0d12; --bg2: #14141c; --bg3: #1c1c27; --line: #2a2a3a; --fg: #e8e8f0; --dim: #8a8aa0; }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { min-height: 100vh; background: radial-gradient(1200px 600px at 20% -10%, color-mix(in srgb, var(--ac) 16%, var(--bg)) 0%, var(--bg) 60%);
+    color: var(--fg); font: 14px "Segoe UI", system-ui, sans-serif; padding: 36px 44px; }
+  h1 { font-size: 30px; letter-spacing: .04em; }
+  h1 b { color: var(--ac); }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .sub { color: var(--dim); margin: 4px 0 26px; }
+  form { display: flex; max-width: 640px; margin-bottom: 30px; }
+  input.q { flex: 1; height: 44px; border-radius: 22px 0 0 22px; border: 1px solid var(--line); border-right: 0;
+    background: var(--bg2); color: var(--fg); padding: 0 20px; font-size: 15px; outline: none; }
+  input.q:focus { border-color: var(--ac); }
+  button.go { width: 90px; border: 0; border-radius: 0 22px 22px 0; background: var(--ac); color: var(--on); font-weight: 700; cursor: pointer; }
+  .btn { background: var(--bg2); border: 1px solid var(--line); color: var(--fg); border-radius: 18px; padding: 7px 14px; cursor: pointer; font-size: 12px; }
+  .btn:hover { border-color: var(--ac); color: var(--ac); }
+  .btn.pri { background: var(--ac); color: var(--on); border-color: var(--ac); font-weight: 700; }
+  .dial { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-bottom: 8px; }
+  a.dt { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; background: var(--bg2); border: 1px solid var(--line);
+    border-radius: 14px; color: inherit; text-decoration: none; transition: .15s; min-height: 98px; }
+  a.dt:hover { border-color: var(--ac); transform: translateY(-2px); }
+  a.dt img { width: 32px; height: 32px; border-radius: 8px; filter: drop-shadow(0 0 1.5px #fff); }
+  a.dt .ph { width: 32px; height: 32px; border-radius: 8px; background: var(--line); display: grid; place-items: center; font-weight: 800; }
+  a.dt span { font-size: 12px; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section { margin-bottom: 6px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); margin: 26px 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 .tools { margin-left: auto; display: flex; gap: 4px; }
+  .mini { background: var(--bg2); border: 1px solid var(--line); color: var(--fg); border-radius: 8px; width: 26px; height: 24px; cursor: pointer; font-size: 12px; line-height: 1; }
+  .mini:hover { border-color: var(--ac); color: var(--ac); }
+  .x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #000a; color: #fff; cursor: pointer; font-size: 11px; z-index: 2; }
+  .x:hover { background: #c0392b; }
+  .ed { position: absolute; top: 6px; right: 32px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #000a; color: #fff; cursor: pointer; font-size: 11px; z-index: 2; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  body.cols2 .grid { grid-template-columns: repeat(2, 1fr); } body.cols3 .grid { grid-template-columns: repeat(3, 1fr); }
+  body.cols4 .grid { grid-template-columns: repeat(4, 1fr); } body.cols6 .grid { grid-template-columns: repeat(6, 1fr); }
+  body.compact a.tile, body.compact .deal { padding: 9px 12px; } body.compact h2 { margin: 16px 0 8px; }
+  .tw { position: relative; }
+  a.tile, .deal { display: block; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px; color: inherit; text-decoration: none; transition: .15s; height: 100%; }
+  a.tile:hover, .deal:hover { border-color: var(--ac); transform: translateY(-2px); }
+  .tile b { display: block; margin-bottom: 4px; }
+  .tile span, .deal span { color: var(--dim); font-size: 12px; }
+  .deal b { display: block; margin-bottom: 6px; }
+  .tag { display: inline-block; font-size: 11px; background: var(--acbg); color: var(--ac); border-radius: 6px; padding: 2px 7px; margin-right: 6px; }
+  /* Store colours. Steam is gold by default. */
+  a.tile.c-gold, .deal.c-gold { background: linear-gradient(135deg, #3b2b06 0%, #1a1608 55%, var(--bg2) 100%); border-color: #d4a017; box-shadow: 0 0 16px #d4a01744; }
+  a.tile.c-gold b, .deal.c-gold b { color: #ffd24a; } a.tile.c-gold:hover, .deal.c-gold:hover { border-color: #ffd24a; box-shadow: 0 0 22px #ffc83d66; }
+  a.tile.c-crimson { border-color: #ff2d55; background: linear-gradient(135deg, #34101a, var(--bg2)); } a.tile.c-crimson b { color: #ff7a93; }
+  a.tile.c-ice { border-color: #4cc9f0; background: linear-gradient(135deg, #0f2a35, var(--bg2)); } a.tile.c-ice b { color: #8fe0f8; }
+  a.tile.c-green { border-color: #3ddc84; background: linear-gradient(135deg, #0f2b1c, var(--bg2)); } a.tile.c-green b { color: #7ff0ae; }
+  a.tile.c-purple { border-color: #b06cff; background: linear-gradient(135deg, #25133b, var(--bg2)); } a.tile.c-purple b { color: #cfa5ff; }
+  /* Steam events banner */
+  .ev { position: relative; display: flex; align-items: center; gap: 18px; padding: 18px 22px; border-radius: 16px; overflow: hidden; text-decoration: none; color: #fff; border: 1px solid #ffffff2e; background: linear-gradient(110deg, #17324d, #2a5d86); }
+  .ev.winter { background: linear-gradient(110deg, #0c2340, #1f5f8b 60%, #7fb7d6); } .ev.spring { background: linear-gradient(110deg, #3c5a2a, #6d9a45 55%, #e39ac0); }
+  .ev.summer { background: linear-gradient(110deg, #b4451f, #ee8a2c 55%, #f7c548); } .ev.autumn { background: linear-gradient(110deg, #4a2412, #a4501f 55%, #d99a35); }
+  .ev.spooky { background: linear-gradient(110deg, #180b26, #45206b 55%, #d9641c); } .ev.fest { background: linear-gradient(110deg, #1a1f4b, #4a3aa8 55%, #b04fc4); }
+  .ev .ic { font-size: 40px; line-height: 1; } .ev .tx { flex: 1; min-width: 0; position: relative; z-index: 1; } .ev b { display: block; font-size: 20px; text-shadow: 0 1px 6px #0008; }
+  .ev span.d { display: block; font-size: 13px; margin-top: 3px; text-shadow: 0 1px 4px #000a; } .ev .cd { text-align: center; font-size: 11px; z-index: 1; text-shadow: 0 1px 4px #000a; } .ev .cd b { font-size: 26px; }
+  .ev i.f { position: absolute; top: -20px; font-style: normal; font-size: 15px; opacity: .8; animation: evf 7s linear infinite; } @keyframes evf { to { transform: translate(18px, 170px) rotate(200deg); } }
+  .ev .li { position: absolute; left: 0; right: 0; top: 0; height: 7px; background: radial-gradient(circle, currentColor 2.6px, transparent 3px) 0 0 / 22px 7px; color: #ffd24a; animation: evb 1.6s steps(2) infinite; } @keyframes evb { 50% { color: #ff5c5c; } }
+  body.still .ev i.f, body.still .ev .li { animation-play-state: paused; }
+  .meme { margin: 10px 4px 0; font-size: 14px; color: var(--dim); font-style: italic; }
+  body:not(.edit) section[data-id="events"] h2 { display: none; }
+  a.tile.sm { padding: 9px 14px; } a.tile.sm b { margin: 0; } a.tile.sm span { display: none; }
+  /* light themes: the store colours above are made for dark ones */
+  .lite a.tile.c-gold, .lite .deal.c-gold, .lite .sp { background: linear-gradient(135deg, #ffe7a3, var(--bg2)); }
+  .lite a.tile[class*="c-"]:not(.c-gold) { background: var(--bg2); }
+  .lite a.tile[class*="c-"] b, .lite .deal.c-gold b, .lite .sp b, .lite .pin { color: #7a5200; } .lite a.tile[class*="c-"]:not(.c-gold) b { color: var(--fg); }
+  .lite .stabs .btn.on { border-color: #b98300; color: #7a5200; }
+  /* glass look */
+  .gloss a.dt, .gloss a.tile:not(.c-gold), .gloss .btn, .gloss .snd button, .gloss input.q { background: linear-gradient(rgba(255,255,255,.92), rgba(255,255,255,.55) 49%, rgba(205,235,252,.6) 51%, rgba(255,255,255,.8)); }
+  .gloss button.go, .gloss .btn.pri { background-image: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.1) 49%, rgba(0,0,0,.08) 51%, rgba(255,255,255,.25)); }
+  .gloss a.dt, .gloss a.tile { box-shadow: 0 2px 8px rgba(0,80,140,.16), inset 0 0 0 1px rgba(255,255,255,.7); }
+  .gloss body { background: linear-gradient(#8fd3f7, #d9f1fd 55%, #eafbe0); background-attachment: fixed; }
+  .pin { font-size: 10px; color: #ffd24a; margin-left: 6px; }
+  .news { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .news.list { grid-template-columns: 1fr; gap: 6px; }
+  a.nw { display: flex; flex-direction: column; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; overflow: hidden; transition: .15s; }
+  a.nw:hover { border-color: var(--ac); transform: translateY(-2px); }
+  a.nw img { width: 100%; height: 130px; object-fit: cover; background: var(--bg3); }
+  a.nw .nb { padding: 12px 14px; } a.nw b { display: block; font-size: 13px; line-height: 1.35; margin-bottom: 6px; }
+  a.nw span { color: var(--dim); font-size: 11px; }
+  .news.list a.nw { flex-direction: row; align-items: center; } .news.list a.nw img { display: none; } .news.list a.nw .nb { padding: 9px 14px; }
+  .news.list a.nw b { margin: 0 0 2px; font-weight: 600; }
+  .stabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .stabs .btn.on { border-color: #ffd24a; color: #ffd24a; }
+  .sp { display: flex; gap: 12px; align-items: center; background: linear-gradient(135deg, #3b2b06, var(--bg2)); border: 1px solid #d4a017; border-radius: 12px; padding: 10px; color: inherit; text-decoration: none; }
+  .sp:hover { border-color: #ffd24a; } .sp img { width: 120px; height: 45px; border-radius: 6px; object-fit: cover; } .sp b { display: block; font-size: 13px; color: #ffe08a; margin-bottom: 4px; }
+  .disc { background: #4c6b22; color: #beee11; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 12px; margin-right: 6px; }
+  .snd { display: flex; gap: 10px; flex-wrap: wrap; }
+  .snd button { background: var(--bg2); border: 1px solid var(--line); color: var(--fg); border-radius: 20px; padding: 8px 16px; cursor: pointer; }
+  .snd button.on { border-color: var(--ac); color: var(--ac); }
+  #note, .note { color: var(--dim); font-size: 12px; margin-top: 8px; }
+  .panel { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 18px; }
+  .panel h3 { font-size: 13px; margin: 14px 0 8px; color: var(--fg); } .panel h3:first-child { margin-top: 0; }
+  .panel .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+  .panel label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px; cursor: pointer; }
+  .panel input[type=text], .panel select, .panel textarea { background: var(--bg2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; outline: none; }
+  .panel textarea { width: 100%; height: 90px; font: 11px Consolas, monospace; }
+  .panel input[type=text] { min-width: 150px; }
+  .gone { display: inline-flex; gap: 6px; align-items: center; background: var(--bg2); border: 1px dashed var(--line); border-radius: 14px; padding: 4px 6px 4px 12px; margin: 0 6px 6px 0; font-size: 12px; }
+  .gone button { background: transparent; border: 0; color: var(--ac); cursor: pointer; font-size: 12px; }
+</style>
+</head>
+<body>
+  <canvas id="fx"></canvas>
+  <div class="top"><div>
+    <h1>FERR<b>O</b>X <span style="font-weight:300">Corner</span></h1>
+    <div class="sub">Your launch pad. Search, jump into a game store, catch up on news, or put on some background noise.</div>
+  </div><button class="btn" id="custom">&#9881; Customize</button></div>
+  <div id="cpanel"></div>
+  <form onsubmit="go(event)">
+    <input class="q" id="q" autofocus placeholder="Search the web or type an address">
+    <button class="go">Go</button>
+  </form>
+  <div id="secs"></div>
+
+<script>
+(function () {
+  "use strict";
+  var send = function (o) { try { window.ipc && window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
+  var NEWS_TOPICS = {
+    world: ["World", "https://feeds.bbci.co.uk/news/world/rss.xml"],
+    tech: ["Technology", "https://feeds.bbci.co.uk/news/technology/rss.xml"],
+    science: ["Science", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"],
+    business: ["Business", "https://feeds.bbci.co.uk/news/business/rss.xml"],
+    sports: ["Sports", "https://feeds.bbci.co.uk/sport/rss.xml"]
+  };
+  var GAME_SRC = {
+    mygames: ["Official news of your games", ""],
+    pcgamer: ["PC Gamer", "https://www.pcgamer.com/rss/"],
+    gamespot: ["GameSpot", "https://www.gamespot.com/feeds/news/"],
+    polygon: ["Polygon", "https://www.polygon.com/rss/index.xml"],
+    rps: ["Rock Paper Shotgun", "https://www.rockpapershotgun.com/feed"]
+  };
+  var COLORS = ["", "gold", "crimson", "ice", "green", "purple"];
+  var ACCENTS = { crimson: "#ff2d55", gold: "#ffc83d", ice: "#4cc9f0", green: "#3ddc84", purple: "#b06cff" };
+  var TITLES = { dial: "Speed Dial", stores: "Game stores", events: "Steam events", specials: "Steam deals", giveaways: "Free game giveaways", news: "News", gamenews: "Game news", sound: "Ambient sound" };
+  var STORE0 = [
+    ["steam", "Steam", "https://store.steampowered.com", "Store and specials", "gold", true],
+    ["epic", "Epic Games", "https://store.epicgames.com/free-games", "Free games of the week", "", false],
+    ["gog", "GOG", "https://www.gog.com", "DRM-free catalogue", "", false],
+    ["itch", "itch.io", "https://itch.io", "Indie games", "", false],
+    ["xbox", "Xbox", "https://www.xbox.com/games", "Game Pass and store", "", false],
+    ["ps", "PlayStation", "https://store.playstation.com", "PlayStation Store", "", false],
+    ["nintendo", "Nintendo", "https://www.nintendo.com/store/", "Nintendo eShop", "", false],
+    ["battlenet", "Battle.net", "https://shop.battle.net", "Blizzard games", "", false],
+    ["ea", "EA", "https://www.ea.com/games", "EA games", "", false],
+    ["ubisoft", "Ubisoft", "https://store.ubisoft.com", "Ubisoft store", "", false]
+  ];
+  function defaults() {
+    return {
+      v: 3,
+      order: ["events", "dial", "gamenews", "specials", "giveaways", "stores", "news", "sound"],
+      off: ["news"], memes: true,
+      stores: STORE0.map(function (s, i) { return { id: s[0], name: s[1], url: s[2], desc: s[3], color: s[4], pinned: s[5], off: i >= 6 }; }),
+      dialOff: [],
+      news: { topics: ["world", "tech"], count: 12, view: "cards" },
+      gamenews: { sources: ["mygames"], count: 8, calm: true, block: [] },
+      feeds: [],
+      steam: { count: 8 },
+      ui: { accent: "crimson", cols: "auto", density: "cozy" }
+    };
+  }
+  var str = function (v, n) { return typeof v === "string" ? v.trim().slice(0, n) : ""; };
+  var httpUrl = function (u) { return /^https?:\/\/[^\s<>"']+$/i.test(u) ? u : ""; };
+  var num = function (v, lo, hi, d) { v = +v; return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d; };
+  // Accept only well-formed settings (also used for imported files).
+  function clean(raw) {
+    var d = defaults(), c = raw && typeof raw === "object" ? raw : {};
+    var out = defaults();
+    if (Array.isArray(c.order)) { var ord = c.order.filter(function (x) { return TITLES[x]; }); d.order.forEach(function (x) { if (ord.indexOf(x) < 0) ord.push(x); }); out.order = ord.filter(function (x, i) { return ord.indexOf(x) === i; }); }
+    if (Array.isArray(c.off)) out.off = c.off.filter(function (x) { return TITLES[x] && x !== "dial" || x === "dial"; }).filter(function (x) { return TITLES[x]; });
+    var older = Array.isArray(c.order) && !(c.v >= 3); // set up before v0.2.0.16: bring in the new top part once
+    if (older) {
+      var top = ["events", "gamenews", "specials"];
+      out.order = out.order.filter(function (x) { return top.indexOf(x) < 0; });
+      out.order.splice(out.order.indexOf("dial") + 1, 0, "gamenews", "specials"); out.order.unshift("events");
+      out.off = out.off.filter(function (x) { return top.indexOf(x) < 0; });
+    }
+    out.memes = c.memes !== false;
+    if (Array.isArray(c.stores)) {
+      var seen = {};
+      out.stores = c.stores.slice(0, 40).map(function (s, i) {
+        if (!s || typeof s !== "object") return null;
+        var url = httpUrl(str(s.url, 300)), name = str(s.name, 40), id = str(s.id, 30).replace(/[^a-z0-9_-]/gi, "") || ("c" + i + Date.now() % 1000);
+        if (!url || !name || seen[id]) return null; seen[id] = 1;
+        return { id: id, name: name, url: url, desc: str(s.desc, 60), color: COLORS.indexOf(s.color) >= 0 ? s.color : "", pinned: !!s.pinned, off: !!s.off, custom: !!s.custom };
+      }).filter(Boolean);
+    }
+    if (Array.isArray(c.dialOff)) out.dialOff = c.dialOff.slice(0, 100).map(function (u) { return httpUrl(str(u, 300)); }).filter(Boolean);
+    if (c.news && typeof c.news === "object") {
+      if (Array.isArray(c.news.topics)) out.news.topics = c.news.topics.filter(function (t) { return NEWS_TOPICS[t]; });
+      out.news.count = [6, 12, 24].indexOf(+c.news.count) >= 0 ? +c.news.count : 12;
+      out.news.view = c.news.view === "list" ? "list" : "cards";
+    }
+    if (c.gamenews && typeof c.gamenews === "object") {
+      out.gamenews.calm = c.gamenews.calm !== false;
+      if (Array.isArray(c.gamenews.block)) out.gamenews.block = c.gamenews.block.slice(0, 60).map(function (w) { return str(w, 40).toLowerCase(); }).filter(Boolean);
+      if (Array.isArray(c.gamenews.sources) && !older) out.gamenews.sources = c.gamenews.sources.filter(function (t) { return GAME_SRC[t]; });
+      out.gamenews.count = [4, 8, 12].indexOf(+c.gamenews.count) >= 0 ? +c.gamenews.count : 8;
+    }
+    if (Array.isArray(c.feeds)) out.feeds = c.feeds.slice(0, 20).map(function (f) {
+      var u = str(f && f.url, 300); var n = str(f && f.name, 40);
+      return /^https:\/\/[^\s<>"']+$/i.test(u) && n ? { name: n, url: u, where: f.where === "gamenews" ? "gamenews" : "news" } : null;
+    }).filter(Boolean);
+    if (c.steam && typeof c.steam === "object") out.steam.count = [4, 8, 12].indexOf(+c.steam.count) >= 0 ? +c.steam.count : 8;
+    if (c.ui && typeof c.ui === "object") {
+      out.ui.accent = ACCENTS[c.ui.accent] ? c.ui.accent : "crimson";
+      out.ui.cols = ["auto", "2", "3", "4", "6"].indexOf(String(c.ui.cols)) >= 0 ? String(c.ui.cols) : "auto";
+      out.ui.density = c.ui.density === "compact" ? "compact" : "cozy";
+    }
+    return out;
+  }
+  var cfg = defaults(), edit = false, dialItems = [], storeForm = null, resetArm = false, steamTab = "specials", games = null; // null: not told yet
+  var feedMem = {}, pending = {}, giveMem = null;
+  function save() { send({ k: "corner_save", cfg: JSON.stringify(cfg) }); }
+
+  // ---- tiny DOM helper (all text goes in through textContent) ----
+  function el(tag, props, kids) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (k === "text") e.textContent = v; else if (k === "cls") e.className = v;
+      else if (k.slice(0, 2) === "on") e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v);
+    });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+  var btn = function (t, f, cls) { return el("button", { cls: "btn" + (cls ? " " + cls : ""), text: t, onclick: f, type: "button" }); };
+  var mini = function (t, title, f) { return el("button", { cls: "mini", text: t, title: title, onclick: f, type: "button" }); };
+  var isOff = function (id) { return cfg.off.indexOf(id) >= 0; };
+
+  // ---- feeds ----
+  function getFeed(url, cb) {
+    var key = "f:" + url;
+    if (feedMem[key] != null) return cb(feedMem[key]);
+    (pending[key] = pending[key] || []).push(cb);
+    if (pending[key].length > 1) return;
+    send({ k: "corner_fetch", key: key, url: url });
+    setTimeout(function () { if (pending[key]) window.__feed(key, ""); }, 25000);
+  }
+  window.__feed = function (key, text) {
+    if (!pending[key]) return;
+    var cbs = pending[key]; delete pending[key];
+    if (text) feedMem[key] = text;
+    cbs.forEach(function (f) { f(text); });
+  };
+  function parseFeed(text, source) {
+    var out = [];
+    try {
+      var doc = new DOMParser().parseFromString(text, "text/xml");
+      var items = doc.getElementsByTagName("item"); var atom = false;
+      if (!items.length) { items = doc.getElementsByTagName("entry"); atom = true; }
+      for (var i = 0; i < items.length && i < 40; i++) {
+        var it = items[i];
+        var t = (it.getElementsByTagName("title")[0] || {}).textContent || "";
+        var link = "";
+        if (atom) { var ls = it.getElementsByTagName("link"); for (var j = 0; j < ls.length; j++) { var h = ls[j].getAttribute("href"); if (h && (!ls[j].getAttribute("rel") || ls[j].getAttribute("rel") === "alternate")) { link = h; break; } } }
+        else link = ((it.getElementsByTagName("link")[0] || {}).textContent || "").trim();
+        var dt = (it.getElementsByTagName(atom ? "updated" : "pubDate")[0] || {}).textContent || "";
+        var th = "";
+        var media = it.getElementsByTagName("media:thumbnail")[0] || it.getElementsByTagName("media:content")[0];
+        if (media) th = media.getAttribute("url") || "";
+        if (!th) { var en = it.getElementsByTagName("enclosure")[0]; if (en && /image/.test(en.getAttribute("type") || "")) th = en.getAttribute("url") || ""; }
+        t = t.replace(/\s+/g, " ").trim().slice(0, 200);
+        if (!t || !/^https?:\/\//.test(link)) continue;
+        out.push({ title: t, link: link, time: Date.parse(dt) || 0, thumb: /^https:\/\//.test(th) ? th : "", source: source });
+      }
+    } catch (e) {}
+    return out;
+  }
+  function ago(ms) {
+    if (!ms) return "";
+    var m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+    return m < 60 ? Math.max(1, m) + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago";
+  }
+  // Official news pages of the games played last, or of some popular ones when there is no Steam here.
+  function gameFeeds() {
+    var out = [], mine = games && games.length ? games : [{ id: 730, name: "Counter-Strike 2" }, { id: 236390, name: "War Thunder" }, { id: 553850, name: "Helldivers 2" }, { id: 570, name: "Dota 2" }];
+    cfg.gamenews.sources.forEach(function (t) {
+      if (t !== "mygames") { out.push({ name: GAME_SRC[t][0], url: GAME_SRC[t][1] }); return; }
+      mine.slice(0, 4).forEach(function (g) { out.push({ name: g.name, url: "https://store.steampowered.com/feeds/news/app/" + (g.id | 0) + "/?cc=US&l=english", thumb: "https://cdn.cloudflare.steamstatic.com/steam/apps/" + (g.id | 0) + "/header.jpg" }); });
+    });
+    return out;
+  }
+  // Leaves out drama headlines (when switched on) and anything with a word you blocked.
+  var DRAMA = /\b(lawsuits?|sue[sd]?|suing|layoffs?|laid off|backlash|controvers\w+|outrage\w*|scandals?|alleged(ly)?|allegations?|accus\w+|harass\w*|feuds?|slams?|slammed|boycott\w*|cancel culture|celebrity|gossip|divorce\w*|arrest\w*)\b/i;
+  function wanted(a) {
+    // Whole words, so blocking "war" does not hide Warframe.
+    var plain = function (s) { return " " + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " "; }, t = plain(a.title);
+    return !(cfg.gamenews.calm && DRAMA.test(a.title)) && !cfg.gamenews.block.some(function (w) { return plain(w).trim() && t.indexOf(plain(w)) >= 0; });
+  }
+  function loadNews(box, feeds, count, view, keep, each) {
+    var left = feeds.length, all = [];
+    if (!left) { box.textContent = ""; box.appendChild(el("span", { cls: "note", text: "Nothing selected. Open Customize to choose topics or add a feed." })); return; }
+    feeds.forEach(function (f) {
+      getFeed(f.url, function (text) {
+        if (text) {
+          var got = parseFeed(text, f.name); if (keep) got = got.filter(keep);
+          got.forEach(function (a) { if (!a.thumb && f.thumb) a.thumb = f.thumb; });
+          all = all.concat(each && feeds.length > 1 ? got.sort(function (a, b) { return b.time - a.time; }).slice(0, each) : got);
+        }
+        if (--left) return;
+        box.textContent = "";
+        var seen = {}; all = all.filter(function (a) { if (seen[a.link]) return false; seen[a.link] = 1; return true; });
+        // Mix the sources: newest first.
+        all.sort(function (a, b) { return b.time - a.time; });
+        if (!all.length) { box.appendChild(el("span", { cls: "note", text: keep ? "No headlines to show (offline, the source blocked Ferrox, or your filters hid them all)." : "Couldn't load news (offline, or the source blocked Ferrox)." })); return; }
+        box.className = "news" + (view === "list" ? " list" : "");
+        all.slice(0, count).forEach(function (a) {
+          var img = a.thumb ? el("img", { src: a.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: function () { this.style.display = "none"; } }) : null;
+          box.appendChild(el("a", { cls: "nw", href: a.link }, [img, el("div", { cls: "nb" }, [el("b", { text: a.title }), el("span", { text: a.source + (a.time ? " \u00B7 " + ago(a.time) : "") })])]));
+        });
+      });
+    });
+  }
+
+  // ---- Steam events: dates from Valve's calendar (partner.steamgames.com/doc/marketing/upcoming_events), 10 am Pacific ----
+  // Add the next ones here when Valve announces them. Big sales come first, so they win when two overlap.
+  var EVENTS = [
+    ["Steam Winter Sale", "2026-12-17", "2027-01-04", "winter"], ["Steam Spring Sale", "2027-03-18", "2027-03-25", "spring"], ["Steam Summer Sale", "2027-06-24", "2027-07-08", "summer"],
+    ["Steam Next Fest", "2027-02-22", "2027-03-01", "fest"], ["Steam Next Fest", "2027-06-14", "2027-06-21", "fest"],
+    ["Desktop Companion Fest", "2027-01-14", "2027-01-18", "fest"], ["Shop Keeper Fest", "2027-01-25", "2027-02-01", "fest"], ["Sheep Fest", "2027-02-04", "2027-02-08", "fest"],
+    ["Couch Co-Op Fest", "2027-02-08", "2027-02-15", "fest"], ["Rhythm Fest", "2027-03-08", "2027-03-15", "fest"], ["Dinos vs. Robots Fest", "2027-03-29", "2027-04-05", "fest"],
+    ["Racing Fest", "2027-04-12", "2027-04-19", "fest"], ["Witch Fest", "2027-04-22", "2027-04-26", "spooky"], ["Fighting Fest", "2027-04-26", "2027-05-03", "fest"],
+    ["Real-Time Strategy Fest", "2027-05-10", "2027-05-17", "fest"], ["Mountaineering Fest", "2027-05-31", "2027-06-03", "fest"]
+  ].map(function (e, i) {
+    var at = function (d) { return Date.parse(d + (d > "2027-03-13" && d < "2027-11-07" ? "T17:00:00Z" : "T18:00:00Z")); }; // summer time or not
+    return { name: e[0], from: at(e[1]), to: at(e[2]), look: e[3], big: i < 3 };
+  }).sort(function (a, b) { var n = Date.now(), on = function (e) { return e.big && e.from <= n && n < e.to ? 0 : 1; }; return on(a) - on(b) || a.from - b.from; });
+  var LOOKS = { winter: ["\uD83C\uDF84", "\u2744"], spring: ["\uD83C\uDF38", "\uD83C\uDF38"], summer: ["\u2600\uFE0F", "\u2600"], autumn: ["\uD83C\uDF42", "\uD83C\uDF42"], spooky: ["\uD83C\uDF83", "\uD83E\uDD87"], fest: ["\uD83C\uDFAE", "\u2728"] };
+  var day = function (t) { return new Date(t).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "America/Los_Angeles" }); };
+  var MEMES = [
+    "\uD83D\uDE4F Pray to Gabe. The discounts will come.", "Hope: 90% off. Reality: 10% off.", "Your wallet is not ready.", "You already own 200 games. Buy another?", "Half-Life 3 is on sale. In our dreams.",
+    "Epic gives you free games. Steam gives you hope.", "Free on Epic. Still waiting for the Steam sale.", "Buy now, play in 2034.", "It's not hoarding if it was 85% off.", "The backlog is just a collection with commitment issues.", "\uD83D\uDD6F\uFE0F Lighting a candle for a -75%.", "One more game and you'll finally be happy."
+  ], memeNo = Math.floor(Math.random() * 1000);
+
+  // ---- sections ----
+  function sectionBody(id) {
+    var box = el("div");
+    if (id === "dial") {
+      box.className = "dial";
+      dialItems.filter(function (it) { return cfg.dialOff.indexOf(it.url) < 0 && /^https?:\/\//.test(it.url); }).forEach(function (it) {
+        var a = el("a", { cls: "dt", href: it.url });
+        var ph = el("div", { cls: "ph", text: (it.title || "?").trim().charAt(0).toUpperCase() }); a.appendChild(ph);
+        try { var img = new Image(); img.alt = ""; img.onload = function () { if (ph.parentNode === a) a.replaceChild(img, ph); }; img.src = new URL(it.url).origin + "/favicon.ico"; } catch (e) {}
+        a.appendChild(el("span", { text: it.title || it.url }));
+        if (edit) a.appendChild(el("button", { cls: "x", text: "\u2715", title: "Remove", type: "button", onclick: function (e) { e.preventDefault(); cfg.dialOff.push(it.url); save(); render(); } }));
+        box.appendChild(a);
+      });
+    } else if (id === "events") {
+      var now = Date.now(), on = EVENTS.filter(function (e) { return e.from <= now && now < e.to; }), next = EVENTS.filter(function (e) { return e.from > now; })[0], e = on[0] || next;
+      if (e) {
+        var left = (on[0] ? e.to : e.from) - now, days = Math.floor(left / 864e5), hrs = Math.max(1, Math.round(left / 36e5)), n = days >= 1 ? days : hrs;
+        var a = el("a", { cls: "ev " + e.look, href: "https://store.steampowered.com/" }, [e.look === "winter" ? el("span", { cls: "li" }) : null, el("span", { cls: "ic", text: LOOKS[e.look][0] }),
+          el("div", { cls: "tx" }, [el("b", { text: on[0] ? e.name + " is on now" : "Next on Steam: " + e.name }), el("span", { cls: "d", text: day(e.from) + " to " + day(e.to) + (on[1] ? ". Also on: " + on[1].name : on[0] && next ? ". Next: " + next.name + ", " + day(next.from) : "") })]),
+          el("div", { cls: "cd" }, [el("b", { text: String(n) }), (days >= 1 ? (n === 1 ? "day" : "days") : (n === 1 ? "hour" : "hours")) + (on[0] ? " left" : " to go")])]);
+        if (THEME.motion !== "off" && !still.matches) for (var i = 0; i < 9; i++) a.appendChild(el("i", { cls: "f", text: LOOKS[e.look][1], style: "left:" + (4 + i * 11) + "%;animation-delay:-" + (i * 2.7 % 7).toFixed(1) + "s" }));
+        box.appendChild(a);
+      }
+      if (cfg.memes) box.appendChild(el("div", { cls: "meme", text: MEMES[memeNo % MEMES.length] }));
+    } else if (id === "stores") {
+      box.className = "grid";
+      var list = cfg.stores.filter(function (s) { return !s.off; });
+      list = list.filter(function (s) { return s.pinned; }).concat(list.filter(function (s) { return !s.pinned; }));
+      list.forEach(function (s) {
+        var a = el("a", { cls: "tile" + (s.color ? " c-" + s.color : s.pinned ? "" : " sm"), href: s.url }, [el("b", { text: s.name }, s.pinned ? [el("span", { cls: "pin", text: "\u2605" })] : []), el("span", { text: s.desc })]);
+        var w = el("div", { cls: "tw" }, [a]);
+        if (edit) {
+          w.appendChild(el("button", { cls: "ed", text: "\u270E", title: "Edit", type: "button", onclick: function () { storeForm = JSON.parse(JSON.stringify(s)); render(); } }));
+          w.appendChild(el("button", { cls: "x", text: "\u2715", title: "Remove", type: "button", onclick: function () { if (s.custom) cfg.stores = cfg.stores.filter(function (x) { return x !== s; }); else s.off = true; save(); render(); } }));
+        }
+        box.appendChild(w);
+      });
+      if (edit) box.appendChild(el("a", { cls: "tile", href: "#", onclick: function (e) { e.preventDefault(); storeForm = { id: "", name: "", url: "https://", desc: "", color: "", pinned: false, custom: true }; render(); } }, [el("b", { text: "+ Add a store or site" }), el("span", { text: "Any game store or site" })]));
+    } else if (id === "specials") {
+      box.appendChild(el("div", { cls: "stabs" }, [
+        btn("Specials", function () { steamTab = "specials"; render(); }, steamTab === "specials" ? "on" : ""),
+        btn("Top sellers", function () { steamTab = "top"; render(); }, steamTab === "top" ? "on" : "")]));
+      var sb = el("div", { cls: "grid" }, [el("span", { cls: "note", text: "Loading Steam..." })]); box.appendChild(sb);
+      getFeed("https://store.steampowered.com/api/featuredcategories?cc=us&l=english", function (text) {
+        sb.textContent = "";
+        try {
+          var j = JSON.parse(text), arr = ((steamTab === "top" ? j.top_sellers : j.specials) || {}).items || [];
+          arr.slice(0, cfg.steam.count).forEach(function (g) {
+            if (!g || !g.id || !g.name) return;
+            var pct = g.discount_percent > 0 ? el("span", { cls: "disc", text: "-" + (g.discount_percent | 0) + "%" }) : null;
+            var price = typeof g.final_price === "number" ? "$" + (g.final_price / 100).toFixed(2) : "";
+            var img = /^https:\/\//.test(g.small_capsule_image || "") ? el("img", { src: g.small_capsule_image, alt: "", referrerpolicy: "no-referrer", loading: "lazy", onerror: function () { this.style.display = "none"; } }) : null;
+            sb.appendChild(el("a", { cls: "sp", href: "https://store.steampowered.com/app/" + (g.id | 0) }, [img, el("div", {}, [el("b", { text: g.name }), pct, el("span", { text: price })])]));
+          });
+          if (!sb.children.length) throw 0;
+        } catch (e) { sb.appendChild(el("span", { cls: "note", text: "Couldn't load Steam deals (offline, or Steam blocked the request)." })); }
+      });
+    } else if (id === "giveaways") {
+      box.className = "grid";
+      var render1 = function (items) {
+        box.textContent = "";
+        items.slice(0, 8).forEach(function (g) {
+          var a = el("a", { cls: "deal", href: /^https?:\/\//.test(g.open_giveaway_url) ? g.open_giveaway_url : "#" }, [el("b", { text: g.title || "" }),
+            el("span", { cls: "tag", text: g.worth && g.worth !== "N/A" ? g.worth : "FREE" }), el("span", { text: g.platforms || "" })]);
+          box.appendChild(a);
+        });
+        if (!box.children.length) box.appendChild(el("span", { cls: "note", text: "No giveaways right now." }));
+      };
+      if (giveMem) render1(giveMem);
+      else {
+        box.appendChild(el("span", { cls: "note", text: "Loading giveaways..." }));
+        fetch("https://www.gamerpower.com/api/giveaways?platform=pc&type=game&sort-by=popularity").then(function (r) { if (!r.ok) throw 0; return r.json(); })
+          .then(function (j) { giveMem = j; render1(j); }).catch(function () { box.textContent = ""; box.appendChild(el("span", { cls: "note", text: "Couldn't load giveaways (offline, or the feed blocked this page)." })); });
+      }
+    } else if (id === "news" || id === "gamenews") {
+      var feeds = id === "news"
+        ? cfg.news.topics.map(function (t) { return { name: NEWS_TOPICS[t][0], url: NEWS_TOPICS[t][1] }; })
+        : gameFeeds();
+      cfg.feeds.filter(function (f) { return f.where === id; }).forEach(function (f) { feeds.push({ name: f.name, url: f.url }); });
+      box.className = "news"; box.appendChild(el("span", { cls: "note", text: "Loading..." }));
+      if (id === "news") loadNews(box, feeds, cfg.news.count, cfg.news.view);
+      else if (games || cfg.gamenews.sources.indexOf("mygames") < 0) loadNews(box, feeds, cfg.gamenews.count, "cards", wanted, 3);
+    } else if (id === "sound") {
+      box.className = "snd";
+      [["rain", "Rain"], ["wind", "Wind"], ["brown", "Deep hum"], ["white", "White noise"]].forEach(function (p) {
+        var b = el("button", { text: p[1], type: "button", onclick: function () { toggleSound(p[0], b); } });
+        if (active[p[0]]) b.className = "on";
+        box.appendChild(b);
+      });
+    }
+    return box;
+  }
+  function move(id, dir) {
+    var i = cfg.order.indexOf(id), j = i + dir;
+    if (i < 0 || j < 0 || j >= cfg.order.length) return;
+    cfg.order.splice(i, 1); cfg.order.splice(j, 0, id); save(); render();
+  }
+  function render() {
+    var b = document.body;
+    b.className = (cfg.ui.cols !== "auto" ? "cols" + cfg.ui.cols : "") + (cfg.ui.density === "compact" ? " compact" : "") + (edit ? " edit" : "") + (THEME.hold ? " still" : "");
+    // "crimson" is the default and means: follow the Ferrox theme.
+    var ac = cfg.ui.accent !== "crimson" && ACCENTS[cfg.ui.accent] || (THEME.look && THEME.look.accent) || ACCENTS.crimson;
+    document.documentElement.style.setProperty("--on", onColor(ac));
+    document.documentElement.style.setProperty("--ac", ac); document.documentElement.style.setProperty("--acbg", ac + "22");
+    document.getElementById("custom").textContent = edit ? "\u2713 Done" : "\u2699 Customize";
+    renderPanel();
+    var root = document.getElementById("secs"); root.textContent = "";
+    cfg.order.forEach(function (id) {
+      if (isOff(id)) return;
+      var h = el("h2", { text: TITLES[id] });
+      if (id === "stores") h.firstChild.textContent = TITLES.stores;
+      if (edit) h.appendChild(el("span", { cls: "tools" }, [mini("\u2191", "Move up", function () { move(id, -1); }), mini("\u2193", "Move down", function () { move(id, 1); }),
+        mini("\u2715", "Remove this section", function () { cfg.off.push(id); save(); render(); })]));
+      root.appendChild(el("section", { "data-id": id }, [h, sectionBody(id)]));
+    });
+    if (!root.children.length) root.appendChild(el("p", { cls: "note", text: "Everything is hidden. Open Customize to bring sections back." }));
+  }
+
+  // ---- customize panel ----
+  function check(label, on, f) { var i = el("input", { type: "checkbox" }); i.checked = on; i.onchange = function () { f(i.checked); }; return el("label", {}, [i, label]); }
+  function sel(opts, val, f) { var s = el("select"); opts.forEach(function (o) { var op = el("option", { value: o[0], text: o[1] }); if (String(o[0]) === String(val)) op.selected = true; s.appendChild(op); }); s.onchange = function () { f(s.value); }; return s; }
+  function renderPanel() {
+    var p = document.getElementById("cpanel"); p.textContent = "";
+    if (!edit) return;
+    var box = el("div", { cls: "panel" });
+    // sections that are hidden
+    var gone = [];
+    cfg.off.forEach(function (id) { if (TITLES[id]) gone.push(el("span", { cls: "gone" }, [TITLES[id], el("button", { text: "Bring back", type: "button", onclick: function () { cfg.off = cfg.off.filter(function (x) { return x !== id; }); save(); render(); } })])); });
+    cfg.stores.forEach(function (s) { if (s.off) gone.push(el("span", { cls: "gone" }, [s.name, el("button", { text: "Bring back", type: "button", onclick: function () { s.off = false; save(); render(); } })])); });
+    cfg.dialOff.forEach(function (u) { var h = u; try { h = new URL(u).hostname; } catch (e) {} gone.push(el("span", { cls: "gone" }, [h, el("button", { text: "Bring back", type: "button", onclick: function () { cfg.dialOff = cfg.dialOff.filter(function (x) { return x !== u; }); save(); render(); } })])); });
+    box.appendChild(el("h3", { text: "Removed (bring back any time)" }));
+    box.appendChild(gone.length ? el("div", {}, gone) : el("span", { cls: "note", text: "Nothing removed." }));
+    if (storeForm) {
+      var f = storeForm;
+      var nm = el("input", { type: "text", placeholder: "Name", value: f.name }), ur = el("input", { type: "text", placeholder: "https://...", value: f.url }), ds = el("input", { type: "text", placeholder: "Short description", value: f.desc });
+      var co = sel(COLORS.map(function (c) { return [c, c ? c.charAt(0).toUpperCase() + c.slice(1) : "Default"]; }), f.color, function (v) { f.color = v; });
+      var pn = check("Pin first", f.pinned, function (v) { f.pinned = v; });
+      var msg = el("span", { cls: "note" });
+      box.appendChild(el("h3", { text: f.id ? "Edit store" : "Add a store or site" }));
+      box.appendChild(el("div", { cls: "row" }, [nm, ur, ds, co, pn]));
+      box.appendChild(el("div", { cls: "row" }, [btn("Save", function () {
+        var n = str(nm.value, 40), u = httpUrl(str(ur.value, 300));
+        if (!n || !u) { msg.textContent = "Needs a name and an address starting with http:// or https://"; return; }
+        f.name = n; f.url = u; f.desc = str(ds.value, 60);
+        var ex = cfg.stores.filter(function (s) { return s.id === f.id && f.id; })[0];
+        if (ex) { ex.name = f.name; ex.url = f.url; ex.desc = f.desc; ex.color = f.color; ex.pinned = f.pinned; }
+        else if (cfg.stores.length < 40) { f.id = "c" + Date.now().toString(36); f.custom = true; f.off = false; cfg.stores.push(f); }
+        storeForm = null; save(); render();
+      }, "pri"), btn("Cancel", function () { storeForm = null; render(); }), msg]));
+    }
+    box.appendChild(el("h3", { text: "Look" }));
+    box.appendChild(el("div", { cls: "row" }, ["Colour ", sel(Object.keys(ACCENTS).map(function (k) { return [k, k === "crimson" ? "Match theme" : k.charAt(0).toUpperCase() + k.slice(1)]; }), cfg.ui.accent, function (v) { cfg.ui.accent = v; save(); render(); }),
+      " Columns ", sel([["auto", "Auto"], ["2", "2"], ["3", "3"], ["4", "4"], ["6", "6"]], cfg.ui.cols, function (v) { cfg.ui.cols = v; save(); render(); }),
+      " Spacing ", sel([["cozy", "Roomy"], ["compact", "Compact"]], cfg.ui.density, function (v) { cfg.ui.density = v; save(); render(); })]));
+    box.appendChild(el("h3", { text: "News" + (isOff("news") ? " (the section is off: bring it back above)" : "") }));
+    var r1 = el("div", { cls: "row" });
+    Object.keys(NEWS_TOPICS).forEach(function (t) { r1.appendChild(check(NEWS_TOPICS[t][0], cfg.news.topics.indexOf(t) >= 0, function (on) { cfg.news.topics = cfg.news.topics.filter(function (x) { return x !== t; }); if (on) cfg.news.topics.push(t); save(); render(); })); });
+    box.appendChild(r1);
+    box.appendChild(el("div", { cls: "row" }, ["Headlines ", sel([[6, "6"], [12, "12"], [24, "24"]], cfg.news.count, function (v) { cfg.news.count = +v; save(); render(); }),
+      " View ", sel([["cards", "Cards"], ["list", "List"]], cfg.news.view, function (v) { cfg.news.view = v; save(); render(); })]));
+    box.appendChild(el("h3", { text: "Game news and Steam" + (isOff("gamenews") ? " (the section is off: bring it back above)" : "") }));
+    var r2 = el("div", { cls: "row" });
+    Object.keys(GAME_SRC).forEach(function (t) { r2.appendChild(check(GAME_SRC[t][0], cfg.gamenews.sources.indexOf(t) >= 0, function (on) { cfg.gamenews.sources = cfg.gamenews.sources.filter(function (x) { return x !== t; }); if (on) cfg.gamenews.sources.push(t); save(); render(); })); });
+    box.appendChild(r2);
+    box.appendChild(el("div", { cls: "row" }, ["Game headlines ", sel([[4, "4"], [8, "8"], [12, "12"]], cfg.gamenews.count, function (v) { cfg.gamenews.count = +v; save(); render(); }),
+      " Steam deals shown ", sel([[4, "4"], [8, "8"], [12, "12"]], cfg.steam.count, function (v) { cfg.steam.count = +v; save(); render(); })]));
+    box.appendChild(el("div", { cls: "row" }, [check("Hide drama headlines", cfg.gamenews.calm, function (on) { cfg.gamenews.calm = on; save(); render(); }), check("Meme messages under Steam events", cfg.memes, function (on) { cfg.memes = on; save(); render(); })]));
+    var bw = el("input", { type: "text", value: cfg.gamenews.block.join(", "), placeholder: "word, another word", style: "flex:1;min-width:260px" });
+    bw.onchange = function () { cfg.gamenews.block = bw.value.split(",").map(function (w) { return str(w, 40).toLowerCase(); }).filter(Boolean).slice(0, 60); save(); render(); };
+    box.appendChild(el("div", { cls: "row" }, ["Hide game headlines with these words ", bw]));
+    box.appendChild(el("h3", { text: "Your own news feeds (RSS or Atom, https only)" }));
+    var fn = el("input", { type: "text", placeholder: "Name" }), fu = el("input", { type: "text", placeholder: "https://example.com/feed.xml" });
+    var fw = sel([["news", "In News"], ["gamenews", "In Game news"]], "news", function () {}), fm = el("span", { cls: "note" });
+    box.appendChild(el("div", { cls: "row" }, [fn, fu, fw, btn("Add feed", function () {
+      var n = str(fn.value, 40), u = str(fu.value, 300);
+      if (!n || !/^https:\/\/[^\s<>"']+$/i.test(u)) { fm.textContent = "Needs a name and an https address."; return; }
+      if (cfg.feeds.length >= 20) { fm.textContent = "You can add up to 20 feeds."; return; }
+      cfg.feeds.push({ name: n, url: u, where: fw.value }); save(); render();
+    }), fm]));
+    cfg.feeds.forEach(function (f, i) { box.appendChild(el("span", { cls: "gone" }, [f.name + " (" + (f.where === "gamenews" ? "Game news" : "News") + ")", el("button", { text: "Remove", type: "button", onclick: function () { cfg.feeds.splice(i, 1); save(); render(); } })])); });
+    box.appendChild(el("h3", { text: "Backup" }));
+    var ta = el("textarea", { spellcheck: "false", placeholder: "Press Export to see your setup here, or paste a setup and press Import." });
+    var bm = el("span", { cls: "note" });
+    box.appendChild(ta);
+    box.appendChild(el("div", { cls: "row", style: "margin-top:8px" }, [btn("Export", function () { ta.value = JSON.stringify(cfg); ta.select(); bm.textContent = "Copy this text to keep it or send it to a friend."; }),
+      btn("Import", function () { try { cfg = clean(JSON.parse(ta.value)); save(); bm.textContent = "Imported."; render(); } catch (e) { bm.textContent = "That doesn't look like a Corner setup."; } }),
+      btn(resetArm ? "Press again to reset everything" : "Reset to default", function () { if (!resetArm) { resetArm = true; render(); return; } resetArm = false; cfg = defaults(); save(); render(); }), bm]));
+    p.appendChild(box);
+  }
+  document.getElementById("custom").onclick = function () { edit = !edit; storeForm = null; resetArm = false; render(); };
+
+  // ---- theme: colours, and the animation behind the page ----
+  var THEME = "__THEME__", CSSV = ["bg", "bg2", "bg3", "line", "fg", "dim"];
+  if (typeof THEME !== "object" || !THEME) THEME = {};
+  function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
+  function onColor(h) { var c = rgb(h); return c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110 ? "#000" : "#fff"; }
+  function rgba(h, a) { return "rgba(" + rgb(h).join(",") + "," + a + ")"; }
+  var R = Math.random;
+  function dots(n, make, step) { // particles that come back when they leave the page
+    return function (g, w, h) {
+      var ps = []; for (var i = 0; i < n; i++) ps.push(make(w, h, true));
+      return function (t, d) { g.clearRect(0, 0, w, h); ps.forEach(function (p, i) { if (!step(g, p, t, d, w, h)) ps[i] = make(w, h, false); }); };
+    };
+  }
+  function disc(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
+  // Each effect gets (canvas context, width, height) and returns draw(seconds, seconds since last frame).
+  // `a` and `b` are the accent colours, `k` is 1 for calm and 1.8 for full.
+  var FX = {
+    stars: function (a, b, k) {
+      return dots(Math.round(110 * k), function (w, h) { return { x: R() * w, y: R() * h, z: 0.3 + R(), f: R() * 6, c: R() < 0.25 ? a : "#ffffff" }; },
+        function (g, p, t, d, w) { p.x -= p.z * 6 * k * d; disc(g, p.x, p.y, p.z * 1.2, rgba(p.c, 0.25 + 0.35 * Math.abs(Math.sin(t * 0.6 + p.f)))); if (p.x < -3) p.x = w + 3; return true; });
+    },
+    snow: function (a, b, k) {
+      return dots(Math.round(70 * k), function (w, h, first) { return { x: R() * w, y: first ? R() * h : -5, z: 0.4 + R(), f: R() * 6 }; },
+        function (g, p, t, d, w, h) { p.y += p.z * 26 * k * d; p.x += Math.sin(t * 0.7 + p.f) * 12 * d; disc(g, p.x, p.y, p.z * 2, rgba(b, 0.16 + p.z * 0.22)); return p.y < h + 5; });
+    },
+    embers: function (a, b, k) {
+      return dots(Math.round(55 * k), function (w, h, first) { return { x: R() * w, y: first ? R() * h : h + 5, z: 0.4 + R(), f: R() * 6 }; },
+        function (g, p, t, d, w, h) { p.y -= p.z * 34 * k * d; p.x += Math.sin(t + p.f) * 16 * d; var up = Math.max(0, p.y / h); disc(g, p.x, p.y, p.z * 5, rgba(a, 0.1 * up)); disc(g, p.x, p.y, p.z * 1.6, rgba(b, 0.75 * up)); return p.y > -5; });
+    },
+    rain: function (a, b, k) {
+      return function (g, w, h) {
+        var s = 18, cols = [], chars = "0123456789ABCDEF<>/*+=#$%", acc = 0;
+        for (var i = 0; i < w / s; i++) cols.push(R() * -h);
+        g.font = "14px Consolas, monospace";
+        return function (t, d) {
+          acc += d; if (acc < 0.09 / k) return; acc = 0;
+          g.globalCompositeOperation = "destination-out"; g.fillStyle = "rgba(0,0,0,.09)"; g.fillRect(0, 0, w, h); g.globalCompositeOperation = "source-over";
+          cols.forEach(function (y, i) { if (y > 0) { g.fillStyle = rgba(R() < 0.1 ? b : a, 0.5); g.fillText(chars[Math.floor(R() * chars.length)], i * s, y); } cols[i] = y > h && R() > 0.96 ? R() * -200 : y + s; });
+        };
+      };
+    },
+    grid: function (a, b, k) { return floor(a, b, k, false); },
+    sunset: function (a, b, k) { return floor(a, b, k, true); },
+    // Soft green hills under a bright sky, with glass bubbles rising in front.
+    bubbles: function (a, b, k) {
+      var up = dots(Math.round(20 * k), function (w, h, first) { var r = 6 + R() * R() * 46; return { x: R() * w, y: first ? R() * h : h + r, r: r, f: R() * 6 }; },
+        function (g, p, t, d, w, h) {
+          p.y -= (10 + 260 / p.r) * k * d; p.x += Math.sin(t * 0.8 + p.f) * 9 * d;
+          var s = g.createRadialGradient(p.x, p.y, p.r * 0.35, p.x, p.y, p.r);
+          s.addColorStop(0, "rgba(255,255,255,.05)"); s.addColorStop(0.82, rgba(a, 0.13)); s.addColorStop(1, "rgba(255,255,255,.75)");
+          disc(g, p.x, p.y, p.r, s);
+          disc(g, p.x - p.r * 0.35, p.y - p.r * 0.4, p.r * 0.2, "rgba(255,255,255,.85)");
+          return p.y > -p.r;
+        });
+      return function (g, w, h) {
+        var draw = up(g, w, h);
+        var hill = function (x, y, rx, ry, al) { var s = g.createLinearGradient(0, y - ry, 0, h); s.addColorStop(0, rgba(b, al)); s.addColorStop(1, rgba(b, al * 0.35)); g.fillStyle = s; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.3); g.fill(); };
+        return function (t, d) {
+          draw(t, d);
+          g.globalCompositeOperation = "destination-over"; // the hills go behind the bubbles
+          hill(w * 0.25, h * 1.12, w * 0.62, h * 0.3, 0.5); hill(w * 0.85, h * 1.1, w * 0.55, h * 0.36, 0.34);
+          g.globalCompositeOperation = "source-over";
+        };
+      };
+    },
+    sweep: function (a, b, k) {
+      return function (g, w, h) {
+        return function (t) {
+          g.clearRect(0, 0, w, h);
+          var x = ((t * 0.05 * k) % 1.6 - 0.3) * w, gr = g.createLinearGradient(x - 340, 0, x + 340, 260);
+          gr.addColorStop(0, rgba(a, 0)); gr.addColorStop(0.5, rgba(a, 0.16)); gr.addColorStop(1, rgba(a, 0));
+          g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        };
+      };
+    }
+  };
+  // A grid running to the horizon, with an optional sun above it.
+  function floor(a, b, k, sun) {
+    return function (g, w, h) {
+      var hz = h * 0.62;
+      return function (t) {
+        g.clearRect(0, 0, w, h);
+        if (sun) {
+          var r = Math.min(w, h) * 0.24, cy = hz - r * 0.55 + Math.sin(t * 0.25) * 8, sg = g.createLinearGradient(0, cy - r, 0, cy + r);
+          sg.addColorStop(0, rgba(a, 0.55)); sg.addColorStop(1, rgba(b, 0.35));
+          g.save(); g.beginPath(); g.rect(0, 0, w, hz); g.clip(); disc(g, w * 0.72, cy, r, sg);
+          g.globalCompositeOperation = "destination-out";
+          for (var s = 0; s < 6; s++) { var q = (s + (t * 0.12 * k) % 1) / 6; g.fillStyle = "#000"; g.fillRect(0, cy + q * r, w, 1 + q * 7); }
+          g.restore();
+        }
+        g.lineWidth = 1;
+        for (var i = 0; i < 14; i++) { var z = (i + (t * 0.35 * k) % 1) / 14, y = hz + z * z * (h - hz); g.strokeStyle = rgba(a, 0.05 + z * 0.3); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+        g.strokeStyle = rgba(b, 0.16);
+        for (var x = -14; x <= 14; x++) { g.beginPath(); g.moveTo(w / 2 + x * w * 0.035, hz); g.lineTo(w / 2 + x * w * 0.22, h); g.stroke(); }
+      };
+    };
+  }
+  var cv = document.getElementById("fx"), fxDraw = null, fxLast = 0, fxT = 0, fxRaf = 0;
+  var still = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  function fxFrame(now) {
+    fxRaf = 0;
+    if (!fxDraw || THEME.hold || document.hidden) return;
+    fxRaf = requestAnimationFrame(fxFrame);
+    if (now - fxLast < 32) return; // about 30 pictures a second is plenty
+    var d = Math.min(0.1, (now - fxLast) / 1000); fxLast = now; fxT += d; fxDraw(fxT, d);
+  }
+  function fxGo() { if (fxDraw && !fxRaf) fxRaf = requestAnimationFrame(fxFrame); }
+  function fxSetup() {
+    var l = THEME.look || {}, make = FX[l.fx], g = cv.getContext && cv.getContext("2d");
+    fxDraw = null; if (!g) return;
+    cv.width = innerWidth; cv.height = innerHeight; // also clears the old picture
+    if (!make || THEME.motion === "off" || still.matches || !l.accent) return;
+    fxDraw = make(l.accent, l.accent2 || l.accent, THEME.motion === "full" ? 1.8 : 1)(g, cv.width, cv.height);
+    fxGo();
+  }
+  function applyTheme() {
+    var l = THEME.look || {}, st = document.documentElement.style;
+    CSSV.forEach(function (v) { if (l[v]) st.setProperty("--" + v, l[v]); else st.removeProperty("--" + v); });
+    var c = document.documentElement.classList;
+    c.toggle("lite", !!l.bg2 && onColor(l.bg2) === "#000"); c.toggle("gloss", l.fx === "bubbles");
+    fxSetup();
+  }
+  window.__theme = function (t) {
+    var same = JSON.stringify([t.look, t.motion]) === JSON.stringify([THEME.look, THEME.motion]);
+    THEME = t; document.body.classList.toggle("still", !!t.hold); if (same) { fxGo(); return; }
+    applyTheme(); render();
+  };
+  document.addEventListener("visibilitychange", fxGo);
+  var fxSize = 0; window.addEventListener("resize", function () { clearTimeout(fxSize); fxSize = setTimeout(fxSetup, 200); });
+  applyTheme();
+
+  window.__cfg = function (s) { try { if (s) cfg = clean(JSON.parse(s)); } catch (e) {} render(); };
+  window.__bg = function (v) {
+    var b = document.body;
+    if (/^#[0-9a-fA-F]{6}$/.test(v)) { b.style.background = v; }
+    else if (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v)) { b.style.background = 'url(' + v + ') center / cover fixed no-repeat'; }
+    else { b.style.background = ''; }
+  };
+  window.__games = function (list) { games = Array.isArray(list) ? list : []; if (!isOff("gamenews")) render(); };
+  window.__dial = function (items) { dialItems = Array.isArray(items) ? items : []; render(); };
+  window.go = function (e) {
+    e.preventDefault();
+    var v = document.getElementById("q").value.trim();
+    if (!v) return;
+    var isHost = !/\s/.test(v) && v.indexOf(".") >= 0;
+    location.href = /^[a-z]+:\/\//i.test(v) ? v : isHost ? "https://" + v : "https://www.google.com/search?q=" + encodeURIComponent(v);
+  };
+
+  // ---- ambient sound, synthesised with Web Audio (no files needed) ----
+  let ctx, active = {};
+  function noise(kind) {
+    const len = 2 * ctx.sampleRate, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (kind === "brown") { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+    }
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; return src;
+  }
+  function start(kind) {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const src = noise(kind === "brown" ? "brown" : "white");
+    const f = ctx.createBiquadFilter(), g = ctx.createGain();
+    if (kind === "rain") { f.type = "highpass"; f.frequency.value = 1800; g.gain.value = 0.25; }
+    else if (kind === "wind") { f.type = "bandpass"; f.frequency.value = 500; f.Q.value = 0.7; g.gain.value = 0.5;
+      const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.15; lg.gain.value = 250;
+      lfo.connect(lg).connect(f.frequency); lfo.start(); active[kind + "_lfo"] = lfo; }
+    else if (kind === "brown") { f.type = "lowpass"; f.frequency.value = 400; g.gain.value = 0.6; }
+    else { f.type = "lowpass"; f.frequency.value = 8000; g.gain.value = 0.08; }
+    src.connect(f).connect(g).connect(ctx.destination); src.start(); active[kind] = src;
+  }
+  function stop(kind) {
+    try { active[kind].stop(); } catch (e) {}
+    try { active[kind + "_lfo"].stop(); } catch (e) {}
+    delete active[kind]; delete active[kind + "_lfo"];
+  }
+  function toggleSound(k, b) { if (active[k]) { stop(k); b.classList.remove("on"); } else { start(k); b.classList.add("on"); } }
+
+  render();
+  send({ k: "dial_get", t: "__TOKEN__" });
+})();
+</script>
+</body>
+</html>

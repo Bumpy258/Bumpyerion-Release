@@ -1,0 +1,21 @@
+const {src,part}=require("./parts");
+const {JSDOM}=require("jsdom"),fs=require("fs");const ok=(c,m)=>console.log(c?"ok  ":"FAIL",m);
+const sent=[];const dom=new JSDOM(src("ui.html"),{runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){w.ipc={postMessage:m=>sent.push(JSON.parse(m))};w.fetch=async()=>{throw new Error("x")}}});
+const w=dom.window,d=w.document,last=()=>sent.slice(-1)[0];
+const st={tabs:[],settings:{adblock:true,bookmarks_bar:true,sidebar_sites:[]},stats:{},blocked:0,awake:0,status:"",version:"1",downloads:[],vault:{},logins:[],pending:null,side:null,kept:[],locked:false,
+ bookmarks:[{title:"Tube",url:"https://youtube.com/",folder:""},{title:"Docs",url:"https://a.com/d",folder:"Work"},{title:"Mail",url:"https://a.com/m",folder:"Work"}]};
+w.ferrox.state(st);
+const ctx=(el)=>el.dispatchEvent(new w.MouseEvent("contextmenu",{bubbles:true,cancelable:true}));
+ctx(d.querySelector('#bmbar [data-go]'));ok(!!d.querySelector("#bmname")&&d.querySelector("#bmname").value==="Tube","bar bookmark right-click opens menu");
+d.querySelector("#bmname").value="YT";d.querySelector("#bmsave").click();ok(last().cmd==="bm_rename"&&last().title==="YT","rename bookmark");
+d.querySelector("#bmnewf").value="Fun";d.querySelector("#bmmove").click();ok(last().cmd==="bm_folder"&&last().folder==="Fun","move to new folder");
+d.querySelector('[data-bmm=newtab]').click();ok(last().cmd==="new_tab","open in new tab");
+d.querySelector('[data-bmm=del]').click();ok(sent.some(m=>m.cmd==="del_bookmark"),"delete bookmark");
+ctx(d.querySelector('#bmbar [data-folder]'));ok(!!d.querySelector("#fname")&&d.querySelector("#fname").value==="Work","bar folder right-click opens folder menu");
+d.querySelector("#fname").value="Office";d.querySelector("#frename").click();ok(last().cmd==="folder_rename"&&last().from==="Work"&&last().to==="Office","rename folder");
+st.bookmarks.forEach(b=>{if(b.folder==="Work")b.folder="Office"});w.ferrox.state(st);d.querySelector('[data-bmm=fkeep]').click();ok(sent.some(m=>m.cmd==="folder_delete"&&m.name==="Office"&&m.remove===false),"delete folder keep bookmarks");
+w.ferrox.state(st);ctx(d.querySelector('#bmbar [data-folder]'));d.querySelector('[data-bmm=fremove]').click();ok(!sent.some(m=>m.remove===true),"first click only arms");
+d.querySelector('[data-bmm=fremove]').click();ok(sent.some(m=>m.cmd==="folder_delete"&&m.remove===true),"second click deletes with bookmarks");
+w.ferrox.state(st);d.querySelector('[data-panel=bookmarks]').click();const ed=d.querySelector("[data-edit]");ok(!!ed,"edit pencil in panel");ed.click();ok(!!d.querySelector("#bmname"),"pencil opens menu");
+ctx(d.querySelector('[data-panel=bookmarks]'));
+process.exit(0);

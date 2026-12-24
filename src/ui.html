@@ -1,0 +1,2191 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #0d0d12; --bg2: #14141c; --bg3: #1c1c27; --line: #2a2a3a;
+    --fg: #e8e8f0; --dim: #8a8aa0; --accent: #ff2d55; --accent2: #ff7a93; --on: #000;
+  }
+  body[data-theme="violet"]  { --accent: #a855f7; --accent2: #c9a0ff; }
+  body[data-theme="matrix"]  { --accent: #22e06b; --accent2: #8bf5b3; }
+  body[data-theme="ice"]     { --accent: #38bdf8; --accent2: #9ddcfb; }
+  body[data-theme="amber"]   { --accent: #ffb020; --accent2: #ffd07a; }
+  body.light { --bg: #f3f3f8; --bg2: #ffffff; --bg3: #e8e8f1; --line: #d2d2e0; --fg: #1a1a24; --dim: #666680; }
+  #zoombadge { display: none; border: 1px solid var(--line); background: var(--bg3); color: var(--fg); border-radius: 12px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+  #fcount { color: var(--dim); font-size: 11px; min-width: 52px; text-align: center; }
+  #find .tg { width: auto; padding: 0 7px; font-size: 11px; }
+  #find .tg.on { color: var(--accent); border-color: var(--accent); }
+  #tabtip { position: fixed; z-index: 60; display: none; max-width: 320px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; box-shadow: 0 8px 22px #0007; pointer-events: none; }
+  #tabtip b { display: block; font-size: 12px; max-height: 32px; overflow: hidden; }
+  #tabtip small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nbtn.busy { position: relative; }
+  .nbtn.busy::after { content: ""; position: absolute; inset: 3px; border: 2px solid transparent; border-top-color: var(--accent); border-radius: 50%; animation: dlspin .8s linear infinite; }
+  @keyframes dlspin { to { transform: rotate(360deg); } }
+  .tab .kp { font-size: 10px; margin-left: 2px; opacity: .8; }
+  img { -webkit-user-drag: none; user-drag: none; }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg);
+    font: 13px "Segoe UI", system-ui, sans-serif; color: var(--fg); }
+
+  /* ---- sidebar ---- */
+  #side { overflow: hidden; position: fixed; left: 0; top: 0; bottom: 0; width: 46px; background: var(--bg2);
+    border-right: 1px solid var(--line); display: flex; flex-direction: column;
+    align-items: center; padding: 8px 0; gap: 4px; }
+  #logo { width: 30px; height: 30px; border-radius: 9px; margin-bottom: 6px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: grid; place-items: center; font-weight: 800; color: var(--on); font-size: 15px; }
+  .sbtn { width: 34px; height: 34px; border-radius: 9px; border: 0; background: transparent;
+    color: var(--dim); font-size: 16px; cursor: pointer; display: grid; place-items: center; }
+  .sbtn:hover { background: var(--bg3); color: var(--fg); }
+  .sbtn.on { color: var(--accent); background: var(--bg3); box-shadow: inset 2px 0 0 var(--accent); }
+  #sug { position: fixed; display: none; z-index: 50; background: var(--bg3); border: 1px solid var(--line);
+    border-radius: 12px; padding: 6px; box-shadow: 0 14px 34px #000b; overflow-y: auto; max-height: calc(100vh - 110px); }
+  .sr { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .sr.sel, .sr:hover { background: var(--line); }
+  .si { width: 22px; text-align: center; color: var(--dim); flex: none; }
+  .st { flex: 1; min-width: 0; }
+  .st b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st small { color: var(--dim); font-size: 11px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { font-size: 10px; color: var(--accent2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; flex: none; }
+  .warn { background: #3a1f12; border: 1px solid #7a3f1c; color: #ffd2b0; border-radius: 10px; padding: 10px 12px;
+    font-size: 12px; line-height: 1.45; margin-bottom: 12px; user-select: text; }
+  .warn b { color: #fff; }
+  .ans { white-space: pre-wrap; user-select: text; line-height: 1.5; }
+  .err { color: #ff8a8a; }
+  #sites { display: flex; flex-direction: column; align-items: center; gap: 4px; overflow-y: auto; overflow-x: hidden;
+    scrollbar-width: none; max-height: 100%; min-height: 0; flex: 0 1 auto; }
+  #sites::-webkit-scrollbar { display: none; }
+  .sbtn .ltr { font-weight: 800; font-size: 14px; color: var(--fg); }
+  .sbtn.kept::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2px; border-radius: 50%; background: var(--accent2); }
+  .sbtn.unread::before { content: attr(data-n); position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px;
+    border-radius: 7px; background: var(--accent); color: var(--on); font-size: 9px; font-weight: 800; line-height: 14px; text-align: center; z-index: 2; }
+  #sphead { position: fixed; left: var(--sideW, 46px); top: var(--topH, 120px); width: var(--spW, 440px); height: 36px;
+    background: var(--bg2); border-bottom: 1px solid var(--line); display: none; align-items: center; gap: 6px; padding: 0 8px; z-index: 5; }
+  #sphead .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sphead .lk { color: var(--accent2); font-size: 12px; }
+  #sphead button { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--dim); cursor: pointer; font-size: 14px; }
+  #sphead button:hover { background: var(--bg3); color: var(--fg); }
+  #sphandle { position: fixed; left: calc(var(--sideW, 46px) + var(--spW, 440px)); width: 6px; top: var(--topH, 120px); bottom: 0;
+    background: var(--bg2); border-left: 1px solid var(--line); border-right: 1px solid var(--line); cursor: col-resize; display: none; z-index: 5; }
+  #sphead.float { box-shadow: 4px 0 14px #0008; }
+  #sppin.on { color: var(--accent); background: var(--bg3); }
+  #sphandle:hover { background: var(--accent); }
+  #lock { border: 0; background: transparent; font-size: 13px; cursor: pointer; padding: 0 4px; color: var(--accent2); display: none; }
+  #lock.warn2 { color: #ffb347; }
+  .tab.priv { background: #2a1d3b; }
+  .tab.priv.active { background: #3a2754; box-shadow: inset 0 2px 0 #b388ff; }
+  #lockscr { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
+  #lockscr.on { display: flex; }
+  #lockscr input { width: 280px; background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 14px; outline: none; }
+  .preset { display: inline-flex; align-items: center; gap: 6px; margin: 3px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--fg); font-size: 12px; cursor: pointer; }
+  .preset:hover { border-color: var(--accent); }
+  .sitelist .row { gap: 6px; justify-content: flex-start; }
+  .sitelist .row span.n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sitelist button { border: 0; background: var(--bg); color: var(--dim); border-radius: 6px; width: 24px; height: 24px; cursor: pointer; }
+  .sitelist button:hover { color: var(--accent); }
+  #logo { cursor: pointer; }
+  .tab.pinned { flex: 0 0 42px; min-width: 42px; padding: 0 0 0 12px; }
+  .tab.pinned .tt, .tab.pinned .x { display: none; }
+  .tab .aud { flex: none; margin-left: 6px; font-size: 12px; cursor: pointer; }
+  .tab[data-g="1"] { border-bottom: 3px solid #ff5c5c; } .tab[data-g="2"] { border-bottom: 3px solid #ffb020; }
+  .tab[data-g="3"] { border-bottom: 3px solid #22e06b; } .tab[data-g="4"] { border-bottom: 3px solid #38bdf8; }
+  .tab[data-g="5"] { border-bottom: 3px solid #a855f7; } .tab[data-g="6"] { border-bottom: 3px solid #ff7ab6; }
+  .tab.split { outline: 1px dashed var(--accent2); outline-offset: -3px; }
+  .gchip { flex: none; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11px; font-weight: 700; color: #000;
+    cursor: pointer; align-self: center; display: flex; align-items: center; margin-bottom: 4px; }
+  #menubtn { width: auto; padding: 0 12px; color: var(--fg); }
+  body.noicons .tools > .nbtn:not(#menubtn):not(#updbtn) { display: none; }
+  #menubtn.badge::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  #pal { position: fixed; inset: 0; z-index: 90; background: #0008; display: none; justify-content: center; align-items: flex-start; padding-top: 80px; }
+  #pal.on { display: flex; }
+  #palbox { width: 560px; max-width: 92vw; background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 50px #000c; overflow: hidden; }
+  #palq { width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--line); color: var(--fg); padding: 16px 18px; font-size: 16px; outline: none; }
+  #pallist { max-height: 360px; overflow-y: auto; padding: 6px; }
+  .pr { padding: 9px 12px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; }
+  .pr.sel, .pr:hover { background: var(--bg3); }
+  .pr small { color: var(--dim); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { padding: 4px 10px; border-radius: 12px; border: 1px solid var(--line); font-size: 12px; cursor: pointer; color: var(--dim); }
+  .chip.on { border-color: var(--accent); color: var(--accent); }
+  .bm.fold svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--dim); stroke-width: 1.5; }
+  .bm.fold:hover svg, .bm.open svg { stroke: var(--accent); } .bm.open { background: var(--bg3); }
+  .bm.ico { padding: 0 7px; } .bm.ico span { display: none; }
+  .bm i.fl { width: 14px; height: 14px; border-radius: 4px; background: var(--line); font: 700 9px/14px system-ui; text-align: center; flex: none; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; display: inline-block; margin: 2px; }
+  .swatch.on { border-color: #fff; }
+  #panel input { background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px; outline: none; box-sizing: border-box; }
+  #panel input:focus { border-color: var(--accent); }
+  body.dragging, body.dragging * { cursor: grabbing !important; user-select: none !important; }
+  .dragghost { position: fixed; pointer-events: none; z-index: 99999; opacity: .85; max-width: 220px; box-shadow: 0 6px 18px #0008; }
+  .dsrc { opacity: .4; }
+  .dropL { box-shadow: inset 3px 0 0 var(--accent); } .dropR { box-shadow: inset -3px 0 0 var(--accent); }
+  .dropT { box-shadow: inset 0 3px 0 var(--accent); } .dropB { box-shadow: inset 0 -3px 0 var(--accent); }
+  .dropIn { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+  .tmb { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 9px 12px; }
+  .sico { width: 20px; height: 20px; border-radius: 5px; object-fit: contain; }
+  .sep { width: 22px; height: 1px; background: var(--line); margin: 6px 0; }
+  .grow { flex: 1; }
+
+  /* ---- top bar ---- */
+  #top { position: fixed; left: var(--sideW, 46px); right: 0; top: 0; height: var(--topH, 120px); background: var(--bg2);
+    border-bottom: 1px solid var(--line); }
+  #tabs { height: var(--tabsH, 32px); display: flex; align-items: flex-end; padding: var(--tabPad, 4px) 8px 0; gap: 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  #tabs::-webkit-scrollbar { display: none; }
+  .tab { position: relative; flex: 0 1 220px; min-width: 90px; height: var(--tabH, 28px); padding: 0 26px 0 10px; font-size: var(--tabFont, 12.5px);
+    background: var(--bg); border-radius: 9px 9px 0 0; display: flex; align-items: center;
+    color: var(--dim); cursor: pointer; white-space: nowrap; overflow: hidden; }
+  .tab .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tab:hover { color: var(--fg); }
+  .tab.active { background: var(--bg3); color: var(--fg); box-shadow: inset 0 2px 0 var(--accent); }
+  .tab.sleep { opacity: .55; font-style: italic; }
+  .tab .x { position: absolute; right: 5px; top: var(--tabX, 5px); width: 18px; height: 18px; border-radius: 5px;
+    text-align: center; line-height: 18px; color: var(--dim); display: none; background: inherit; }
+  .tab:hover .x, .tab.active .x { display: block; }
+  #plus { flex: none; }
+  .tab .x:hover { background: var(--line); color: var(--fg); }
+  #plus { width: var(--plus, 26px); height: var(--plus, 26px); margin: 0 0 1px 2px; border: 0; background: transparent;
+    color: var(--dim); font-size: 20px; cursor: pointer; border-radius: 8px; }
+  #plus:hover { background: var(--bg3); color: var(--fg); }
+
+  #bar { height: var(--barH, 48px); display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--bg3); }
+  .nbtn { width: var(--nb, 32px); height: var(--nb, 32px); border: 0; border-radius: 8px; background: transparent;
+    color: var(--fg); font-size: var(--nbFont, 16px); cursor: pointer; }
+  .nbtn { position: relative; }
+  .nbtn:hover { background: var(--line); }
+  .nbtn.on { color: var(--accent); background: var(--line); }
+  .nbtn.badge::after { content: ""; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px;
+    border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg3); }
+  .tools { display: flex; align-items: center; gap: 2px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); }
+  #bmbar { height: 31px; display: none; align-items: center; gap: 2px; padding: 0 10px; overflow: hidden;
+    background: var(--bg2); border-top: 1px solid var(--line); }
+  .bm { flex: none; max-width: 170px; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 9px;
+    border-radius: 6px; color: var(--fg); cursor: pointer; white-space: nowrap; }
+  .bm:hover { background: var(--bg3); }
+  .bm span { overflow: hidden; text-overflow: ellipsis; }
+  .bm img { width: 14px; height: 14px; flex: none; filter: drop-shadow(0 0 1px #fff); }
+  .bm .fav { margin-right: 0; }
+  .bmhint { color: var(--dim); font-size: 12px; padding: 0 6px; }
+  .nbtn:disabled { opacity: .3; cursor: default; background: transparent; }
+  #star.on { color: var(--accent); }
+  #find { display: none; align-items: center; gap: 4px; }
+  #find input { width: 170px; height: 30px; border-radius: 15px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--fg); padding: 0 12px; outline: none; user-select: text; }
+  #find input:focus { border-color: var(--accent); }
+  .fav { width: 14px; height: 14px; margin-right: 7px; flex: none; }
+  .dlc { display: flex; gap: 12px; align-items: center; background: var(--bg3); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+  .dlc.run { border-color: var(--accent); }
+  .dlc.bad { border-color: #c0392b; }
+  .dlc .ic { flex: 0 0 38px; height: 38px; border-radius: 10px; background: var(--bg2); display: grid; place-items: center; font-size: 19px; }
+  .dlc .bd { flex: 1; min-width: 0; }
+  .dlc .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dlc .st { color: var(--dim); font-size: 11.5px; margin-top: 3px; }
+  .dlc.bad .st { color: #ff7a6b; }
+  .dlc .bar { height: 5px; border-radius: 3px; background: var(--bg2); margin-top: 8px; overflow: hidden; }
+  .dlc .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .5s; }
+  .dlc .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; }
+  @keyframes dlslide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+  .dlc .acts { display: flex; flex-direction: column; gap: 4px; }
+  .dlc .acts .act { padding: 4px 10px; }
+  .dlgrp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 12px 0 6px; }
+  .item { display: flex; gap: 8px; align-items: center; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+  .item:hover { background: var(--bg3); }
+  .item .it { flex: 1; min-width: 0; }
+  .item .it b, .item .it small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .it small { color: var(--dim); font-size: 11px; }
+  .del { color: var(--dim); padding: 4px 8px; border-radius: 6px; }
+  .del:hover { background: var(--line); color: var(--fg); }
+  #url { flex: 1; height: var(--nb, 32px); border-radius: calc(var(--nb, 32px) / 2); border: 1px solid var(--line);
+    background: var(--bg); color: var(--fg); padding: 0 16px; font-size: var(--urlFont, 13px); outline: none;
+    user-select: text; }
+  #url:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+  #shield { width: auto; color: var(--accent); font-size: 12px; padding: 0 9px; white-space: nowrap; }
+  #shield.off { color: var(--dim); }
+
+  /* ---- right panel ---- */
+  #panel { position: fixed; right: 0; top: var(--topH, 120px); bottom: 0; width: 340px; background: var(--bg2);
+    border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; display: none; }
+  #panel.open { display: block; }
+  body:not(.ov) #panel:not(.local) { display: none !important; }
+  body.ov > *:not(#panel):not(script) { display: none !important; }
+  body.ov, html:has(body.ov) { background: var(--bg2); }
+  body.ov #panel { display: block; left: 0; top: 0; right: 0; bottom: 0; width: auto; border-left: 1px solid var(--line); box-shadow: -6px 0 18px #0006; }
+  #panel h2 { font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; }
+  #panel h2 span { cursor: pointer; color: var(--dim); }
+  #panel h2 .hb { display: flex; gap: 12px; align-items: center; }
+  #panel .plk { font-size: 13px; opacity: .7; } #panel .plk.on { opacity: 1; color: var(--accent); }
+  .card { background: var(--bg3); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin-bottom: 10px; }
+  .meter { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 6px 0 10px; }
+  .meter > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
+  .row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; }
+  .row small, .dim { color: var(--dim); }
+  select, button.act { background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; outline: none; }
+  button.act { cursor: pointer; }
+  button.act:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--on); border: 0; font-weight: 700; }
+  button.primary:hover { color: var(--on); filter: brightness(1.1); }
+  .switch { width: 38px; height: 20px; border-radius: 10px; background: var(--line); position: relative; cursor: pointer; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { left: 20px; }
+  .sbtn.badge::after { content: ""; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px;
+    border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg2); }
+  .sbtn { position: relative; }
+  input.txt { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none; user-select: text; margin: 6px 0 10px; }
+  input.txt:focus { border-color: var(--accent); }
+  .themes { display: flex; gap: 10px; }
+  .dot { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+  .dot.on { border-color: #fff; }
+  #status { position: fixed; left: 70px; bottom: 6px; color: var(--accent2); font-size: 11px; pointer-events: none; }
+  /* ---- themes and animations ---- */
+  .thg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .thc { position: relative; border: 2px solid var(--line); border-radius: 10px; height: 58px; padding: 7px 9px; cursor: pointer; overflow: hidden; font-size: 12px; font-weight: 600; }
+  .thc small { display: block; font-weight: 400; font-size: 10.5px; opacity: .75; margin-top: 2px; }
+  .thc i { position: absolute; right: 8px; bottom: 8px; width: 26px; height: 10px; border-radius: 5px; }
+  .thc.on { border-color: var(--fg); }
+  .thc .tx { position: absolute; right: 5px; top: 4px; padding: 0 5px; border-radius: 5px; background: #0006; color: #fff; font-size: 11px; line-height: 16px; }
+  /* glass look (the Frutiger Aero theme, and any theme that uses its animation) */
+  body.gloss { --shine: linear-gradient(rgba(255,255,255,.75), rgba(255,255,255,.28) 49%, rgba(255,255,255,0) 51%, rgba(255,255,255,.3)); }
+  body.gloss #bar, body.gloss #tabs, body.gloss .tab.active, body.gloss .card h3 { background-image: var(--shine); }
+  body.gloss .card h3 { margin: -12px -12px 10px; padding: 8px 12px; border-radius: 11px 11px 0 0; }
+  body.gloss #side { background-image: linear-gradient(90deg, rgba(255,255,255,.7), rgba(255,255,255,0) 60%); }
+  body.gloss #logo { background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.1) 49%, rgba(0,0,0,.06) 51%, rgba(255,255,255,.2)), linear-gradient(135deg, var(--accent), var(--accent2)); }
+  body.gloss button.primary, body.gloss .switch.on { background-image: linear-gradient(rgba(255,255,255,.65), rgba(255,255,255,.12) 49%, rgba(0,0,0,.08) 51%, rgba(255,255,255,.25)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.5), 0 1px 4px color-mix(in srgb, var(--accent) 50%, transparent); }
+  body.gloss button.act, body.gloss select, body.gloss #url { border-radius: 14px; box-shadow: inset 0 1px 3px rgba(0,60,110,.18); }
+  @keyframes tabin { from { transform: translateY(10px); opacity: 0; } }
+  @keyframes glide { from { transform: translateX(28px); opacity: 0; } }
+  @keyframes hue { to { filter: hue-rotate(360deg); } }
+  body.mo .tab.in { animation: tabin .22s ease-out backwards; }
+  body.mo #panel.glide { animation: glide .2s ease-out; }
+  body.mo .nbtn, body.mo .sbtn, body.mo button.act, body.mo .thc { transition: background .15s, color .15s, box-shadow .15s, transform .15s; }
+  body.mo .nbtn:hover, body.mo .sbtn:hover { box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent); }
+  body.mo.full .nbtn:hover, body.mo.full .sbtn:hover { transform: scale(1.12); }
+  body.mo .thc:hover { transform: translateY(-2px); }
+  body.glow #top::before, body.glow .tab.active::before { content: ""; position: absolute; left: 0; right: 0; height: 2px; z-index: 6;
+    background: linear-gradient(90deg, var(--accent), var(--accent2), var(--accent)); }
+  body.glow #top::before { bottom: -1px; } body.glow .tab.active::before { top: 0; }
+  body.glow.mo #top::before, body.glow.mo .tab.active::before, body.glow.mo #logo { animation: hue 12s linear infinite; }
+  body.hold *, body.hold *::before { animation-play-state: paused !important; }
+/* WebKitGTK ignores our colours on native dropdowns */
+.linux select{-webkit-appearance:none;appearance:none;padding-right:10px}
+</style>
+</head>
+<body data-theme="crimson">
+
+<div id="side">
+  <div id="logo">F</div>
+  <button class="sbtn" title="Fer Control" data-panel="control">&#9889;</button>
+  <button class="sbtn" title="Fer Cleaner" data-panel="cleaner">&#129529;</button>
+  <button class="sbtn" title="Fer Corner (start page)" id="corner">&#127918;</button>
+  <div class="sep"></div>
+  <div id="sites"></div>
+  <button class="sbtn" id="addsite" title="Add or remove sidebar sites" data-panel="sites">+</button>
+</div>
+
+<div id="top">
+  <div id="tabs"></div>
+  <div id="bar">
+    <button class="nbtn" id="back" title="Back">&#8592;</button>
+    <button class="nbtn" id="fwd" title="Forward">&#8594;</button>
+    <button class="nbtn" id="reload" title="Reload">&#10227;</button>
+    <button id="lock" title="Site information and privacy"></button>
+    <input id="url" spellcheck="false" placeholder="Search or enter address">
+    <button id="zoombadge" title="Zoom. Click to reset to 100%"></button>
+    <button class="nbtn" id="star" title="Bookmark this page (Ctrl+D)">&#9734;</button>
+    <div id="find">
+      <input id="fq" spellcheck="false" placeholder="Find in page">
+      <span id="fcount"></span>
+      <button class="nbtn tg" id="fcase" title="Match case">Aa</button>
+      <button class="nbtn tg on" id="fall" title="Highlight all matches">All</button>
+      <button class="nbtn" id="fprev" title="Previous">&#8593;</button>
+      <button class="nbtn" id="fnext" title="Next">&#8595;</button>
+      <button class="nbtn" id="fclose" title="Close">&#10005;</button>
+    </div>
+    <button class="nbtn" id="shield" title="Ad blocker"></button>
+    <div class="tools">
+      <button class="nbtn" title="AI assist (optional)" data-panel="ai">&#10024;</button>
+      <button class="nbtn" title="Passwords" data-panel="passwords">&#128273;</button>
+      <button class="nbtn" title="History (Ctrl+H)" data-panel="history">&#128337;</button>
+      <button class="nbtn" title="Downloads (Ctrl+J)" data-panel="downloads">&#11015;</button>
+      <button class="nbtn" title="Bookmarks" data-panel="bookmarks">&#9733;</button>
+      <button class="nbtn" title="New private tab (Ctrl+Shift+N)" id="privtab">&#128374;</button>
+      <button class="nbtn" title="Settings and themes" data-panel="settings">&#9881;</button>
+      <button class="nbtn" id="updbtn" title="A new version is ready. Click to restart Ferrox and update" style="display:none;width:auto;padding:0 10px;color:var(--accent);font-size:12px;font-weight:600">&#8635; Update</button>
+      <button class="nbtn" id="menubtn" title="Menu">&#9776; <span style="font-size:12px;font-weight:600">Menu</span></button>
+    </div>
+  </div>
+  <div id="bmbar"></div>
+</div>
+
+<div id="sphead"><span class="lk" id="splk"></span><span class="nm" id="spnm"></span>
+  <button id="sppin" title="Pin: dock the panel, shrink the page and keep it open.">&#128204;</button>
+  <button id="sprl" title="Reload">&#10227;</button>
+  <button id="sptab" title="Open in the current tab">&#8689;</button>
+  <button id="spnew" title="Open in a new tab">&#10138;</button>
+  <button id="spx" title="Close side panel">&#10005;</button></div>
+<div id="sphandle" title="Drag to resize"></div>
+<div id="lockscr"><div class="logo" style="font-size:42px">&#128274;</div><h2>Ferrox is locked</h2>
+  <input id="lkpw" type="password" placeholder="Master password" autocomplete="off">
+  <button class="act primary" id="lkgo">Unlock</button><small class="dim" id="lkmsg"></small></div>
+<div id="pal"><div id="palbox"><input id="palq" placeholder="Type a command, site or open tab..." autocomplete="off" spellcheck="false"><div id="pallist"></div></div></div>
+<div id="sug"></div>
+<div id="panel"></div>
+<div id="tabtip"></div>
+<div id="status"></div>
+
+<script>
+  // The same page also runs inside a small floating webview that shows only the right-hand panel,
+  // so panels float over the page instead of shrinking it (OV = that floating copy).
+  const OV = !!window.__ov;
+  if (OV) document.body.classList.add("ov");
+  const LOCALP = []; // every panel, even the small context menus, floats over the page
+  const post = (o) => { if (OV && (o.cmd === "ready" || o.cmd === "tz")) return; window.ipc.postMessage(JSON.stringify(o)); };
+  let S = { tabs: [], settings: {}, stats: {}, blocked: 0, awake: 0, status: "" };
+  let panel = null;       // "control" | "cleaner" | "settings" | null
+  let urlFocused = false;
+  let D = { history: [] };
+  let histFilter = "";
+  let lastHtml = "";
+  let lastBm = null;
+  let pwResetArmed = false;
+  let lastPending = "";
+  let bmFilter = null;
+  let newsShown = false, histTimer = 0;
+
+  // Ferrox checks for updates itself (update.rs); this only words what it reports.
+  const upd = () => S.upd || {};
+  const updNews = () => ["available", "ready"].includes(upd().st);
+  function updText() {
+    const u = upd(), v = "v" + u.version, auto = ((S.settings || {}).update_mode || "auto") === "auto";
+    return { checking: "Checking...", latest: "You're up to date.", failed: "Couldn't check. Are you online?", loading: `Downloading ${v}...`, available: `${v} is available.`,
+      ready: auto ? `${v} is ready. It installs when you close Ferrox.` : `${v} is ready to install.` }[u.st] || "";
+  }
+
+  // [name, animation label, background, panels, raised, lines, text, dim text, accent, second accent, animation]
+  const THEMES = {
+    crimson: ["Crimson", "", "", "", "", "", "", "", "#ff2d55", "#ff7a93", "none"],
+    violet: ["Violet", "", "", "", "", "", "", "", "#a855f7", "#c9a0ff", "none"],
+    matrix: ["Green", "", "", "", "", "", "", "", "#22e06b", "#8bf5b3", "none"],
+    ice: ["Ice", "", "", "", "", "", "", "", "#38bdf8", "#9ddcfb", "none"],
+    amber: ["Amber", "", "", "", "", "", "", "", "#ffb020", "#ffd07a", "none"],
+    neon: ["Neon City", "Glowing grid", "#0d0716", "#150b24", "#211238", "#3a2160", "#f2e9ff", "#a48cc7", "#ff3dbb", "#8f7bff", "grid"],
+    code: ["Code Rain", "Falling characters", "#030806", "#07110c", "#0d1c14", "#163324", "#d8ffe6", "#7fae90", "#22e06b", "#8bf5b3", "rain"],
+    ember: ["Ember", "Floating sparks", "#120806", "#1c0d09", "#2a140d", "#4a2416", "#ffeee6", "#c29a89", "#ff6a2b", "#ffb35c", "embers"],
+    space: ["Deep Space", "Drifting stars", "#050814", "#0a1022", "#121a33", "#22305a", "#eef2ff", "#8f9cc4", "#8fb4ff", "#d5e2ff", "stars"],
+    frost: ["Frost", "Falling snow", "#081318", "#0d1d25", "#142b36", "#234657", "#eafaff", "#8fb4c2", "#6fe0ff", "#c9f4ff", "snow"],
+    sunset: ["Synth Sunset", "Sun and lines", "#140a1e", "#1f1030", "#2e1844", "#4d2a6b", "#fff0e6", "#bd9bc4", "#ff8a3d", "#ff5fa2", "sunset"],
+    steel: ["Midnight Steel", "Light sweep", "#0e141b", "#151e28", "#1e2a37", "#2f4152", "#dfe9f2", "#8ea4b8", "#6cb8ee", "#a9d6f5", "sweep"],
+    aero: ["Frutiger Aero", "Glass and bubbles", "#dff2fd", "#f2faff", "#cfe9f9", "#9ccbe6", "#0b3350", "#456f8b", "#1187cf", "#3f9a1c", "bubbles"],
+    clean: ["Clean", "No animation", "", "", "", "", "", "", "#7b8cff", "#b3bdff", "none"],
+  };
+  const LOOKV = ["bg", "bg2", "bg3", "line", "fg", "dim", "accent", "accent2", "fx"];
+  const FXN = { none: "None", grid: "Glowing grid", rain: "Falling characters", embers: "Floating sparks", stars: "Drifting stars", snow: "Falling snow", sunset: "Sun and lines", sweep: "Light sweep", bubbles: "Glass and bubbles" };
+  const lookOf = (id) => { const t = THEMES[id] || THEMES.crimson, l = {}; LOOKV.forEach((k, i) => l[k] = t[i + 2]); return l; };
+  const hexRgb = (h) => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+  const mixHex = (a, b, p) => { const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * p).toString(16).padStart(2, "0")).join(""); };
+  const bright = (h) => { const c = hexRgb(h); return c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110; };
+  // The maker asks for four colours and works out the rest.
+  const makeLook = (bg, panels, fg, accent, fx) => ({ bg, bg2: panels, bg3: mixHex(panels, fg, 0.07), line: mixHex(panels, fg, 0.17), fg, dim: mixHex(fg, panels, 0.42), accent, accent2: mixHex(accent, fg, 0.45), fx });
+  let looked = false, seenTabs = null;
+  function applyLook() {
+    const se = S.settings || {}, l = se.look || lookOf(se.theme);
+    [document.documentElement, document.body].forEach(el => {
+      LOOKV.slice(0, 8).forEach(k => l[k] ? el.style.setProperty("--" + k, l[k]) : el.style.removeProperty("--" + k));
+      el.style.setProperty("--on", !l.accent || bright(l.accent) ? "#000" : "#fff");
+    });
+    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches, mo = still ? "off" : se.motion || "calm";
+    document.body.classList.toggle("mo", mo !== "off");
+    document.body.classList.toggle("full", mo === "full");
+    document.body.classList.toggle("glow", !!se.glow);
+    document.body.classList.toggle("gloss", l.fx === "bubbles");
+    // People who picked a colour before themes existed have no saved look yet.
+    if (!OV && !looked && se.motion && !se.look) { looked = true; post({ cmd: "set", look: l }); }
+  }
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---- sidebar ----
+  const PRESETS = [
+    ["Facebook", "https://www.facebook.com"], ["Messenger", "https://www.messenger.com"], ["Instagram", "https://www.instagram.com"],
+    ["X", "https://x.com"], ["TikTok", "https://www.tiktok.com"], ["WhatsApp", "https://web.whatsapp.com"],
+    ["Telegram", "https://web.telegram.org"], ["Discord", "https://discord.com/app"], ["Twitch", "https://www.twitch.tv"],
+    ["YouTube", "https://www.youtube.com", "tab"], ["Reddit", "https://www.reddit.com"], ["Spotify", "https://open.spotify.com"],
+    ["Netflix", "https://www.netflix.com", "tab"], ["Gmail", "https://mail.google.com"], ["Pinterest", "https://www.pinterest.com"],
+    ["LinkedIn", "https://www.linkedin.com"], ["Claude", "https://claude.ai"],
+  ];
+  // Icons are each site's own favicon, loaded when the sidebar draws; a letter is the fallback.
+  function siteIcon(btn, site) {
+    const l = document.createElement("span"); l.className = "ltr"; l.textContent = (site.name || "?").trim().charAt(0).toUpperCase();
+    btn.appendChild(l);
+    try {
+      const img = new Image(); img.className = "sico"; img.alt = "";
+      img.onload = () => { btn.textContent = ""; btn.appendChild(img); };
+      img.src = new URL(site.url).origin + "/favicon.ico";
+    } catch (e) {}
+  }
+  // Video sites open in the tab (so they get the full window) unless you choose otherwise.
+  const VIDEO_HOSTS = /(^|\.)(youtube\.com|netflix\.com)$/;
+  function siteMode(site) {
+    if (site.mode) return site.mode;
+    try { if (VIDEO_HOSTS.test(new URL(site.url).hostname)) return "tab"; } catch (e) {}
+    return (S.settings && S.settings.sidebar_open) || "panel";
+  }
+  function siteAction(site, e) {
+    const mode = (e && (e.ctrlKey || e.metaKey || e.button === 1)) ? "newtab" : siteMode(site);
+    if (mode === "panel") post({ cmd: "side_toggle", url: site.url, name: site.name });
+    else if (mode === "tab") post({ cmd: "navigate", text: site.url });
+    else post({ cmd: "new_tab", url: site.url });
+  }
+  let lastSites = "";
+  // ---- drag and drop (pointer based, so it works the same in every list) ----
+  let suppressClick = false;
+  // Stop the browser's own image/link dragging (it shows a "not allowed" icon); Ferrox does its own dragging.
+  document.addEventListener("dragstart", (e) => { if (!(e.target && e.target.closest && e.target.closest("input,textarea"))) e.preventDefault(); }, true);
+  document.addEventListener("click", (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
+  const DMARK = ["dropL", "dropR", "dropT", "dropB", "dropIn"];
+  function clearMarks() { DMARK.forEach(c => document.querySelectorAll("." + c).forEach(x => x.classList.remove(c))); }
+  // cfg.at(x, y) -> a drop target { el, cls, ... } or null. cfg.drop(target) runs on release.
+  function startDrag(e, src, cfg) {
+    if (e.button !== 0 || e.target.closest("select,input,textarea,[data-x],[data-del],[data-edit],[data-mute]")) return;
+    const sx = e.clientX, sy = e.clientY;
+    let on = false, ghost = null, tgt = null, sr = null, dx = 0, dy = 0, capId = null;
+    const move = (ev) => {
+      if (!on) {
+        if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 7) return;
+        on = true; document.body.classList.add("dragging");
+        sr = src.getBoundingClientRect(); dx = sx - sr.left; dy = sy - sr.top;
+        ghost = src.cloneNode(true); ghost.classList.add("dragghost"); ghost.removeAttribute("id");
+        ghost.querySelectorAll("img").forEach(i => i.draggable = false);
+        document.body.appendChild(ghost); src.classList.add("dsrc");
+        try { document.body.setPointerCapture(ev.pointerId); capId = ev.pointerId; } catch (x) {}
+      }
+      // The page views sit on top of the browser UI, so the ghost stays inside its own row or column.
+      const gw = ghost.offsetWidth || sr.width, gh = ghost.offsetHeight || sr.height;
+      let gx = ev.clientX - dx, gy = ev.clientY - dy;
+      if (cfg.axis === "x") gy = sr.top; else if (cfg.axis === "y") gx = sr.left;
+      gx = Math.max(0, Math.min(gx, innerWidth - gw)); gy = Math.max(0, Math.min(gy, innerHeight - gh));
+      ghost.style.left = gx + "px"; ghost.style.top = gy + "px";
+      clearMarks(); tgt = cfg.at(ev.clientX, ev.clientY);
+      if (tgt && tgt.el && tgt.cls) tgt.el.classList.add(tgt.cls);
+    };
+    const end = (ev, cancel) => {
+      document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("keydown", key, true); window.removeEventListener("blur", blur);
+      if (!on) return;
+      if (capId !== null) { try { document.body.releasePointerCapture(capId); } catch (x) {} }
+      clearMarks(); document.body.classList.remove("dragging"); src.classList.remove("dsrc"); if (ghost) ghost.remove();
+      suppressClick = true; setTimeout(() => { suppressClick = false; }, 60);
+      if (!cancel && tgt) cfg.drop(tgt);
+    };
+    const up = (ev) => end(ev, false), blur = () => end(null, true), key = (ev) => { if (ev.key === "Escape") end(ev, true); };
+    document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", up, true);
+    document.addEventListener("keydown", key, true); window.addEventListener("blur", blur);
+  }
+  const under = (x, y) => document.elementFromPoint(x, y);
+  // before/after of a box, horizontally or vertically
+  const half = (el, x, y, vert) => { const r = el.getBoundingClientRect(); return vert ? (y < r.top + r.height / 2) : (x < r.left + r.width / 2); };
+
+  function renderSites() {
+    const sites = (S.settings && S.settings.sidebar_sites) || [];
+    const side = S.side || null;
+    const kept = {}; (S.kept || []).forEach(k => kept[k.site] = k.unread || 0);
+    const key = JSON.stringify([sites, side && side.site, side && side.unread, kept]);
+    if (key === lastSites) return;
+    lastSites = key;
+    const el = $("#sites"); el.innerHTML = "";
+    sites.forEach(site => {
+      const b = document.createElement("button");
+      b.className = "sbtn" + (side && side.site === site.url ? " on" : "");
+      b.title = site.name;
+      let n = (side && side.site === site.url) ? side.unread : 0;
+      if (kept[site.url] !== undefined) { b.classList.add("kept"); b.title = site.name + " (kept loaded)"; n = n || kept[site.url]; }
+      if (n > 0) { b.classList.add("unread"); b.dataset.n = n > 99 ? "99+" : n; }
+      siteIcon(b, site); b.dataset.i = sites.indexOf(site);
+      b.onpointerdown = (e) => startDrag(e, b, {
+        axis: "y",
+        at: (x, y) => { const t = under(x, y), o = t && t.closest("#sites .sbtn"); if (!o || o === b) return null; const top = half(o, x, y, true); return { el: o, cls: top ? "dropT" : "dropB", i: +o.dataset.i, after: !top }; },
+        drop: (t) => {
+          const list = ((S.settings && S.settings.sidebar_sites) || []).slice(), from = +b.dataset.i;
+          const item = list.splice(from, 1)[0]; let to = t.i + (t.after ? 1 : 0); if (from < to) to--;
+          list.splice(Math.max(0, to), 0, item); lastSites = ""; sitesSet(list);
+        }
+      });
+      b.onclick = (e) => siteAction(site, e);
+      b.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); siteAction(site, e); } };
+      el.appendChild(b);
+    });
+  }
+  const modeName = { "": "Default", panel: "Side panel", tab: "Current tab", newtab: "New tab" };
+  const sitesSet = (list) => post({ cmd: "sites_set", sites: list });
+  document.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => togglePanel(b.dataset.panel));
+  $("#corner").onclick = () => post({ cmd: "new_tab", url: "" });
+  $("#privtab").onclick = () => post({ cmd: "shortcut", k: "private_tab" });
+  $("#lock").onclick = () => { if (panel !== "privacy") togglePanel("privacy"); };
+  $("#updbtn").onclick = () => post({ cmd: "update_restart" });
+  $("#logo").onclick = () => post({ cmd: "navigate", text: "" });
+  $("#logo").title = "Home (Fer Corner)";
+  $("#sppin").onclick = () => post({ cmd: "side_dock", docked: !((S.settings || {}).side_docked === true) });
+  $("#sprl").onclick = () => post({ cmd: "side_reload" });
+  $("#sptab").onclick = () => post({ cmd: "side_to_tab" });
+  $("#spnew").onclick = () => post({ cmd: "side_to_newtab" });
+  $("#spx").onclick = () => post({ cmd: "side_close" });
+  // Drag the divider to resize the side panel. The page views are hidden by the app while dragging.
+  $("#sphandle").onmousedown = (e) => {
+    e.preventDefault();
+    const sideW = (S.settings && S.settings.show_sidebar === false) ? 0 : 46;
+    post({ cmd: "side_drag", on: true });
+    let w = 0, last = 0;
+    const mv = (ev) => {
+      w = Math.round(ev.clientX - sideW);
+      document.documentElement.style.setProperty("--spW", Math.max(280, w) + "px");
+      const now = Date.now(); if (now - last > 40) { last = now; post({ cmd: "side_width", w, final: false }); }
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up);
+      if (w) post({ cmd: "side_width", w, final: true });
+      post({ cmd: "side_drag", on: false });
+    };
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+  };
+  const doUnlock = () => { post({ cmd: "vault_unlock", master: $("#lkpw").value }); $("#lkpw").value = ""; };
+  $("#lkgo").onclick = doUnlock;
+  $("#lkpw").onkeydown = (e) => { if (e.key === "Enter") doUnlock(); };
+
+  function panelEffects(name) {
+    if (name === "history") post({ cmd: "get_history", q: histFilter });
+    if (name === "reading") post({ cmd: "reading_get" });
+    if (name === "notes") post({ cmd: "habits_get", tz: -new Date().getTimezoneOffset() });
+  }
+  function togglePanel(name) {
+    if (menu.open) closeMenu();
+    panel = (panel === name) ? null : name;
+    post({ cmd: "panel", open: !!panel, name: panel || "", local: LOCALP.includes(panel) });
+    panelEffects(panel);
+    render();
+  }
+
+  // ---- toolbar ----
+  $("#shield").onclick = () => { if (panel !== "cleaner") togglePanel("cleaner"); };
+  $("#back").onclick = () => post({ cmd: "shortcut", k: "back" });
+  $("#fwd").onclick = () => post({ cmd: "shortcut", k: "forward" });
+  // Star: add the page and open its editor (name, folder). Already saved: just the editor.
+  $("#star").onclick = () => {
+    const a = S.tabs.find(t => t.active); if (!a) return;
+    if (!(S.bookmarks || []).some(b => b.url === a.url)) post({ cmd: "shortcut", k: "bookmark" });
+    if (/^https?:/.test(a.url)) openBmMenu({ type: "bm", url: a.url });
+  };
+  $("#reload").onclick = () => post({ cmd: "reload" });
+  // ---- address bar suggestions (every part is optional, see Settings) ----
+  const urlEl = $("#url"), sugEl = $("#sug");
+  const flag = (k) => !(S.settings && S.settings[k] === false);   // default-on flags
+  let sug = { items: [], sel: 0, open: false, seq: 0, web: [], timer: null, q: "" };
+
+  const looksLikeUrl = (t) => !/\s/.test(t) && (/^[a-z]+:\/\//i.test(t) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(t) || /^localhost(:\d+)?/.test(t));
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+
+  function localMatches(q) {
+    const ql = q.toLowerCase(), seen = new Set(), out = [];
+    const hit = (t, u) => (t || "").toLowerCase().includes(ql) || u.toLowerCase().includes(ql);
+    const add = (kind, title, url) => { if (!seen.has(url) && out.length < 5) { seen.add(url); out.push({ kind, text: title || url, url }); } };
+    (S.bookmarks || []).forEach(b => { if (hit(b.title, b.url)) add("bookmark", b.title, b.url); });
+    (D.history || []).forEach(h => { if (hit(h.title, h.url)) add("history", h.title, h.url); });
+    return out;
+  }
+
+  async function fetchWebSuggest(q) {
+    const tryUrl = async (u) => { const r = await fetch(u); const j = await r.json(); return (j[1] || []).filter(x => typeof x === "string").slice(0, 6); };
+    try { return await tryUrl("https://suggestqueries.google.com/complete/search?client=firefox&q=" + encodeURIComponent(q)); }
+    catch (e) {
+      try { return await tryUrl("https://duckduckgo.com/ac/?type=list&q=" + encodeURIComponent(q)); }
+      catch (e2) { return []; }
+    }
+  }
+
+  function buildItems(q) {
+    const items = [{ kind: looksLikeUrl(q) ? "go" : "search", text: q }];
+    if (flag("suggest_history")) localMatches(q).forEach(m => items.push(m));
+    if (flag("suggest_web")) sug.web.forEach(w => { if (w.toLowerCase() !== q.toLowerCase()) items.push({ kind: "search", text: w }); });
+    if (S.settings && S.settings.ai_enabled) items.push({ kind: "ai", text: q });
+    if (flag("suggest_aimode")) items.push({ kind: "aimode", text: q });
+    return items;
+  }
+
+  const ICONS = { go: "&#127760;", search: "&#128269;", history: "&#128337;", bookmark: "&#9733;", ai: "&#10024;", aimode: "&#10022;" };
+  function renderSug() {
+    sugEl.innerHTML = sug.items.map((it, i) => {
+      const label = it.kind === "ai" ? "Ask AI: " + it.text : it.kind === "aimode" ? "Google AI Mode: " + it.text : it.text;
+      const sub = (it.kind === "history" || it.kind === "bookmark") ? it.url : "";
+      const pill = it.kind === "ai" ? "uses your API credits" : it.kind === "aimode" ? "free" : "";
+      return `<div class="sr ${i === sug.sel ? "sel" : ""}" data-i="${i}"><span class="si">${ICONS[it.kind]}</span>` +
+        `<div class="st"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${pill ? `<span class="pill">${pill}</span>` : ""}</div>`;
+    }).join("");
+  }
+  function openSug() {
+    const r = urlEl.getBoundingClientRect();
+    sugEl.style.left = r.left + "px"; sugEl.style.width = r.width + "px"; sugEl.style.top = (r.bottom + 4) + "px";
+    sugEl.style.display = "block";
+    if (!sug.open) { sug.open = true; post({ cmd: "suggest_open", open: true }); }
+  }
+  function closeSug() {
+    clearTimeout(sug.timer); sug.seq++;
+    sugEl.style.display = "none";
+    if (sug.open) { sug.open = false; post({ cmd: "suggest_open", open: false }); }
+  }
+  function refreshSug() {
+    sug.items = buildItems(sug.q);
+    if (sug.sel >= sug.items.length) sug.sel = 0;
+    renderSug(); openSug();
+  }
+
+  function inlineComplete(q) {
+    if (!flag("suggest_inline") || /[\s\/:]/.test(q)) return;
+    const ql = q.toLowerCase(), score = {};
+    (D.history || []).forEach(h => { const x = hostOf(h.url); if (x) score[x] = (score[x] || 0) + 1; });
+    (S.bookmarks || []).forEach(b => { const x = hostOf(b.url); if (x) score[x] = (score[x] || 0) + 5; });
+    const best = Object.keys(score).filter(h => h.startsWith(ql) && h.length > ql.length).sort((a, b) => score[b] - score[a])[0];
+    if (best) { urlEl.value = q + best.slice(q.length); urlEl.setSelectionRange(q.length, urlEl.value.length); }
+  }
+
+  function chooseSug(i) {
+    const it = sug.items[i]; if (!it) return;
+    const q = sug.q;
+    closeSug(); urlEl.blur();
+    if (it.kind === "go" || it.kind === "search") post({ cmd: "navigate", text: i === 0 ? urlEl.value : it.text });
+    else if (it.kind === "history" || it.kind === "bookmark") post({ cmd: "navigate", text: it.url });
+    else if (it.kind === "ai") askAi(q);
+    else if (it.kind === "aimode") post({ cmd: "navigate", text: "https://www.google.com/search?udm=50&q=" + encodeURIComponent(q) });
+  }
+
+  urlEl.onfocus = (e) => { urlFocused = true; e.target.select(); post({ cmd: "get_history" }); };
+  urlEl.onblur = () => { urlFocused = false; closeSug(); };
+  urlEl.oninput = (e) => {
+    if (!flag("suggest_enabled")) return;
+    const typed = urlEl.value;
+    if (!typed.trim()) { closeSug(); return; }
+    if (e.inputType && !e.inputType.startsWith("delete")) inlineComplete(typed);
+    sug.q = typed; sug.sel = 0; sug.web = [];
+    refreshSug();
+    clearTimeout(sug.timer);
+    if (flag("suggest_web")) {
+      const my = ++sug.seq;
+      sug.timer = setTimeout(async () => {
+        const list = await fetchWebSuggest(typed);
+        if (my === sug.seq && sug.q === typed && sug.open) { sug.web = list; refreshSug(); }
+      }, 140);
+    }
+  };
+  urlEl.onkeydown = (e) => {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && sug.open && sug.items.length) {
+      e.preventDefault();
+      sug.sel = (sug.sel + (e.key === "ArrowDown" ? 1 : -1) + sug.items.length) % sug.items.length;
+      renderSug(); return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (sug.open && sug.sel > 0) chooseSug(sug.sel);
+      else { const v = urlEl.value; closeSug(); urlEl.blur(); post({ cmd: "navigate", text: v }); }
+      return;
+    }
+    if (e.key === "Escape") { if (sug.open) closeSug(); else { urlEl.blur(); renderUrl(); } }
+  };
+  sugEl.onmousedown = (e) => { e.preventDefault(); const r = e.target.closest(".sr"); if (r) chooseSug(+r.dataset.i); };
+
+  // Keyboard shortcuts while the browser UI has focus (pages forward the same keys).
+  window.addEventListener("keydown", (e) => {
+    const c = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    let k = null;
+    const combo = (c ? "ctrl+" : "") + (e.altKey ? "alt+" : "") + (e.shiftKey ? "shift+" : "") + key;
+    const custom = ((S.settings && S.settings.custom_keys) || []).find(x => x.combo === combo);
+    if (custom) { e.preventDefault(); runAction(custom.action); return; }
+    if (pal.open) return;
+    if (c && !e.altKey && !e.shiftKey && key === "k") { e.preventDefault(); openPalette(); return; }
+    if (c && e.shiftKey && !e.altKey && key === "a") { e.preventDefault(); openPalette("tabs"); return; }
+    if (c && e.shiftKey && !e.altKey && key === "s") { e.preventDefault(); post({ cmd: "shortcut", k: "screenshot_area" }); return; }
+    if (c && e.shiftKey && !e.altKey && key === "t") { e.preventDefault(); post({ cmd: "shortcut", k: "reopen" }); return; }
+    if (e.altKey && !c && !e.shiftKey && (key === "r" || key === "d")) { e.preventDefault(); post({ cmd: "shortcut", k: key === "r" ? "reader" : "dark" }); return; }
+    if (c && !e.altKey) {
+      if (!e.shiftKey) {
+        k = { t: "newtab", w: "close", l: "focus_url", f: "find", d: "bookmark", h: "history", j: "downloads",
+              r: "reload", p: "print", pagedown: "strip_next", pageup: "strip_prev", "=": "zoom_in", "+": "zoom_in", "-": "zoom_out", "0": "zoom_reset", tab: "next_tab" }[key] || null;
+      } else if (key === "tab") { k = "prev_tab"; }
+      else if (key === "n") k = "private_tab";
+      else if (key === "l") k = "lock_app";
+    } else if (e.key === "F5") k = "reload";
+    else if (e.key === "F6") k = "focus_url";
+    else if (e.altKey && e.key === "ArrowLeft") k = "back";
+    else if (e.altKey && e.key === "ArrowRight") k = "forward";
+    if (!k) return;
+    e.preventDefault();
+    if (["focus_url", "find", "history", "downloads", "bookmarks"].includes(k)) window.ferrox.cmd(k);
+    else post({ cmd: "shortcut", k });
+  });
+
+  // ---- find in page ----
+  const fopt = { mc: false, all: true };
+  function showFind() { $("#find").style.display = "flex"; const q = $("#fq"); q.focus(); q.select(); }
+  function hideFind() { $("#find").style.display = "none"; $("#fcount").textContent = ""; post({ cmd: "find_clear" }); }
+  const doFind = (step) => post({ cmd: "find", text: $("#fq").value, case: fopt.mc, all: fopt.all, step });
+  $("#fq").onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); doFind(e.shiftKey ? -1 : 1); }
+    if (e.key === "Escape") hideFind();
+  };
+  $("#fq").oninput = () => doFind(0);
+  $("#fnext").onclick = () => doFind(1);
+  $("#fprev").onclick = () => doFind(-1);
+  $("#fcase").onclick = () => { fopt.mc = !fopt.mc; $("#fcase").classList.toggle("on", fopt.mc); doFind(0); };
+  $("#fall").onclick = () => { fopt.all = !fopt.all; $("#fall").classList.toggle("on", fopt.all); doFind(0); };
+  $("#fclose").onclick = hideFind;
+
+  // ---- rendering ----
+  function favicon(url) {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+      return `<img class="fav" src="${esc(u.origin)}/favicon.ico" onerror="this.style.display='none'">`;
+    } catch (e) { return ""; }
+  }
+
+  const GCOL = ["", "#ff5c5c", "#ffb020", "#22e06b", "#38bdf8", "#a855f7", "#ff7ab6"];
+  const GNAME = ["", "Red", "Orange", "Green", "Blue", "Purple", "Pink"];
+  const collapsedG = new Set();
+  let tabMenuId = 0;
+  let notesAi = null, headVarsSent = "", bmMenu = null, folderArm = 0, usEdit = null, usEx = [];
+  // Context menus float over the page like every other panel. What they act on travels with the open request.
+  let ctxPrev = null;
+  function openCtx(name, ctx) {
+    if (menu.open) closeMenu();
+    if (panel && panel !== name && panel !== "bmmenu" && panel !== "tabmenu") ctxPrev = panel;
+    else if (!panel) ctxPrev = null;
+    panel = name;
+    post({ cmd: "panel", open: true, name, local: false, ask: JSON.stringify(ctx) });
+    panelEffects(name); lastHtml = ""; render();
+  }
+  // Closes a context menu and goes back to the panel it was opened from (like Bookmarks).
+  function closeCtx(name) { const back = ctxPrev; ctxPrev = null; togglePanel(name); if (back) togglePanel(back); }
+  function openBmMenu(m) { bmMenu = m; folderArm = 0; openCtx("bmmenu", m); }
+  let tipT = 0;
+  function hideTabTip() { clearTimeout(tipT); $("#tabtip").style.display = "none"; }
+  function showTabTip(d) {
+    clearTimeout(tipT);
+    tipT = setTimeout(() => {
+      const t = S.tabs.find(x => x.id === +d.dataset.id); if (!t) return;
+      const tip = $("#tabtip"), r = d.getBoundingClientRect();
+      const state = [t.private ? "Private" : "", t.pinned ? "Pinned" : "", t.hibernated ? "Sleeping" : "", t.audible ? "Playing sound" : "", t.muted ? "Muted" : "", t.keep ? "Never sleeps" : ""].filter(Boolean).join(" · ");
+      tip.innerHTML = `<b>${esc(t.title || "Tab")}</b><small>${esc(t.url ? hostOf(t.url) || t.url : "Fer Corner")}</small>${state ? `<small>${esc(state)}</small>` : ""}`;
+      tip.style.display = "block";
+      tip.style.top = (r.bottom + 4) + "px"; tip.style.left = Math.max(6, Math.min(r.left, innerWidth - tip.offsetWidth - 6)) + "px";
+    }, 600);
+  }
+  function renderTabs() {
+    const el = $("#tabs");
+    const seen = new Set();
+    let out = "";
+    // Only tabs that just appeared slide in; the delay keeps that going when the bar is redrawn meanwhile.
+    const now = Date.now(), first = !seenTabs; if (first) seenTabs = new Map();
+    S.tabs.forEach(t => { if (!seenTabs.has(t.id)) seenTabs.set(t.id, first ? 0 : now); });
+    S.tabs.forEach(t => {
+      const g = t.group || 0, age = now - seenTabs.get(t.id);
+      if (g && !seen.has(g)) {
+        seen.add(g);
+        out += `<div class="gchip" data-gc="${g}" style="background:${GCOL[g]}" title="Click to collapse or expand this group">${GNAME[g]} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}</div>`;
+      }
+      if (g && collapsedG.has(g) && !t.active) return;
+      const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
+        : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : "";
+      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" title="${esc(t.title)}">` +
+        `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
+    });
+    el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;
+    el.querySelectorAll(".gchip").forEach(c => c.onclick = () => { const g = +c.dataset.gc; collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); });
+    el.querySelectorAll(".tab").forEach(d => {
+      d.onpointerdown = (e) => startDrag(e, d, {
+        axis: "x",
+        at: (x, y) => {
+          const t = under(x, y), o = t && t.closest("#tabs .tab");
+          if (o && o !== d) { const l = half(o, x, y, false); return { el: o, cls: l ? "dropL" : "dropR", before: l ? +o.dataset.id : (o.nextElementSibling && o.nextElementSibling.classList.contains("tab") ? +o.nextElementSibling.dataset.id : 0) }; }
+          if (t && t.id === "tabs") return { el: null, before: 0 };
+          return null;
+        },
+        drop: (t) => post({ cmd: "tab_move", id: +d.dataset.id, before: t.before })
+      });
+      d.onmouseenter = () => showTabTip(d);
+      d.onmouseleave = hideTabTip; d.onpointerdown = ((prev) => (e) => { hideTabTip(); prev(e); })(d.onpointerdown || (() => {}));
+      d.onclick = (e) => {
+        if (e.target.dataset.x) post({ cmd: "close_tab", id: +e.target.dataset.x });
+        else if (e.target.dataset.mute) post({ cmd: "tab_mute", id: +e.target.dataset.mute });
+        else post({ cmd: "activate", id: +d.dataset.id });
+      };
+      // Middle-click closes a tab; right-click opens the tab menu.
+      d.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); post({ cmd: "close_tab", id: +d.dataset.id }); } };
+      d.oncontextmenu = (e) => {
+        e.preventDefault(); tabMenuId = +d.dataset.id;
+        openCtx("tabmenu", { t: tabMenuId });
+      };
+    });
+    $("#plus").onclick = () => post({ cmd: "shortcut", k: "newtab" });
+    const act = el.querySelector(".tab.active");
+    if (act && act.scrollIntoView) act.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }
+
+  function renderUrl() {
+    const a = S.tabs.find(t => t.active);
+    $("#back").disabled = !a || !a.can_back;
+    $("#fwd").disabled = !a || !a.can_forward;
+    const marked = !!(a && a.url && (S.bookmarks || []).some(b => b.url === a.url));
+    $("#star").classList.toggle("on", marked);
+    $("#star").innerHTML = marked ? "&#9733;" : "&#9734;";
+    const lk = $("#lock");
+    if (a && a.private) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128374;"; lk.title = "Private tab: no history, no saved passwords, cookies are discarded when it closes"; }
+    else if (a && /^https:/.test(a.url)) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128274;"; lk.title = "Connection is encrypted (HTTPS). Click for privacy settings."; }
+    else if (a && /^http:/.test(a.url)) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: this page uses plain HTTP. Click for privacy settings."; }
+    else lk.style.display = "none";
+    if (urlFocused) return;
+    $("#url").value = a ? a.url : "";
+  }
+
+  function toggle(on, handler) { return `<div class="switch ${on ? "on" : ""}" data-sw="${handler}"></div>`; }
+
+  const flagSw = (k) => `<div class="switch ${flag(k) ? "on" : ""}" data-flag="${k}"></div>`;
+  const fmtN = (n) => Number(n || 0).toLocaleString();
+
+  // ---- optional AI assist (uses the person's own Anthropic API key) ----
+  let ai = { q: "", a: "", err: "", busy: false, tin: 0, tout: 0 };
+
+  function aiWarnHtml() {
+    return `<div class="warn"><b>Read before turning this on.</b> Every question is sent to Anthropic's API with <b>your own API key</b>, ` +
+      `so it uses your Anthropic API credits (separate from a Claude chat subscription). Only the text you type is sent, never your pages or history. ` +
+      `Answers are capped at about 400 tokens and Ferrox stops at your daily limit, but check your real usage and charges in the Anthropic Console. ` +
+      `Your key is saved unencrypted in <b>%APPDATA%\\ferrox\\settings.json</b>, so only use it on a computer you trust. ` +
+      `The "Google AI Mode" suggestion is free and does not use your key.</div>`;
+  }
+
+  function aiAnswerHtml() {
+    if (ai.busy) return `<div class="card dim">Thinking...</div>`;
+    if (ai.err) return `<div class="card err">${esc(ai.err)}</div>`;
+    if (!ai.a) return "";
+    return `<div class="card"><h3>${esc(ai.q)}</h3><div class="ans">${esc(ai.a)}</div></div>` +
+      `<div class="row"><small class="dim">${fmtN(ai.tin)} in / ${fmtN(ai.tout)} out tokens</small><button class="act" id="aisearch">Search Google instead</button></div>`;
+  }
+  function renderAiAnswer() {
+    const el = document.querySelector("#aians");
+    if (!el) return;
+    el.innerHTML = aiAnswerHtml();
+    const b = el.querySelector("#aisearch");
+    if (b) b.onclick = () => post({ cmd: "navigate", text: ai.q });
+  }
+
+  async function askAi(question) {
+    const se = S.settings || {};
+    const q = (question || "").trim();
+    if (!q) return;
+    if (!OV) { panel = "ai"; post({ cmd: "panel", open: true, name: "ai", ask: q }); render(); return; }
+    if (panel !== "ai") togglePanel("ai");
+    ai = { q, a: "", err: "", busy: true, tin: 0, tout: 0 };
+    renderAiAnswer();
+    const stop = (msg) => { ai.busy = false; ai.err = msg; renderAiAnswer(); };
+    if (!se.ai_enabled || !se.ai_key) return stop("AI assist is off. Turn it on in the AI panel first.");
+    if (se.ai_daily_cap > 0 && se.ai_used_today >= se.ai_daily_cap)
+      return stop(`Daily limit reached (${se.ai_daily_cap} questions). You can raise it in the AI panel settings.`);
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": se.ai_key, "anthropic-version": "2023-06-01",
+                   "anthropic-dangerous-direct-browser-access": "true" },
+        body: JSON.stringify({
+          model: se.ai_model || "claude-haiku-5-5", max_tokens: 400,
+          system: "You are a quick answer helper inside a web browser's address bar. Answer briefly and plainly in under 120 words. " +
+                  "If the question needs live or very recent information you can't know, say so and suggest searching the web.",
+          messages: [{ role: "user", content: q }],
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error((j.error && j.error.message) || ("HTTP " + r.status));
+      ai.a = (j.content || []).map(c => c.text || "").join("").trim() || "(No answer)";
+      ai.tin = (j.usage && j.usage.input_tokens) || 0;
+      ai.tout = (j.usage && j.usage.output_tokens) || 0;
+      post({ cmd: "ai_usage", in: ai.tin, out: ai.tout });
+    } catch (e) { ai.err = "Couldn't get an answer: " + e.message; }
+    ai.busy = false; renderAiAnswer();
+  }
+
+  // Optional: one short AI summary of the counters. Only runs when the button is pressed.
+  async function notesSummary() {
+    const se = S.settings || {}, n = D.notes;
+    if (!n || !se.ai_enabled || !se.ai_key) return;
+    if (se.ai_daily_cap > 0 && se.ai_used_today >= se.ai_daily_cap) { notesAi = { err: "Daily AI limit reached." }; lastHtml = ""; renderPanel(); return; }
+    notesAi = { busy: true }; lastHtml = ""; renderPanel();
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": se.ai_key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+        body: JSON.stringify({
+          model: se.ai_model || "claude-haiku-5-5", max_tokens: 250,
+          system: "You summarize a person's browsing habits from short counts. Reply in under 70 words, friendly and plain, then give two practical ideas for organizing their browser. Do not guess anything beyond the counts.",
+          messages: [{ role: "user", content: String(n.digest || "").slice(0, 700) }],
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error((j.error && j.error.message) || ("HTTP " + r.status));
+      const tin = (j.usage && j.usage.input_tokens) || 0, tout = (j.usage && j.usage.output_tokens) || 0;
+      post({ cmd: "ai_usage", in: tin, out: tout });
+      notesAi = { a: (j.content || []).map(c => c.text || "").join("").trim() || "(No answer)" };
+    } catch (e) { notesAi = { err: "Couldn't get a summary: " + e.message }; }
+    lastHtml = ""; renderPanel();
+  }
+
+  // Shown once after an update. Rewrite this list for every release.
+  const WHATS_NEW = [
+    ["Sign-in windows work", "Sign in with Google and similar buttons open a small window that reports back to the page and closes by itself."],
+    ["Steam events", "The start page shows the current Steam sale with a countdown, and the next one after that."],
+    ["Game news you can use", "Official updates from the games you play instead of drama, plus your own list of blocked words in Customize."],
+    ["Settings opens where you left it", "And Updates in the Menu goes straight to Updates."],
+    ["Dots in the Menu", "They show what the dot on the Menu button is about: an update, a password to save or a download."],
+    ["Game mode", "When a Steam game starts, tabs sleep and Ferrox uses less internet, then it all goes back. Settings are in Fer Control."],
+    ["Steam page helpers", "Price history, best price, reviews, Deck and Linux support on every game page."],
+    ["Correct RAM number on Linux", "Fer Control counted far too much memory there."],
+    ["Shorter Menu and Settings", "The Menu has the everyday things, with the rest under This page and More tools. Settings has groups and a search box."],
+    ["Update pop-up", "Ferrox tells you when a new version is ready."],
+    ["Automatic updates", "Ferrox now gets new versions by itself and installs them when you close it. Change this in Settings."],
+    ["Animated themes", "Neon City, Code Rain, Ember, Deep Space, Frost, Synth Sunset, Midnight Steel, Frutiger Aero and Clean. Menu, then Themes."],
+    ["Icon follows the theme", "The Ferrox icon on the window and taskbar takes the theme's colours."],
+    ["Make your own theme", "Pick four colours and an animation, save it, and share it as a file."],
+    ["Smoother interface", "Tabs slide in, panels glide, buttons glow. Choose Off, Calm or Full."],
+    ["Better bookmarks bar", "Folders open as a dropdown with site icons, bookmarks can show only their icon, and the star lets you name and file a page."],
+    ["Memory button on side panels", "The brain icon keeps that site loaded after you close it. It replaces the switch in Settings."],
+    ["Shifting glow", "An optional line of slowly changing colour under the top bar."],
+  ];
+
+  function historyItems() {
+    const list = D.history || [];
+    return list.length
+      ? list.map(h => `<div class="item" data-go="${esc(h.url)}"><div class="it"><b>${esc(h.title || h.url)}</b><small>${esc(h.url)}</small></div></div>`).join("")
+      : `<p class="dim">Nothing here.</p>`;
+  }
+  function updateHistoryCount() {
+    const el = document.querySelector("#hcount");
+    if (el) el.textContent = document.querySelectorAll("#hlist .item").length + " shown";
+  }
+  function bindItems(root) {
+    root.querySelectorAll("[data-go]").forEach(d => d.onclick = () => post({ cmd: "navigate", text: d.dataset.go }));
+    root.querySelectorAll("[data-del]").forEach(d => d.onclick = (e) => { e.stopPropagation(); post({ cmd: "del_bookmark", url: d.dataset.del }); });
+    root.querySelectorAll("[data-open]").forEach(d => d.onclick = () => post({ cmd: "open_download", id: +d.dataset.open }));
+    root.querySelectorAll("[data-show]").forEach(d => d.onclick = () => post({ cmd: "show_download", id: +d.dataset.show }));
+  }
+
+  function renderPanel() {
+    const el = $("#panel");
+    el.classList.toggle("open", !!panel);
+    el.classList.toggle("local", LOCALP.includes(panel));
+    document.querySelectorAll("[data-panel]").forEach(b => b.classList.toggle("on", b.dataset.panel === panel));
+    if (!panel) { lastHtml = ""; return; }
+    const st = S.stats || {}, se = S.settings || {};
+    // Don't rebuild a panel while a <select> is open or the user is interacting.
+    if (document.activeElement && el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "INPUT")) return;
+
+    const ramMax = Math.max(se.ram_limit_mb || 0, 1);
+    const ramPct = se.ram_limit_mb ? Math.min(100, (st.mem_mb / ramMax) * 100)
+                                   : Math.min(100, (st.mem_mb / Math.max(st.sys_mem_total_mb, 1)) * 100 * 4);
+    let html = "";
+    const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? "selected" : ""}>${label}</option>`;
+
+    if (panel === "control") {
+      html = `<h2>Fer Control <span id="xp">&#10005;</span></h2>
+        <div class="card"><h3>Live usage</h3>
+          <div class="row"><span>RAM</span><b>${st.mem_mb ?? 0} MB</b></div>
+          <div class="meter"><i style="width:${ramPct}%"></i></div>
+          <div class="row"><span>CPU</span><b>${(st.cpu_pct ?? 0).toFixed(1)}%</b></div>
+          <div class="meter"><i style="width:${Math.min(100, st.cpu_pct ?? 0)}%"></i></div>
+          <div class="row"><small>Tabs awake</small><small>${S.awake} / ${S.tabs.length}</small></div>
+          ${(S.kept || []).length ? `<div class="row"><small>Side panels kept loaded: ${S.kept.length}</small><button class="act" id="keepclear">Unload</button></div>` : ""}
+        </div>
+        ${S.tabs.some(t => t.mem) ? `<div class="card"><h3>Heaviest tabs</h3>${S.tabs.filter(t => t.mem).sort((a, b) => b.mem - a.mem).slice(0, 6).map(t =>
+          `<div class="row"><span class="n" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px">${esc(t.title)}</span><span><b>${t.mem} MB</b> ${t.active || t.private || t.audible ? "" : `<button class="act" data-sleep="${t.id}">Sleep</button>`}</span></div>`).join("")}
+          <small class="dim">Counts only the memory a page's scripts report, so real use is higher. Good for finding the greedy tab, not for exact numbers.</small></div>` : ""}
+        <div class="card"><h3>Presets</h3>
+          <div class="chips">${CTRL_PRESETS.map(p => `<span class="chip ${presetOn(p, se) ? "on" : ""}" data-preset="${p.id}" title="${p.tip}">${p.name}</span>`).join("")}</div>
+          <small class="dim">One click sets the RAM cap, network cap and idle sleep together. You can still change each one below.</small></div>
+        <div class="card"><h3>RAM limiter</h3>
+          <div class="row"><span>Cap</span>
+            <select id="ram">${[0, 1024, 2048, 3072, 4096, 6144, 8192].map(v =>
+              opt(v, se.ram_limit_mb, v ? (v / 1024) + " GB" : "Off")).join("")}</select></div>
+          <small class="dim">When the browser goes over the cap, the least-recently-used background tab is put to sleep.</small>
+        </div>
+        <div class="card"><h3>Network limiter</h3>
+          <div class="row"><span>Cap</span>
+            <select id="net">${[0, 128, 512, 1024, 2048, 5120].map(v =>
+              opt(v, se.net_limit_kbps, v ? (v >= 1024 ? (v / 1024) + " MB/s" : v + " KB/s") : "Off")).join("")}</select></div>
+          <small class="dim">Shared bandwidth cap across all tabs.</small>
+        </div>
+        <div class="card"><h3>Game mode</h3>
+          <div class="row"><span>Make room for Steam games</span>${flagSw("game_mode")}</div>
+          <div class="row"><span>Internet cap while playing</span><select id="gnet">${[0, 512, 1024, 2048, 5120].map(v => opt(v, se.game_net_kbps == null ? 1024 : se.game_net_kbps, v ? (v >= 1024 ? (v / 1024) + " MB/s" : v + " KB/s") : "No cap")).join("")}</select></div>
+          <small class="dim">${S.game ? "On now: " + esc(S.game) + ". " : ""}When a Steam game starts, background tabs go to sleep, animations stop and Ferrox uses less internet. It all goes back to normal when you quit. Tabs playing sound and sites that never sleep stay awake.</small></div>
+        <div class="card"><h3>Hot tabs killer</h3>
+          <div class="row"><span>Sleep idle tabs after</span>
+            <select id="idle">${[0, 5, 15, 30, 60].map(v => opt(v, se.idle_minutes, v ? v + " min" : "Never")).join("")}</select></div>
+          <div class="row"><span></span><button class="act" id="sleepNow">Sleep all background tabs now</button></div>
+        </div>`;
+    } else if (panel === "cleaner") {
+      html = `<h2>Fer Cleaner <span id="xp">&#10005;</span></h2>
+        <div class="card"><h3>Clean up</h3>
+          <p class="dim" style="margin-bottom:12px">Clears cookies, cache and site data for the browsing profile.</p>
+          <button class="act primary" id="clean">Clean now</button></div>
+        <div class="card"><h3>Ad blocker</h3>
+          <div class="row"><span>Block ads and trackers</span>${toggle(se.adblock, "adblock")}</div>
+          <div class="row"><small>Blocked this session</small><b>${S.blocked}</b></div>
+          <div class="row"><span>Use the big ad list</span><div class="switch ${se.big_blocklist ? "on" : ""}" id="bigsw"></div></div>
+          ${se.big_blocklist ? `<div class="row"><small>${S.blocklist_n ? fmtN(S.blocklist_n) + " ad and tracker sites" : "Not downloaded yet"}</small><button class="act" id="bigup">Update list</button></div>` : ""}
+          <small class="dim" style="display:block;margin-bottom:8px">The list is StevenBlack/hosts from GitHub, refreshed once a week. If a site stops working, turn this off and reload it. YouTube's own video ads can't be blocked this way.</small>
+          <small class="dim">The shield number in the toolbar counts ad and tracker requests blocked since Ferrox started, across all tabs. It blocks by website name, including HTTPS, but doesn't hide empty ad boxes on a page.</small></div>`;
+    } else if (panel === "ai") {
+      const models = [["claude-haiku-5-5", "Haiku 5.5 (fast, lightest on credits)"], ["claude-sonnet-5-5", "Sonnet 5.5 (smarter, uses more)"]];
+      const modelOpts = (cur) => models.map(([v, l]) => opt(v, cur, l)).join("");
+      const capOpts = (cur) => [0, 5, 10, 20, 50, 100].map(v => opt(v, cur, v ? v + " questions per day" : "No limit")).join("");
+      if (!se.ai_enabled) {
+        html = `<h2>AI assist <span id="xp">&#10005;</span></h2>${aiWarnHtml()}
+          <div class="card"><h3>Set up (optional)</h3>
+            <small class="dim">Anthropic API key</small>
+            <input class="txt" id="aikey" type="password" placeholder="sk-ant-..." autocomplete="off">
+            <div class="row"><span>Model</span><select id="aimodel">${modelOpts(se.ai_model)}</select></div>
+            <div class="row"><span>Daily limit</span><select id="aicap">${capOpts(se.ai_daily_cap)}</select></div>
+            <div class="row"><span class="err" id="aimsg"></span><button class="act primary" id="aienable">I understand, turn on</button></div></div>`;
+      } else {
+        const key = se.ai_key || "";
+        html = `<h2>AI assist <span id="xp">&#10005;</span></h2>
+          <div class="card"><h3>Ask</h3>
+            <input class="txt" id="aiq" placeholder="Ask a quick question">
+            <div class="row"><small class="dim">Each question uses your API credits</small><button class="act primary" id="aiask">Ask</button></div></div>
+          <div id="aians">${aiAnswerHtml()}</div>
+          <div class="card"><h3>Usage</h3>
+            <div class="row"><small>Questions today</small><b>${fmtN(se.ai_used_today)}${se.ai_daily_cap ? " / " + se.ai_daily_cap : ""}</b></div>
+            <div class="row"><small>Tokens used, all time</small><b>${fmtN(se.ai_tokens_in)} in / ${fmtN(se.ai_tokens_out)} out</b></div>
+            <small class="dim">For exact charges, open the Anthropic Console.</small></div>
+          <div class="card"><h3>Settings</h3>
+            <div class="row"><span>Model</span><select id="aimodel2">${modelOpts(se.ai_model)}</select></div>
+            <div class="row"><span>Daily limit</span><select id="aicap2">${capOpts(se.ai_daily_cap)}</select></div>
+            <div class="row"><small>Key ends in ${esc(key.slice(-4))}</small><button class="act" id="aikeydel">Remove key</button></div>
+            <div class="row"><span></span><button class="act" id="aioff">Turn off AI assist</button></div></div>`;
+      }
+    } else if (panel === "notes") {
+      const n = D.notes, se2 = S.settings || {};
+      if (!n || !n.enabled) {
+        html = `<h2>Fer Notes <span id="xp">&#10005;</span></h2>
+          <div class="card"><p>Fer Notes notices which sites and features you use most, then suggests shortcuts: pin a site you open all the time, save a morning workspace, and so on.</p>
+          <p class="dim" style="margin:8px 0">It only counts site names and feature use on this computer. No AI is used, nothing is uploaded, private tabs are never counted, and you can switch it off or clear it any time.</p>
+          <div class="row"><span></span><button class="act primary" id="notson">Turn on Fer Notes</button></div></div>`;
+      } else {
+        const sg = n.sugg || [];
+        html = `<h2>Fer Notes <span id="xp">&#10005;</span></h2>
+          <p class="dim" style="margin-bottom:8px">Counted on this computer for ${n.days} day(s): ${n.visits} page visits. No AI, no uploads.</p>
+          <h3>Suggestions</h3>
+          ${sg.length ? sg.map(x => `<div class="card"><p>${esc(x.text)}</p><div class="row"><button class="act" data-ndis="${esc(x.id)}">Not now</button>${x.action === "panel" ? `<button class="act primary" data-ngo="${esc(x.arg)}" data-nid="${esc(x.id)}">Show me</button>` : x.action ? `<button class="act primary" data-napply="${esc(x.id)}" data-nact="${esc(x.action)}" data-narg="${esc(x.arg)}">Do it</button>` : ""}</div></div>`).join("") : `<p class="dim">Nothing to suggest yet. Keep browsing and check back in a few days.</p>`}
+          <h3 style="margin-top:12px">Your top sites</h3>
+          ${(n.top || []).length ? n.top.map(t => `<div class="item" style="cursor:default"><div class="it"><b>${esc(t.host)}</b><small>${t.visits} visits · ${esc(t.time)}</small></div><button class="act" data-nskip="${esc(t.host)}" title="Forget this site and never count it">Don't track</button></div>`).join("") : `<p class="dim">No data yet.</p>`}
+          ${(n.lines || []).filter(l => !/^\S+\.\S+: /.test(l)).map(l => `<p class="dim" style="margin-top:6px">${esc(l)}</p>`).join("")}
+          <div class="card" style="margin-top:12px"><h3>Weekly summary with AI (optional)</h3>
+            ${se2.ai_enabled && se2.ai_key ? `<p class="dim">Sends only a short list of site names and counts (about 500 characters) when you press the button, and uses 1 AI question. It never runs on its own.</p>
+              <div class="row"><span></span><button class="act" id="notsai" ${notesAi && notesAi.busy ? "disabled" : ""}>${notesAi && notesAi.busy ? "Working..." : "Summarize with AI"}</button></div>
+              ${notesAi && (notesAi.a || notesAi.err) ? `<p style="margin-top:8px;user-select:text">${esc(notesAi.a || notesAi.err)}</p>` : ""}`
+            : `<p class="dim">Turn on AI assist in the AI panel if you want this. Fer Notes works fine without it.</p>`}</div>
+          <div class="row" style="margin-top:12px"><span><button class="act" id="notexp">Export my data</button> <button class="act" id="notclr">Clear what Ferrox learned</button></span><button class="act" id="notoff">Turn off</button></div>`;
+      }
+    } else if (panel === "reading") {
+      const rl = D.reading || [], unread = rl.filter(r => !r.read).length, a1 = S.tabs.find(t => t.active);
+      const canAdd = a1 && /^https?:/.test(a1.url);
+      html = `<h2>Reading list <span id="xp">&#10005;</span></h2>
+        <div class="row"><span class="dim">${rl.length ? unread + " unread of " + rl.length : "Nothing saved yet"}</span><button class="act primary" id="rdadd" ${canAdd ? "" : "disabled"}>Add this page</button></div>
+        ${rl.map(r => `<div class="item" style="display:flex;gap:8px;align-items:center;${r.read ? "opacity:.55" : ""}">
+          <span class="n" data-rdopen="${esc(r.url)}" style="flex:1;min-width:0;cursor:pointer" title="${esc(r.url)}">${esc(r.title)}<br><small class="dim">${esc(hostOf(r.url))}</small></span>
+          <button class="act" data-rdread="${esc(r.url)}" title="${r.read ? "Mark as unread" : "Mark as read"}">${r.read ? "&#9675;" : "&#10003;"}</button>
+          <button class="act" data-rddel="${esc(r.url)}" title="Remove">&#10005;</button></div>`).join("")}
+        ${rl.some(r => r.read) ? `<button class="act tmb" id="rdclear" style="margin-top:10px">Remove everything I've read</button>` : ""}
+        <small class="dim" style="display:block;margin-top:10px">Saved on this computer only. Add the page you are on with the button above, from Menu, or with Ctrl+K.</small>`;
+    } else if (panel === "scripts") {
+      const sc = S.scripts || [];
+      const a0 = S.tabs.find(t => t.active), host0 = a0 && /^https?:/.test(a0.url) ? hostOf(a0.url) : "";
+      const EX = [
+        { n: "Hide YouTube Shorts", m: "youtube.com", css: 'ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts], ytd-guide-entry-renderer:has(a[title="Shorts"]), ytd-mini-guide-entry-renderer[aria-label="Shorts"] { display: none !important; }', js: "" },
+        { n: "Dark page (any site)", m: "*", css: "html { filter: invert(1) hue-rotate(180deg) !important; }\nimg, video, canvas, picture, svg { filter: invert(1) hue-rotate(180deg) !important; }", js: "" },
+        { n: "Bigger text here", m: host0 || "example.com", css: "html { font-size: 118% !important; }", js: "" },
+        { n: "Stop sticky headers here", m: host0 || "example.com", css: "header, nav, [class*=\"sticky\"], [class*=\"fixed\"] { position: static !important; }", js: "" },
+      ];
+      if (usEdit) {
+        html = `<h2>${usEdit.id ? "Edit script" : "New script"} <span id="xp">&#10005;</span></h2>
+          <div class="card"><input class="txt" id="usname" placeholder="Name" maxlength="60" value="${esc(usEdit.name || "")}">
+            <input class="txt" id="usmatch" placeholder="Sites, separated by commas (example.com, *.news.com, or * for all)" maxlength="200" value="${esc(usEdit.matches || "")}">
+            <small class="dim">CSS (changes how the page looks)</small>
+            <textarea id="uscss" spellcheck="false" style="width:100%;height:110px;margin:4px 0 8px;background:var(--bg3);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:12px Consolas,monospace;user-select:text">${esc(usEdit.css || "")}</textarea>
+            <small class="dim">JavaScript (advanced, runs on the page after it loads)</small>
+            <textarea id="usjs" spellcheck="false" style="width:100%;height:110px;margin:4px 0 8px;background:var(--bg3);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:12px Consolas,monospace;user-select:text">${esc(usEdit.js || "")}</textarea>
+            <div class="row"><span class="err" id="usmsg"></span><span><button class="act" id="uscancel">Cancel</button> <button class="act primary" id="ussave">Save</button></span></div>
+            <small class="dim">Only add scripts you wrote or fully trust: JavaScript runs inside the sites you choose and can read what's on them.</small></div>`;
+      } else {
+        html = `<h2>Page scripts <span id="xp">&#10005;</span></h2>
+          <p class="dim" style="margin-bottom:10px">Small CSS or JavaScript snippets that run on the sites you pick, after the page loads. They apply the next time a matching page loads.</p>
+          <div class="row"><span></span><button class="act primary" id="usnew">New script</button></div>
+          ${sc.length ? sc.map(x => `<div class="item" style="cursor:default"><div class="it"><b>${esc(x.name)}</b><small>${esc(x.matches)}${x.matches.trim() === "*" ? " (every site)" : ""} · ${x.css_n ? "CSS" : ""}${x.css_n && x.js_n ? " + " : ""}${x.js_n ? "JS" : ""}</small></div>
+            <div class="switch ${x.enabled ? "on" : ""}" data-ustog="${x.id}" title="On / off"></div>
+            <button class="act" data-usedit="${x.id}">Edit</button><span class="del" data-usdel="${x.id}" title="Delete">&#10005;</span></div>`).join("") : `<p class="dim">No scripts yet.</p>`}
+          <div class="card" style="margin-top:12px"><h3>Start from an example</h3>${EX.map((e, i) => `<span class="preset" data-usex="${i}">+ ${esc(e.n)}</span>`).join(" ")}</div>`;
+      }
+      usEx = EX;
+    } else if (panel === "workspaces") {
+      const ws = S.workspaces || [];
+      html = `<h2>Workspaces <span id="xp">&#10005;</span></h2>
+        <p class="dim" style="margin-bottom:10px">Save the pages you have open as a named set (School, Gaming...) and bring them back in one click.</p>
+        <div class="card"><h3>Save current tabs</h3><input class="txt" id="wsname" placeholder="Workspace name" maxlength="40">
+          <div class="row"><small class="dim">${S.tabs.filter(t => !t.private && t.url).length} pages</small><button class="act primary" id="wssave">Save</button></div></div>
+        ${ws.length ? ws.map(w => `<div class="item" style="cursor:default"><div class="it"><b>${esc(w.name)}</b><small>${w.n} pages</small></div>
+          <button class="act" data-wsopen="${esc(w.name)}" title="Close current tabs and open this set">Switch</button>
+          <button class="act" data-wsadd="${esc(w.name)}" title="Open these pages in addition">Add</button>
+          <span class="del" data-wsdel="${esc(w.name)}" title="Delete">&#10005;</span></div>`).join("") : `<p class="dim">No workspaces yet.</p>`}`;
+    } else if (panel === "sitedata") {
+      const prefs = Object.entries(se.site_prefs || {});
+      const awake = se.awake_sites || [];
+      const yn = (k) => se[k] ? "Blocked" : "Ask";
+      html = `<h2>Site settings <span id="xp">&#10005;</span></h2>
+        <div class="card"><h3>Permissions (all sites)</h3>
+          <div class="row"><span>Camera</span><b>${yn("block_camera")}</b></div><div class="row"><span>Microphone</span><b>${yn("block_mic")}</b></div>
+          <div class="row"><span>Location</span><b>${yn("block_location")}</b></div><div class="row"><span>Notifications</span><b>${yn("block_notifications")}</b></div>
+          <div class="row"><span>Pop-ups</span><b>${se.block_popups ? "Blocked" : "Allowed"}</b></div>
+          <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Fer Cleaner (it also signs you out).</small>
+          <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
+        <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.dark ? "dark" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look and ad-blocker choices you make per site show up here.</small>`}</div>
+        <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
+          ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Fer Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
+          <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
+    } else if (panel === "bmmenu") {
+      const bms = S.bookmarks || [];
+      if (bmMenu && bmMenu.type === "bm") {
+        const b = bms.find(x => x.url === bmMenu.url);
+        const fl = [...new Set(bms.map(x => x.folder).filter(Boolean).concat(["Speed Dial"]))];
+        html = !b ? `<h2>Bookmark <span id="xp">&#10005;</span></h2><p class="dim">That bookmark is gone.</p>`
+          : `<h2>Bookmark <span id="xp">&#10005;</span></h2><small class="dim" style="display:block;margin-bottom:10px;word-break:break-all">${esc(b.url)}</small>
+          <button class="act tmb" data-bmm="open">Open</button><button class="act tmb" data-bmm="newtab">Open in new tab</button>
+          <div class="card" style="margin-top:12px"><h3>Name</h3><input id="bmname" value="${esc(b.title || "")}" style="width:100%"><button class="act" id="bmsave" style="margin-top:8px">Save name</button>
+            ${b.folder ? "" : `<div class="row" style="margin-top:10px"><span>Only show the icon in the bar</span><div class="switch ${b.icon ? "on" : ""}" id="bmico"></div></div>`}</div>
+          <div class="card"><h3>Folder</h3><select id="bmmf" style="width:100%"><option value="">No folder</option>${fl.map(f => `<option value="${esc(f)}" ${f === (b.folder || "") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
+            <input id="bmnewf" placeholder="Or type a new folder name" style="width:100%;margin-top:8px"><button class="act" id="bmmove" style="margin-top:8px">Move</button></div>
+          <button class="act tmb" data-bmm="del">Delete bookmark</button>`;
+      } else if (bmMenu && bmMenu.type === "folder") {
+        const n = bms.filter(x => x.folder === bmMenu.name).length, sd = bmMenu.name === "Speed Dial";
+        html = `<h2>Folder <span id="xp">&#10005;</span></h2><small class="dim" style="display:block;margin-bottom:10px">${esc(bmMenu.name)} (${n} bookmarks)</small>
+          ${sd ? `<small class="dim">Speed Dial is the start page folder, so it keeps its name.</small>` : `<div class="card"><h3>Rename</h3><input id="fname" value="${esc(bmMenu.name)}" style="width:100%"><button class="act" id="frename" style="margin-top:8px">Rename folder</button></div>`}
+          <button class="act tmb" data-bmm="fkeep">Delete folder, keep its bookmarks</button>
+          <button class="act tmb" data-bmm="fremove">${folderArm ? "Click again: delete folder and " + n + " bookmarks" : "Delete folder and its bookmarks"}</button>`;
+      } else html = `<h2>Bookmark <span id="xp">&#10005;</span></h2>`;
+    } else if (panel === "tabmenu") {
+      const t = S.tabs.find(x => x.id === tabMenuId);
+      if (!t) { html = `<h2>Tab <span id="xp">&#10005;</span></h2><p class="dim">That tab is closed.</p>`; }
+      else html = `<h2>Tab <span id="xp">&#10005;</span></h2><small class="dim" style="display:block;margin-bottom:10px">${esc(t.title)}</small>
+        <button class="act tmb" data-tm="pin">${t.pinned ? "Unpin tab" : "Pin tab"}</button>
+        <button class="act tmb" data-tm="mute">${t.muted ? "Unmute tab" : "Mute tab"}</button>
+        ${/^https?:/.test(t.url) ? `<button class="act tmb" data-tm="sitemute">${(se.muted_sites || []).includes(hostOf(t.url).replace(/^www\./, "")) ? "Stop always muting " : "Always mute "}${esc(hostOf(t.url))}</button>` : ""}
+        <div class="row"><span>Volume</span><input type="range" id="tvol" min="0" max="100" step="5" value="${Math.round((t.vol == null ? 1 : t.vol) * 100)}" style="width:150px" title="Volume for this tab"></div>
+        <button class="act tmb" data-tm="dup">Duplicate tab</button>
+        ${/^https?:/.test(t.url) ? `<button class="act tmb" data-tm="side">Move to side panel</button><button class="act tmb" data-tm="keep">${t.keep ? "Let this site sleep again" : "Never sleep this site"}</button>` : ""}
+        ${S.split === t.id ? `<button class="act tmb" data-tm="splitoff">Close split view</button>`
+          : t.active ? (S.split ? `<button class="act tmb" data-tm="splitoff">Close split view</button>` : `<small class="dim">To split: right-click another tab.</small>`)
+          : `<button class="act tmb" data-tm="split">Show next to the current tab (split view)</button>`}
+        <div class="card" style="margin-top:12px"><h3>Group</h3>
+          <span class="swatch ${!t.group ? "on" : ""}" data-grp="0" style="background:var(--bg);border-color:${!t.group ? "#fff" : "var(--line)"}" title="No group"></span>${[1, 2, 3, 4, 5, 6].map(g => `<span class="swatch ${t.group === g ? "on" : ""}" data-grp="${g}" style="background:${GCOL[g]}" title="${GNAME[g]}"></span>`).join("")}
+          <small class="dim" style="display:block;margin-top:6px">Click a group label in the tab bar to collapse it.</small></div>
+        <button class="act tmb" data-tm="close">Close tab</button>`;
+    } else if (panel === "sites") {
+      const sites = se.sidebar_sites || [];
+      const have = new Set(sites.map(x => x.url));
+      html = `<h2>Sidebar sites <span id="xp">&#10005;</span></h2>
+        <div class="card sitelist"><h3>Your sites (${sites.length}/24)</h3>
+          ${sites.length ? sites.map((x, i) => `<div class="row"><span class="n" title="${esc(x.url)}">${esc(x.name)}</span>
+            <select data-smode="${i}" title="Opens in">${["", "panel", "tab", "newtab"].map(m => `<option value="${m}" ${(x.mode || "") === m ? "selected" : ""}>${modeName[m]}</option>`).join("")}</select>
+            <button data-up="${i}" title="Move up">&#9650;</button><button data-dn="${i}" title="Move down">&#9660;</button><button data-rm="${i}" title="Remove">&#10005;</button></div>`).join("")
+            : `<small class="dim">Nothing here yet. Add a site below.</small>`}</div>
+        <div class="card"><h3>Popular sites</h3>
+          ${PRESETS.filter(p => !have.has(p[1])).map(p => `<span class="preset" data-add="${esc(p[0])}|${esc(p[1])}|${p[2] || ""}">+ ${esc(p[0])}</span>`).join("") || `<small class="dim">All added.</small>`}</div>
+        <div class="card"><h3>Add your own</h3>
+          <input class="txt" id="cname" placeholder="Name (for example Mail)" maxlength="40">
+          <input class="txt" id="curl" placeholder="https://example.com">
+          <button class="act primary" id="cadd">Add</button> <small class="dim" id="cmsg"></small>
+          <small class="dim" style="display:block;margin-top:8px">Icons come from each site's own favicon. Sites open in the side panel by default (change this in Settings).</small></div>`;
+    } else if (panel === "privacy") {
+      const a = S.tabs.find(t => t.active);
+      let siteHost = ""; try { if (a && /^https?:/.test(a.url)) siteHost = new URL(a.url).hostname.replace(/^www\./, ""); } catch (e) {}
+      const sp = (se.site_prefs || {})[siteHost] || {};
+      const siteCard = !siteHost ? "" : `<div class="card"><h3>This site: ${esc(siteHost)}</h3>
+          <div class="row"><span>Zoom</span><select id="spzoom">${[0, 0.5, 0.75, 0.9, 1.1, 1.25, 1.5, 2, 3].map(z => `<option value="${z}" ${(sp.zoom || 0) === z ? "selected" : ""}>${z ? Math.round(z * 100) + "%" : "Default (100%)"}</option>`).join("")}</select></div>
+          <div class="row"><span>Pause ad blocker here</span><div class="switch ${sp.adblock_off ? "on" : ""}" data-sp="adblock_off"></div></div>
+          <small class="dim">Pausing only stops blocking this site's own addresses; ads from other companies are still blocked.</small>
+          <div class="row"><span>Dark look (Alt+D)</span><div class="switch ${sp.dark ? "on" : ""}" data-sp="dark"></div></div></div>`;
+      const bsw = (k) => `<div class="switch ${se[k] ? "on" : ""}" data-bool="${k}"></div>`;
+      const sec = !a ? "" : a.private ? "Private tab" : /^https:/.test(a.url) ? "Encrypted connection (HTTPS)" : /^http:/.test(a.url) ? "Not secure (plain HTTP)" : "Local page";
+      html = `<h2>Privacy and security <span id="xp">&#10005;</span></h2>
+        <div class="card"><h3>This page</h3><div class="row"><span>${esc(sec)}</span></div>
+          <div class="row"><span>Ad and tracker blocker</span>${toggle(se.adblock, "adblock")}</div>
+          <div class="row"><span>Private tab</span><button class="act" id="gopt">New private tab</button></div>
+          <small class="dim">Private tabs keep no history, never offer to save passwords, and discard cookies when closed. Ctrl+Shift+N.</small></div>
+        ${siteCard}
+        <div class="card"><h3>Connections</h3>
+          <div class="row"><span>HTTPS-only mode</span>${bsw("https_only")}</div>
+          <small class="dim">Upgrades http:// links to https://. Some old sites may fail to load.</small>
+          <div class="row"><span>Remove tracking from links</span>${flagSw("strip_tracking")}</div>
+          <small class="dim">Strips utm_, fbclid, gclid and similar parameters.</small>
+          <div class="row"><span>Send Do-Not-Track / GPC signal</span>${flagSw("gpc")}</div>
+          <small class="dim">Sent through the page only, so it is a request, not a guarantee.</small></div>
+        <div class="card"><h3>Site permissions</h3>
+          <div class="row"><span>Block camera</span>${bsw("block_camera")}</div>
+          <div class="row"><span>Block microphone</span>${bsw("block_mic")}</div>
+          <div class="row"><span>Block location</span>${bsw("block_location")}</div>
+          <div class="row"><span>Block notifications</span>${bsw("block_notifications")}</div>
+          <div class="row"><span>Block pop-ups</span>${flagSw("block_popups")}</div>
+          <small class="dim">Anything not blocked asks you first, the normal web view way. Pop-up and signal changes apply to pages opened afterwards.</small></div>
+        <div class="card"><h3>Data</h3>
+          <div class="row"><span>Clear data when Ferrox closes</span>${bsw("clear_on_exit")}</div>
+          <small class="dim">Clears history and open tabs on exit, and cookies and cache the next time Ferrox starts (the web view clears them in the background).</small>
+          <div class="row"><span>App lock</span>${bsw("app_lock")}</div>
+          <small class="dim">Asks for your password-vault master password when Ferrox starts or you press Ctrl+Shift+L. Create the vault first (the key button).</small></div>
+        <div class="card"><h3>What Ferrox can't do</h3>
+          <small class="dim">It cannot block all third-party cookies or stop browser fingerprinting; the system web view doesn't allow that. The ad blocker and private tabs cover the rest.</small></div>`;
+    } else if (panel === "passwords") {
+      const v = S.vault || {}, logins = S.logins || [], pend = S.pending;
+      const hostName = (o) => String(o).replace(/^https?:\/\//, "");
+      let body = S.status ? `<div class="dim" style="margin-bottom:10px">${esc(S.status)}</div>` : "";
+      if (pend) {
+        body += `<div class="card"><h3>${pend.update ? "Update password?" : "Save password?"}</h3>
+          <div class="it" style="margin-bottom:10px"><b>${esc(hostName(pend.origin))}</b><small>${esc(pend.username || "(no username)")}</small></div>
+          <div class="row"><button class="act primary" id="pwsave">${pend.update ? "Update" : "Save"}</button>
+            <button class="act" id="pwnot">Not now</button><button class="act" id="pwnever">Never here</button></div>
+          ${v.unlocked ? "" : `<small class="dim">${v.exists ? "Unlock" : "Create"} your vault below first.</small>`}</div>`;
+      }
+      if (!v.exists) {
+        body += `<div class="card"><h3>Create your password vault</h3>
+          <p class="dim" style="margin-bottom:8px">Saved passwords are encrypted with a master password you choose. It is never stored, so <b>if you forget it, your saved passwords can't be recovered</b>.</p>
+          <input class="txt" id="pwm1" type="password" placeholder="Master password (8+ characters)" autocomplete="off">
+          <input class="txt" id="pwm2" type="password" placeholder="Type it again" autocomplete="off">
+          <div class="row"><span class="err" id="pwmsg"></span><button class="act primary" id="pwcreate">Create vault</button></div></div>`;
+      } else if (!v.unlocked) {
+        body += `<div class="card"><h3>Vault is locked</h3>
+          <input class="txt" id="pwm" type="password" placeholder="Master password" autocomplete="off">
+          <div class="row"><span></span><button class="act primary" id="pwunlock">Unlock</button></div></div>`;
+      } else {
+        const here = logins.filter(l => l.origin === v.site_origin);
+        const row = (l, fill) => `<div class="item" style="cursor:default"><div class="it"><b>${esc(l.username || "(no username)")}</b><small>${esc(hostName(l.origin))}</small></div>` +
+          (fill ? `<button class="act" data-fill="${l.id}">Fill</button>` : "") + `<button class="act" data-pwdel="${l.id}">Delete</button></div>`;
+        body += `<div class="card"><h3>This site</h3>${here.length ? here.map(l => row(l, true)).join("") :
+          `<small class="dim">${v.site_origin ? "No saved logins for " + esc(hostName(v.site_origin)) + "." : "Open a website to see its logins."}</small>`}</div>
+          <div class="card"><h3>All saved logins (${logins.length})</h3>${logins.length ? logins.map(l => row(l, false)).join("") : `<small class="dim">Nothing saved yet.</small>`}</div>
+          <div class="card"><h3>Password health</h3>
+            ${D.health ? (D.health.items.length ? `<small class="dim" style="display:block;margin-bottom:6px">${D.health.items.length} of ${D.health.total} need attention (checked on this computer only)</small>` + D.health.items.map(x => `<div class="item" style="cursor:default"><div class="it"><b>${esc(x.username || "(no username)")}</b><small>${esc(hostName(x.origin))}: ${[x.reused ? "same password used more than once" : "", x.weak ? "weak: " + x.weak : ""].filter(Boolean).join("; ")}</small></div></div>`).join("") : `<small class="dim">All ${D.health.total} passwords look fine: none reused, none obviously weak.</small>`) : `<small class="dim">Finds reused and weak passwords. Nothing leaves this computer.</small>`}
+            <div class="row"><span></span><button class="act" id="pwhealth">Check now</button></div></div>
+          <div class="row"><button class="act" id="pwlock">Lock vault</button><button class="act" id="pwreset">Delete vault...</button></div>`;
+      }
+      html = `<h2>Passwords <span id="xp">&#10005;</span></h2>` + body;
+    } else if (panel === "bookmarks") {
+      const bm = S.bookmarks || [];
+      const folders = [...new Set(bm.map(b => b.folder).filter(Boolean).concat(["Speed Dial"]))];
+      if (bmFilter && !folders.includes(bmFilter)) bmFilter = null;
+      const shown = bmFilter === null ? bm : bm.filter(b => (b.folder || "") === bmFilter);
+      const fopt = (cur) => `<option value="">No folder</option>` + folders.map(f => `<option value="${esc(f)}" ${f === cur ? "selected" : ""}>${esc(f)}</option>`).join("") + `<option value="__new">New folder...</option>`;
+      html = `<h2>Bookmarks <span id="xp">&#10005;</span></h2>
+        <div class="chips"><span class="chip ${bmFilter === null ? "on" : ""}" data-bmfilter="">All</span><span class="chip ${bmFilter === "" ? "on" : ""}" data-bmfilter="__none">No folder</span>${folders.map(f => `<span class="chip ${bmFilter === f ? "on" : ""}" data-bmfilter="${esc(f)}">&#128193; ${esc(f)}</span>`).join("")}</div>
+        <small class="dim" style="display:block;margin-bottom:8px">Bookmarks in the "Speed Dial" folder become the tiles on your start page.</small><input class="txt" id="bmq" placeholder="Search bookmarks" style="width:100%;margin-bottom:8px">` + (shown.length
+        ? shown.map(b => `<div class="item" data-go="${esc(b.url)}"><div class="it"><b>${esc(b.title || b.url)}</b><small>${esc(b.url)}</small>
+            <select data-bmf="${esc(b.url)}" style="margin-top:4px;max-width:190px">${fopt(b.folder || "")}</select></div><span class="del" data-edit="${esc(b.url)}" title="Edit" style="margin-right:6px">&#9998;</span><span class="del" data-del="${esc(b.url)}" title="Remove">&#10005;</span></div>`).join("")
+        : `<p class="dim">${bm.length ? "Nothing in this folder." : "No bookmarks yet. Press Ctrl+D or click the star to add the current page."}</p>`);
+    } else if (panel === "themes") {
+      const card = (id, name, sub, l, extra) => `<div class="thc ${se.theme === id ? "on" : ""}" data-th="${esc(id)}" style="background:linear-gradient(135deg, ${l.bg || "#0d0d12"}, ${l.bg3 || "#1c1c27"});color:${l.fg || "#e8e8f0"}">${esc(name)}<small>${esc(sub)}</small><i style="background:linear-gradient(90deg, ${l.accent || "#ff2d55"}, ${l.accent2 || "#ff7a93"})"></i>${extra || ""}</div>`;
+      const mine = se.my_themes || [], cur = se.look || lookOf(se.theme), d = { bg: cur.bg || "#0d0d12", bg2: cur.bg2 || "#14141c", fg: cur.fg || "#e8e8f0", accent: cur.accent || "#ff2d55" };
+      html = `<h2>Themes <span id="xp">&#10005;</span></h2>
+        <div class="card"><h3>Animated</h3><div class="thg">${Object.keys(THEMES).filter(k => THEMES[k][2] || k === "clean").map(k => card(k, THEMES[k][0], THEMES[k][1], lookOf(k))).join("")}</div></div>
+        <div class="card"><h3>Colours only</h3><div class="thg">${Object.keys(THEMES).filter(k => !THEMES[k][2] && k !== "clean").map(k => card(k, THEMES[k][0], "Dark or light", lookOf(k))).join("")}</div></div>
+        <div class="card"><h3>Animations</h3>
+          <div class="row"><span>Speed</span><select id="motion">${[["off", "Off"], ["calm", "Calm"], ["full", "Full"]].map(([v, l]) => opt(v, se.motion || "calm", l)).join("")}</select></div>
+          <div class="row"><span>Shifting glow on the top bar</span><div class="switch ${se.glow ? "on" : ""}" data-bool="glow"></div></div>
+          <small class="dim">Backgrounds move on the start page only. They stop when you leave that tab, minimise Ferrox${S.platform === "windows" ? " or use another app or game" : ""}, and stay off if this computer has animations turned off.</small></div>
+        <div class="card"><h3>My themes</h3>${mine.length ? `<div class="thg">${mine.map((t, i) => card("my:" + t.name, t.name, FXN[t.look.fx] || "", t.look, `<span class="tx" data-thdel="${i}" title="Delete">&#10005;</span>`)).join("")}</div>` : `<small class="dim">None yet. Make one below, or open one a friend sent you.</small>`}
+          <div class="row" style="margin-top:10px"><button class="act" id="thopen">Open a theme file...</button>${/^my:/.test(se.theme || "") ? `<button class="act" id="thshare">Share this one</button>` : ""}</div>
+          <input type="file" id="thfile" accept=".json" style="display:none"></div>
+        <div class="card"><h3>Make your own</h3>
+          ${[["bg", "Background"], ["bg2", "Panels"], ["fg", "Text"], ["accent", "Highlight"]].map(([k, n]) => `<div class="row"><span>${n}</span><input type="color" data-mk="${k}" value="${d[k]}"></div>`).join("")}
+          <div class="row"><span>Animation</span><select id="mkfx">${Object.keys(FXN).map(k => opt(k, cur.fx || "none", FXN[k])).join("")}</select></div>
+          <div class="row"><input class="txt" id="mkname" maxlength="30" placeholder="Theme name" style="flex:1"><button class="act primary" id="mksave">Save</button></div>
+          <small class="dim" id="mkmsg">Changes show right away. Start from any theme above, then save it under a new name.</small></div>`;
+    } else if (panel === "whatsnew") {
+      html = `<h2>What's new <span id="xp">&#10005;</span></h2><div class="card"><h3>Ferrox v${esc(S.version || "")}.${esc(String(S.revision || 0))}</h3>
+        <ul style="padding-left:18px;line-height:1.5">${WHATS_NEW.map(x => `<li style="margin-bottom:8px"><b>${x[0]}</b><br><span class="dim">${x[1]}</span></li>`).join("")}</ul></div>`;
+    } else if (panel === "history") {
+      html = `<h2>History <span id="xp">&#10005;</span></h2>
+        <input class="txt" id="hq" placeholder="Search history" value="${esc(histFilter)}">
+        <div class="row"><small class="dim" id="hcount"></small><span><select id="hrange"><option value="hour">Last hour</option><option value="day">Last day</option><option value="week">Last 7 days</option><option value="all">All time</option></select> <button class="act" id="hclear">Clear</button></span></div>
+        <div id="hlist">${historyItems()}</div>`;
+    } else if (panel === "downloads") {
+      const dl = S.downloads || [];
+      const fmtB = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+      const fmtT = (s) => s >= 3600 ? Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min" : s >= 60 ? Math.round(s / 60) + " min" : Math.max(1, Math.round(s)) + " s";
+      const icon = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz)$/.test(e) ? "&#128230;" : /^(exe|msi|msix|bat)$/.test(e) ? "&#9881;" : /^(png|jpe?g|gif|webp|bmp|svg)$/.test(e) ? "&#128444;" : /^(mp4|mkv|mov|avi|webm)$/.test(e) ? "&#127910;" : /^(mp3|wav|flac|ogg|m4a)$/.test(e) ? "&#127925;" : /^(pdf|docx?|xlsx?|pptx?|txt|md)$/.test(e) ? "&#128196;" : "&#128190;"; };
+      const card = (d) => {
+        let st, bar = "";
+        if (!d.done) {
+          const known = d.total > 0 && d.size > 0, pct = known ? Math.min(99, Math.round(d.size / d.total * 100)) : 0;
+          const eta = known && d.speed > 0 ? fmtT((d.total - d.size) / d.speed) + " left" : "";
+          if (d.cancelled) { st = "Cancelling..."; bar = ""; } else
+          st = d.size ? [known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size), d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...";
+          if (!d.cancelled) bar = known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : `<div class="bar ind"><i></i></div>`;
+        } else st = d.ok ? "Done" + (d.size ? " · " + fmtB(d.size) : "") : d.cancelled ? "Cancelled" : "Failed";
+        const acts = (d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
+          (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "") +
+          (d.done ? `<button class="act" data-dlrm="${d.id}" title="Remove from the list">&#10005;</button>` : "");
+        return `<div class="dlc ${!d.done ? "run" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="st">${st}</div>${bar}</div><div class="acts">${acts}</div></div>`;
+      };
+      const run = dl.filter(d => !d.done), fin = dl.filter(d => d.done);
+      html = `<h2>Downloads <span id="xp">&#10005;</span></h2>` + (dl.length
+        ? `<div class="row"><small class="dim">Saved to your Downloads folder</small>${fin.length ? `<button class="act" id="dclear">Clear finished</button>` : ""}</div>` +
+          (run.length ? `<div class="dlgrp">In progress</div>` + run.map(card).join("") : "") +
+          (fin.length ? `<div class="dlgrp">Finished</div>` + fin.map(card).join("") : "")
+        : `<p class="dim">No downloads yet.</p>`);
+    } else {
+      html = `<h2>Settings <span id="xp">&#10005;</span></h2>
+        <input class="txt" id="setq" placeholder="Search settings" style="width:100%;margin-bottom:8px">
+        <div class="chips" style="margin-bottom:12px">${Object.keys(SET_CATS).map(k => `<span class="chip" data-setcat="${k}">${k}${k === "Updates" && updNews() ? `<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:6px"></i>` : ""}</span>`).join("")}</div>
+        <div class="card"><h3>Theme</h3><div class="themes">${["crimson", "violet", "matrix", "ice", "amber"].map(k =>
+          `<div class="dot ${se.theme === k ? "on" : ""}" data-theme="${k}" style="background:${THEMES[k][8]}" title="${THEMES[k][0]}"></div>`).join("")}</div>
+          <div class="row" style="margin-top:10px"><span>Animated themes, or make your own</span><button class="act primary" id="gothemes">Themes</button></div>
+          <div class="row" style="margin-top:10px"><span>Top bar size (tabs and address bar)</span><select id="tabsize">${["Super Thinnier", "Thinnier", "Thin", "Medium", "Thick", "Thickier", "Super Thick"].map((l, i) => opt(i, se.tab_size == null ? 2 : se.tab_size, l)).join("")}</select></div>
+          <div class="row" style="margin-top:10px"><span>Look</span><select id="appear">${[["dark", "Dark"], ["light", "Light"], ["windows", "Match system"], ["time", "Light by day (7am to 7pm)"]].map(([v, l]) => opt(v, se.appearance || "dark", l)).join("")}</select></div>
+          <small class="dim">Dark or light works with the colour themes and Clean. Animated themes have their own background. Websites keep their own look.</small></div>
+        <div class="card"><h3>Start page background</h3>
+          <div class="row"><span>Colour</span><input type="color" id="bgcol" value="${/^#[0-9a-fA-F]{6}$/.test(se.corner_bg || "") ? se.corner_bg : "#0d0d12"}"></div>
+          <div class="row"><span>Picture</span><button class="act" id="bgpick">Choose picture...</button><input type="file" id="bgfile" accept="image/*" style="display:none"></div>
+          <div class="row"><small class="dim">${se.corner_bg === "image" ? "Using your picture" : /^#/.test(se.corner_bg || "") ? "Using a colour" : "Default look"}</small><button class="act" id="bgclear">Reset</button></div>
+          <small class="dim">Pictures are shrunk and saved only on this computer. Takes effect when you open a new start page.</small></div>
+        <div class="card"><h3>Browsing</h3>
+          <div class="row"><span>Ctrl+Tab goes to recent tabs</span>${toggle(se.mru_tabs !== false, "mru_tabs")}</div>
+          <small class="dim">On: Ctrl+Tab jumps to the tab you used before (press again to go further back). Off: it moves left to right. Ctrl+PageDown and Ctrl+PageUp always move left to right.</small>
+          <div class="row"><span>Learn my habits (Fer Notes)</span>${toggle(!!se.habits, "habits")}</div>
+          <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Fer Notes.</small>
+          <div class="row"><span>Hide cookie banners</span>${toggle(se.cookie_banners !== false, "cookie_banners")}</div>
+          <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small></div>
+        <div class="card"><h3>Steam</h3>
+          <div class="row"><span>Helper buttons on game pages</span>${flagSw("steam_tools")}</div>
+          <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Fer Control. Sales and official news of your games are on the start page.</small></div>
+        <div class="card"><h3>Address bar shortcuts</h3>
+          <small class="dim" style="display:block;margin-bottom:6px">Type a short word, a space, then what to search, for example <b>yt funny cats</b>. One shortcut per line: the word, a space, then an https address with %s where the search goes.</small>
+          <textarea class="txt" id="ssedit" rows="7" spellcheck="false" style="width:100%;font-family:Consolas,monospace;font-size:12px">${esc((se.search_shortcuts || []).map(x => x.key + " " + x.url).join("\n"))}</textarea>
+          <div class="row"><span id="ssmsg" class="dim"></span><button class="act" id="sssave">Save shortcuts</button></div>
+          <h3 style="margin-top:12px">Always muted sites</h3>
+          ${(se.muted_sites || []).length ? (se.muted_sites || []).map(h => `<div class="row"><span class="n">${esc(h)}</span><button class="act" data-unmute="${esc(h)}">Remove</button></div>`).join("") : `<small class="dim">None. Right-click a tab and choose "Always mute" to add a site.</small>`}</div>
+        <div class="card"><h3>Switch from another browser</h3>
+          <p class="dim" style="margin-bottom:8px">Brings in bookmarks from Opera, Opera GX, Chrome, Edge, Brave or Vivaldi on this computer. Close that browser first for the most complete copy. Passwords and history can't be read this way: use the CSV import below for passwords.</p>
+          <div class="row"><span></span><button class="act" id="impfind">Find browsers</button></div>
+          ${D.imp ? (D.imp.length ? D.imp.map(x => `<div class="row"><span>${esc(x.name)} <small class="dim">${x.n} bookmarks</small></span><button class="act primary" data-imp="${x.i}">Import</button></div>`).join("") : `<small class="dim">No supported browser found.</small>`) : ""}</div>
+        <div class="card"><h3>Backup and restore</h3>
+          <p class="dim" style="margin-bottom:8px">Saves one file with your settings, bookmarks, workspaces, notes, reading list, page scripts and locked password vault. History, open tabs and the AI key are left out.</p>
+          <div class="row"><button class="act primary" id="backup">Save a backup</button><button class="act" id="restore">Restore...</button></div>
+          <input type="file" id="restoref" accept=".json" style="display:none">
+          <small class="dim">Restoring replaces what you have now, and the old files are kept beside the new ones as .old. Only restore files you made yourself. The vault needs the master password it had in the backup.</small></div>
+        ${S.platform === "windows" ? `<div class="card"><h3>Extensions (experimental)</h3>
+          <div class="row"><span>Allow Chrome extensions</span><div class="switch ${se.extensions ? "on" : ""}" id="extsw"></div></div>
+          ${!!se.extensions !== !!S.ext_on ? `<div class="warn">Close and reopen Ferrox to apply.</div>` : ""}
+          <div class="row"><small class="dim">One unzipped extension per folder</small><button class="act" id="extdir">Open folder</button></div>
+          <small class="dim">Put the folder that holds manifest.json in there, then restart Ferrox. There are no extension buttons or pop-ups, so only ones that work by themselves are useful. Extensions can read every page you visit, so only add ones you trust. If Ferrox can't start with them, it turns them off.</small></div>` : ""}
+        <div class="card"><h3>Default browser</h3>
+          <p class="dim" style="margin-bottom:10px">${S.platform === "linux" ? "Open links from other programs in Ferrox. This asks your desktop to use Ferrox for web links (needs the Ferrox menu entry that ./install.sh adds)." : "Open links from other programs in Ferrox. Windows decides this, so it opens its Default apps page: pick Ferrox there for web links (http and https) and .html files. Installed with the Ferrox installer."}</p>
+          <button class="act primary" id="defbrowser">Make Ferrox my default browser</button></div>
+        <div class="card"><h3>Updates</h3>
+          <div class="row"><small>Installed version</small><b>v${esc(S.version || "")}.${esc(String(S.revision == null ? 0 : S.revision))}</b></div>
+          <div class="row"><span></span><button class="act" id="whats">What's new</button></div>
+          <small class="dim">GitHub repo with your releases</small>
+          <input class="txt" id="repo" placeholder="owner/name" value="${esc(se.update_repo || "")}">
+          <div class="row"><span>Updates</span><select id="updmode">${[["auto", "Automatic"], ["ask", "Ask me first"], ["off", "Off"]].map(([v, l]) => opt(v, se.update_mode || "auto", l)).join("")}</select></div>
+          <div class="row"><span class="dim" style="max-width:180px">${esc(updText())}</span>
+            ${upd().st === "ready" ? `<button class="act primary" id="updgo">Restart to update</button>`
+              : upd().st === "available" ? `<button class="act primary" id="updget">Update now</button>`
+              : `<button class="act" id="upd" ${["checking", "loading"].includes(upd().st) ? "disabled" : ""}>Check now</button>`}</div>
+          ${upd().st === "available" && upd().url ? `<div class="row"><small class="dim">Doesn't work? Get the file yourself.</small><button class="act" id="updfile">Download</button></div>` : ""}
+          <small class="dim">Automatic: Ferrox downloads new versions from the repo above and installs them when you close it.</small>
+        </div>
+        <div class="card"><h3>Layout</h3>
+          <div class="row"><span>Sidebar</span>${flagSw("show_sidebar")}</div>
+          <div class="row"><span>Tab bar (top)</span>${flagSw("show_tabbar")}</div>
+          <div class="row"><span>Ad-block counter (shield)</span>${flagSw("show_shield")}</div>
+          <div class="row"><span>Bookmarks bar</span>${toggle(se.bookmarks_bar !== false, "bmbar")}</div>
+          <div class="row"><span>Show toolbar icons beside Menu</span><div class="switch ${se.toolbar_icons ? "on" : ""}" data-bool="toolbar_icons"></div></div>
+          <small class="dim">With the tab bar hidden, use Ctrl+T, Ctrl+W and Ctrl+Tab.</small></div>
+        <div class="card"><h3>Sidebar and video</h3>
+          <div class="row"><span>Sidebar icons open in (default)</span>
+            <select id="sbopen">${opt("panel", se.sidebar_open || "panel", "Side panel")}${opt("tab", se.sidebar_open, "Current tab")}${opt("newtab", se.sidebar_open, "New tab")}</select></div>
+          <div class="row"><span>Picture-in-picture button</span>${flagSw("pip_button")}</div>
+          <div class="row"><span>PiP window opacity</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
+          <small class="dim">PiP opens the video in a small always-on-top Ferrox window (Alt+P or the PiP button; press again to close). It reopens the page there at the same time, so captions work with the site's own CC button. Move the mouse over it for see-through buttons. Opacity is applied by Windows and may take a second.</small>
+          <small class="dim">YouTube and Netflix open in the current tab by default; change any site in the sidebar sites panel (+ button). Ctrl+click or middle-click a sidebar icon to open it in a new tab. PiP: hover a video and press the PiP button, or press Alt+P (applies to pages opened after the change).</small></div>
+        <div class="card"><h3>Privacy and security</h3>
+          <div class="row"><span>Open privacy settings</span><button class="act" id="gopriv">Open</button></div></div>
+        <div class="card"><h3>Address bar suggestions</h3>
+          <div class="row"><span>Show suggestions</span>${flagSw("suggest_enabled")}</div>
+          <div class="row"><span>From history and bookmarks</span>${flagSw("suggest_history")}</div>
+          <div class="row"><span>Finish addresses as I type</span>${flagSw("suggest_inline")}</div>
+          <div class="row"><span>Search suggestions (Google)</span>${flagSw("suggest_web")}</div>
+          <div class="row"><span>Google AI Mode shortcut</span>${flagSw("suggest_aimode")}</div>
+          <small class="dim">Search suggestions send what you type to Google (or DuckDuckGo if Google doesn't answer). Turn this off to keep typing private.</small></div>
+        <div class="card"><h3>Passwords</h3>
+          <div class="row"><span>Offer to save passwords</span>${flagSw("pw_offer")}</div>
+          <div class="row"><span>Lock vault when idle</span>
+            <select id="pwauto">${[0, 5, 15, 30, 60].map(v => opt(v, se.vault_autolock_min, v ? v + " min" : "Never")).join("")}</select></div>
+          <small class="dim">Passwords are kept in an encrypted vault opened with your master password.</small></div>
+        <div class="card"><h3>Import</h3>
+          <div class="row"><span>Bookmarks (HTML file)</span><button class="act" id="impbm">Choose file</button></div>
+          <div class="row"><span>Passwords (CSV file)</span><button class="act" id="imppw">Choose file</button></div>
+          <input type="file" id="impbmf" accept=".html,.htm" hidden><input type="file" id="imppwf" accept=".csv" hidden>
+          <small class="dim">In Chrome, Edge or Opera: export bookmarks to HTML, and passwords to CSV from their password settings. Passwords need your vault unlocked. The CSV holds passwords in plain text, so delete it afterwards.</small></div>
+        <div class="card"><h3>Custom shortcuts</h3>
+          ${(se.custom_keys || []).map((k, i) => `<div class="row"><span>${esc((CMDS.find(c => c[0] === k.action) || [0, k.action])[1])}</span><small>${esc(k.combo)}</small><button class="act" data-kdel="${i}">&#10005;</button></div>`).join("") || `<small class="dim">None yet. Ctrl+K opens the command palette.</small>`}
+          <div class="row" style="margin-top:10px"><select id="kact">${CMDS.map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join("")}</select><button class="act" id="kcap">Press keys...</button></div>
+          <small class="dim" id="kmsg">Use Ctrl, Alt or Shift with a letter or number, or an F key.</small></div>
+        <div class="card"><h3>Startup</h3>
+          <div class="row"><span>Reopen last tabs</span>${toggle(se.restore_tabs, "restore")}</div></div>
+        <div class="card"><h3>Shortcuts</h3>
+          <div class="row"><small>New tab / Close tab</small><small>Ctrl+T / Ctrl+W</small></div>
+          <div class="row"><small>Address bar</small><small>Ctrl+L</small></div>
+          <div class="row"><small>Find in page</small><small>Ctrl+F</small></div>
+          <div class="row"><small>Bookmark page</small><small>Ctrl+D</small></div>
+          <div class="row"><small>History / Downloads</small><small>Ctrl+H / Ctrl+J</small></div>
+          <div class="row"><small>Zoom in / out / reset</small><small>Ctrl + - 0</small></div>
+          <div class="row"><small>Next / previous tab</small><small>Ctrl+(Shift+)Tab</small></div>
+          <div class="row"><small>Back / forward</small><small>Alt+Left / Right</small></div></div>`;
+    }
+
+    if (html === lastHtml) return;
+    lastHtml = html;
+    el.innerHTML = html;
+    // Pin button: pinned panels dock (the page shrinks) and stay open; unpinned ones float and close when you click elsewhere.
+    { const x = el.querySelector("#xp"), pp = (S.settings || {}).panel_pinned === true;
+      if (x && !LOCALP.includes(panel)) {
+        const wrap = document.createElement("span"); wrap.className = "hb";
+        const pn = document.createElement("span"); pn.id = "ppin"; pn.className = "plk" + (pp ? " on" : "");
+        pn.title = pp ? "Pinned: docked, the page makes room and the panel stays open. Click to unpin." : "Unpinned: floats over the page and closes when you click elsewhere. Click to pin.";
+        pn.innerHTML = "&#128204;";
+        x.parentNode.insertBefore(wrap, x); wrap.appendChild(pn); wrap.appendChild(x);
+      } }
+
+    const q = (s) => el.querySelector(s);
+    q("#xp").onclick = () => togglePanel(panel);
+    if (q("#ppin")) q("#ppin").onclick = () => post({ cmd: "set", panel_pinned: !((S.settings || {}).panel_pinned === true) });
+    el.querySelectorAll("[data-preset]").forEach(c => c.onclick = () => { const p = CTRL_PRESETS.find(x => x.id === c.dataset.preset); post({ cmd: "set", ram_limit_mb: p.ram_limit_mb, net_limit_kbps: p.net_limit_kbps, idle_minutes: p.idle_minutes }); });
+    if (q("#ram")) q("#ram").onchange = (e) => post({ cmd: "set", ram_limit_mb: +e.target.value });
+    if (q("#net")) q("#net").onchange = (e) => post({ cmd: "set", net_limit_kbps: +e.target.value });
+    if (q("#gnet")) q("#gnet").onchange = (e) => post({ cmd: "set", game_net_kbps: +e.target.value });
+    if (q("#idle")) q("#idle").onchange = (e) => post({ cmd: "set", idle_minutes: +e.target.value });
+    if (q("#sleepNow")) q("#sleepNow").onclick = () => post({ cmd: "sleep_others" });
+    if (q("#repo")) q("#repo").onchange = (e) => { post({ cmd: "set", update_repo: e.target.value }); post({ cmd: "update_check" }); };
+    if (q("#upd")) q("#upd").onclick = () => post({ cmd: "update_check" });
+    if (q("#updget")) q("#updget").onclick = () => post({ cmd: "update_get" });
+    if (q("#updgo")) q("#updgo").onclick = () => post({ cmd: "update_restart" });
+    if (q("#updfile")) q("#updfile").onclick = () => post({ cmd: "open_url", url: upd().url });
+    if (q("#updmode")) q("#updmode").onchange = (e) => post({ cmd: "set", update_mode: e.target.value });
+    el.querySelectorAll("[data-sleep]").forEach(b => b.onclick = () => post({ cmd: "tab_sleep", id: +b.dataset.sleep }));
+    if (q("#bigsw")) q("#bigsw").onclick = () => { post({ cmd: "set", big_blocklist: !se.big_blocklist }); post({ cmd: "blocklist_update" }); };
+    if (q("#bigup")) q("#bigup").onclick = (e) => { e.target.textContent = "Updating..."; post({ cmd: "blocklist_update", force: true }); };
+    if (q("#backup")) q("#backup").onclick = () => post({ cmd: "backup" });
+    if (q("#restore")) q("#restore").onclick = () => q("#restoref").click();
+    if (q("#restoref")) q("#restoref").onchange = (e) => readFile(e.target.files[0], (txt) => post({ cmd: "restore", data: txt }));
+    if (q("#extsw")) q("#extsw").onclick = () => post({ cmd: "set", extensions: !se.extensions });
+    if (q("#extdir")) q("#extdir").onclick = () => post({ cmd: "ext_folder" });
+    if (q("#whats")) q("#whats").onclick = () => togglePanel("whatsnew");
+    if (q("#clean")) q("#clean").onclick = () => post({ cmd: "clean" });
+    el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
+    el.querySelectorAll("[data-dlrm]").forEach(b => b.onclick = () => post({ cmd: "dl_remove", id: +b.dataset.dlrm }));
+    el.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => post({ cmd: "dl_retry", id: +b.dataset.retry }));
+    el.querySelectorAll("[data-edit]").forEach(d => d.onclick = (e) => { e.stopPropagation(); openBmMenu({ type: "bm", url: d.dataset.edit }); });
+    if (panel === "bookmarks") {
+      q("#bmq").oninput = (e) => { const f = e.target.value.toLowerCase(); el.querySelectorAll(".item[data-go]").forEach(d => d.style.display = d.querySelector(".it b").textContent.toLowerCase().includes(f) || d.dataset.go.toLowerCase().includes(f) ? "" : "none"); };
+      el.querySelectorAll(".item[data-go]").forEach(d => d.onpointerdown = (e) => startDrag(e, d, bmDrop(d.dataset.go, "free")));
+      el.querySelectorAll(".item[data-go]").forEach(d => d.oncontextmenu = (e) => { e.preventDefault(); openBmMenu({ type: "bm", url: d.dataset.go }); });
+      el.querySelectorAll("[data-bmfilter]").forEach(c => { const f = c.dataset.bmfilter; if (f && f !== "__none") c.oncontextmenu = (e) => { e.preventDefault(); openBmMenu({ type: "folder", name: f }); }; });
+    }
+    el.querySelectorAll("[data-bmfilter]").forEach(c => c.onclick = () => { bmFilter = c.dataset.bmfilter === "" ? null : c.dataset.bmfilter === "__none" ? "" : c.dataset.bmfilter; lastHtml = ""; renderPanel(); });
+    el.querySelectorAll("[data-bmf]").forEach(sel => {
+      sel.onclick = (e) => e.stopPropagation();
+      sel.onchange = () => {
+        let f = sel.value;
+        if (f === "__new") { f = (window.prompt("Folder name") || "").trim(); if (!f) { sel.value = ""; return; } }
+        post({ cmd: "bm_folder", url: sel.dataset.bmf, folder: f });
+      };
+    });
+    if (panel === "notes") {
+      if (q("#notson")) q("#notson").onclick = () => { post({ cmd: "set", habits: true }); setTimeout(() => post({ cmd: "habits_get", tz: -new Date().getTimezoneOffset() }), 150); };
+      if (q("#notoff")) q("#notoff").onclick = () => { post({ cmd: "set", habits: false }); setTimeout(() => post({ cmd: "habits_get" }), 150); };
+      if (q("#notclr")) q("#notclr").onclick = () => post({ cmd: "habits_clear" });
+      if (q("#notexp")) q("#notexp").onclick = () => post({ cmd: "habits_export" });
+      el.querySelectorAll("[data-ndis]").forEach(b => b.onclick = () => post({ cmd: "habits_dismiss", id: b.dataset.ndis }));
+      el.querySelectorAll("[data-napply]").forEach(b => b.onclick = () => post({ cmd: "habits_apply", id: b.dataset.napply, action: b.dataset.nact, arg: b.dataset.narg }));
+      el.querySelectorAll("[data-nskip]").forEach(b => b.onclick = () => post({ cmd: "habits_skip", host: b.dataset.nskip }));
+      el.querySelectorAll("[data-ngo]").forEach(b => b.onclick = () => { post({ cmd: "habits_dismiss", id: b.dataset.nid }); togglePanel(b.dataset.ngo); });
+      if (q("#notsai")) q("#notsai").onclick = () => notesSummary();
+    }
+    if (panel === "reading") {
+      if (q("#rdadd")) q("#rdadd").onclick = () => post({ cmd: "shortcut", k: "reading_add" });
+      if (q("#rdclear")) q("#rdclear").onclick = () => post({ cmd: "reading_clear_read" });
+      el.querySelectorAll("[data-rdopen]").forEach(b => b.onclick = () => post({ cmd: "reading_open", url: b.dataset.rdopen }));
+      el.querySelectorAll("[data-rdread]").forEach(b => b.onclick = () => post({ cmd: "reading_read", url: b.dataset.rdread }));
+      el.querySelectorAll("[data-rddel]").forEach(b => b.onclick = () => post({ cmd: "reading_del", url: b.dataset.rddel }));
+    }
+    if (panel === "scripts") {
+      if (q("#usnew")) q("#usnew").onclick = () => { usEdit = { id: 0, name: "", matches: "", css: "", js: "", enabled: true }; lastHtml = ""; renderPanel(); };
+      el.querySelectorAll("[data-ustog]").forEach(b => b.onclick = () => post({ cmd: "us_toggle", id: +b.dataset.ustog }));
+      el.querySelectorAll("[data-usedit]").forEach(b => b.onclick = () => post({ cmd: "us_get", id: +b.dataset.usedit }));
+      el.querySelectorAll("[data-usdel]").forEach(b => b.onclick = () => post({ cmd: "us_delete", id: +b.dataset.usdel }));
+      el.querySelectorAll("[data-usex]").forEach(b => b.onclick = () => {
+        const e = usEx[+b.dataset.usex];
+        usEdit = { id: 0, name: e.n, matches: e.m, css: e.css, js: e.js, enabled: true }; lastHtml = ""; renderPanel();
+      });
+      if (q("#uscancel")) q("#uscancel").onclick = () => { usEdit = null; lastHtml = ""; renderPanel(); };
+      if (q("#ussave")) q("#ussave").onclick = () => {
+        const name = q("#usname").value.trim(), matches = q("#usmatch").value.trim(), css = q("#uscss").value, js = q("#usjs").value;
+        if (!name || !matches || (!css.trim() && !js.trim())) { q("#usmsg").textContent = "Needs a name, a site, and some CSS or JavaScript"; return; }
+        post({ cmd: "us_save", id: usEdit.id, name, matches, css, js, enabled: usEdit.enabled !== false }); usEdit = null; lastHtml = ""; renderPanel();
+      };
+    }
+    if (panel === "workspaces") {
+      q("#wssave").onclick = () => { post({ cmd: "ws_save", name: q("#wsname").value }); };
+      el.querySelectorAll("[data-wsopen]").forEach(b => b.onclick = () => post({ cmd: "ws_open", name: b.dataset.wsopen, replace: true }));
+      el.querySelectorAll("[data-wsadd]").forEach(b => b.onclick = () => post({ cmd: "ws_open", name: b.dataset.wsadd, replace: false }));
+      el.querySelectorAll("[data-wsdel]").forEach(b => b.onclick = () => post({ cmd: "ws_delete", name: b.dataset.wsdel }));
+    }
+    if (panel === "sitedata") {
+      el.querySelectorAll("[data-sreset]").forEach(b => b.onclick = () => post({ cmd: "site_reset", host: b.dataset.sreset }));
+      if (q("#sresetall")) q("#sresetall").onclick = () => post({ cmd: "site_reset_all" });
+      el.querySelectorAll("[data-awake]").forEach(b => b.onclick = () => post({ cmd: "awake_toggle", host: b.dataset.awake }));
+      q("#awadd").onclick = () => { const v = q("#awnew").value.trim(); if (v) { post({ cmd: "awake_toggle", host: v.replace(/^https?:\/\//, "").split("/")[0] }); } };
+      q("#gopriv").onclick = () => togglePanel("privacy");
+    }
+    if (panel === "bmmenu" && bmMenu) {
+      const closeM = () => closeCtx("bmmenu");
+      el.querySelectorAll("[data-bmm]").forEach(b => b.onclick = () => {
+        const k = b.dataset.bmm;
+        if (k === "open") { post({ cmd: "navigate", text: bmMenu.url }); }
+        else if (k === "newtab") { post({ cmd: "new_tab", url: bmMenu.url }); }
+        else if (k === "del") { post({ cmd: "del_bookmark", url: bmMenu.url }); closeM(); }
+        else if (k === "fkeep") { post({ cmd: "folder_delete", name: bmMenu.name, remove: false }); if (bmFilter === bmMenu.name) bmFilter = null; closeM(); }
+        else if (k === "fremove") {
+          if (!folderArm) { folderArm = 1; lastHtml = ""; renderPanel(); setTimeout(() => { if (folderArm) { folderArm = 0; if (panel === "bmmenu") { lastHtml = ""; renderPanel(); } } }, 4000); }
+          else { post({ cmd: "folder_delete", name: bmMenu.name, remove: true }); if (bmFilter === bmMenu.name) bmFilter = null; closeM(); }
+        }
+      });
+      if (q("#bmsave")) q("#bmsave").onclick = () => post({ cmd: "bm_rename", url: bmMenu.url, title: q("#bmname").value });
+      if (q("#bmico")) q("#bmico").onclick = () => post({ cmd: "bm_icon", url: bmMenu.url });
+      if (q("#bmmove")) q("#bmmove").onclick = () => { const f = (q("#bmnewf").value || "").trim() || q("#bmmf").value; post({ cmd: "bm_folder", url: bmMenu.url, folder: f }); };
+      if (q("#frename")) q("#frename").onclick = () => {
+        const to = (q("#fname").value || "").trim();
+        if (to && to !== bmMenu.name) { post({ cmd: "folder_rename", from: bmMenu.name, to }); if (bmFilter === bmMenu.name) bmFilter = to; bmMenu = { type: "folder", name: to }; }
+      };
+    }
+    if (panel === "tabmenu") {
+      const t = S.tabs.find(x => x.id === tabMenuId);
+      el.querySelectorAll("[data-tm]").forEach(b => b.onclick = () => {
+        const k = b.dataset.tm;
+        if (k === "pin") post({ cmd: "tab_pin", id: tabMenuId, pinned: !(t && t.pinned) });
+        else if (k === "mute") post({ cmd: "tab_mute", id: tabMenuId });
+        else if (k === "dup") post({ cmd: "tab_dup", id: tabMenuId });
+        else if (k === "side") { post({ cmd: "tab_to_side", id: tabMenuId }); closeCtx("tabmenu"); }
+        else if (k === "keep") post({ cmd: "awake_toggle", host: hostOf(t.url) });
+        else if (k === "split") post({ cmd: "split_with", id: tabMenuId });
+        else if (k === "splitoff") post({ cmd: "split_close" });
+        else if (k === "close") { post({ cmd: "close_tab", id: tabMenuId }); closeCtx("tabmenu"); }
+        else if (k === "sitemute") post({ cmd: "site_mute", host: hostOf(t.url) });
+      });
+      if (q("#tvol")) q("#tvol").oninput = (e) => post({ cmd: "tab_vol", id: tabMenuId, v: e.target.value / 100 });
+      el.querySelectorAll("[data-grp]").forEach(b => b.onclick = () => post({ cmd: "tab_group", id: tabMenuId, group: +b.dataset.grp }));
+    }
+    if (q("#sssave")) q("#sssave").onclick = () => {
+      const list = [], bad = [];
+      q("#ssedit").value.split("\n").map(l => l.trim()).filter(Boolean).forEach(l => {
+        const m = l.match(/^(\S+)\s+(https:\/\/\S+)$/);
+        if (m && m[2].split("%s").length === 2) list.push({ key: m[1], url: m[2] }); else bad.push(l);
+      });
+      post({ cmd: "set", search_shortcuts: list });
+      q("#ssmsg").textContent = bad.length ? "Skipped " + bad.length + " line(s) that did not look right" : "Saved";
+    };
+    el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => post({ cmd: "site_mute", host: b.dataset.unmute }));
+    if (q("#impfind")) q("#impfind").onclick = () => post({ cmd: "imp_detect" });
+    el.querySelectorAll("[data-imp]").forEach(b => b.onclick = () => post({ cmd: "imp_run", i: +b.dataset.imp }));
+    if (q("#tabsize")) q("#tabsize").onchange = (e) => post({ cmd: "set", tab_size: +e.target.value });
+    if (panel === "settings") {
+      // One group at a time; searching looks through all of them.
+      let cat = setCat();
+      const show = () => {
+        const f = q("#setq").value.trim().toLowerCase();
+        el.querySelectorAll("[data-setcat]").forEach(c => c.classList.toggle("on", !f && c.dataset.setcat === cat));
+        el.querySelectorAll(".card").forEach(c => { const t = c.querySelector("h3").textContent; c.style.display = (f ? c.textContent.toLowerCase().includes(f) : SET_CATS[cat].includes(t)) ? "" : "none"; });
+      };
+      q("#setq").value = setFind;
+      q("#setq").oninput = (e) => { setFind = e.target.value; show(); };
+      el.querySelectorAll("[data-setcat]").forEach(c => c.onclick = () => { cat = c.dataset.setcat; setFind = q("#setq").value = ""; show(); post({ cmd: "set", set_cat: cat }); });
+      show();
+    }
+    if (q("#gothemes")) q("#gothemes").onclick = () => togglePanel("themes");
+    if (panel === "themes") {
+      const mine = se.my_themes || [], use = (id, look) => post({ cmd: "set", theme: id, look });
+      el.querySelectorAll("[data-th]").forEach(c => c.onclick = () => { const id = c.dataset.th, t = mine.find(x => "my:" + x.name === id); use(id, t ? t.look : lookOf(id)); });
+      el.querySelectorAll("[data-thdel]").forEach(b => b.onclick = (e) => { e.stopPropagation(); post({ cmd: "set", my_themes: mine.filter((_, i) => i !== +b.dataset.thdel) }); });
+      q("#motion").onchange = (e) => post({ cmd: "set", motion: e.target.value });
+      const made = () => { const v = (k) => q(`[data-mk="${k}"]`).value; return makeLook(v("bg"), v("bg2"), v("fg"), v("accent"), q("#mkfx").value); };
+      el.querySelectorAll("[data-mk]").forEach(i => i.onchange = () => use("custom", made()));
+      q("#mkfx").onchange = () => use("custom", made());
+      const add = (name, look) => { post({ cmd: "set", my_themes: [...mine.filter(t => t.name !== name), { name, look }], theme: "my:" + name, look }); };
+      q("#mksave").onclick = () => { const n = q("#mkname").value.trim(); if (!n) { q("#mkmsg").textContent = "Give it a name first."; return; } q("#mkname").blur(); add(n, made()); };
+      if (q("#thshare")) q("#thshare").onclick = () => post({ cmd: "theme_export", name: se.theme.slice(3) });
+      q("#thopen").onclick = () => q("#thfile").click();
+      q("#thfile").onchange = (e) => readFile(e.target.files[0], (txt) => {
+        try { const t = JSON.parse(txt); if (t.ferrox_theme !== 1 || !t.look) throw 0; add(String(t.name || "Theme").trim().slice(0, 30) || "Theme", t.look); }
+        catch (x) { q("#mkmsg").textContent = "That isn't a Ferrox theme file."; }
+      });
+    }
+    if (q("#appear")) q("#appear").onchange = (e) => post({ cmd: "set", appearance: e.target.value });
+    if (q("#bgcol")) q("#bgcol").onchange = (e) => post({ cmd: "set", corner_bg: e.target.value });
+    if (q("#bgclear")) q("#bgclear").onclick = () => post({ cmd: "bg_clear" });
+    if (q("#bgpick")) q("#bgpick").onclick = () => q("#bgfile").click();
+    if (q("#bgfile")) q("#bgfile").onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        const sc = Math.min(1, 1920 / img.width, 1080 / img.height), c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * sc)); c.height = Math.max(1, Math.round(img.height * sc));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        post({ cmd: "bg_set", data: c.toDataURL("image/jpeg", 0.82) });
+      };
+      img.onerror = () => URL.revokeObjectURL(url); img.src = url;
+    };
+    if (q("#defbrowser")) q("#defbrowser").onclick = () => post({ cmd: "default_browser" });
+    if (q("#pipop")) q("#pipop").onchange = (e) => post({ cmd: "set", pip_opacity: +e.target.value });
+    if (q("#keepclear")) q("#keepclear").onclick = () => post({ cmd: "side_unload_all" });
+    if (q("#spzoom")) q("#spzoom").onchange = (e) => post({ cmd: "site_pref", zoom: +e.target.value });
+    el.querySelectorAll("[data-sp]").forEach(sw => sw.onclick = () => { const k = sw.dataset.sp, on = !sw.classList.contains("on"); post({ cmd: "site_pref", [k]: on }); });
+    if (q("#impbm")) {
+      q("#impbm").onclick = () => q("#impbmf").click();
+      q("#imppw").onclick = () => q("#imppwf").click();
+      q("#impbmf").onchange = (e) => readFile(e.target.files[0], (txt) => post({ cmd: "bm_import", items: parseBookmarksHtml(txt) }));
+      q("#imppwf").onchange = (e) => readFile(e.target.files[0], (txt) => post({ cmd: "pw_import", items: parsePasswordCsv(txt) }));
+    }
+    el.querySelectorAll("[data-kdel]").forEach(b => b.onclick = () => { const l = (se.custom_keys || []).slice(); l.splice(+b.dataset.kdel, 1); post({ cmd: "keys_set", keys: l }); });
+    if (q("#kcap")) q("#kcap").onclick = () => captureKey(q("#kact").value, q("#kmsg"), q("#kcap"));
+    el.querySelectorAll("[data-bool]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.bool]: !se[s.dataset.bool] }));
+    if (q("#sbopen")) q("#sbopen").onchange = (e) => post({ cmd: "set", sidebar_open: e.target.value });
+    if (q("#gopriv")) q("#gopriv").onclick = () => togglePanel("privacy");
+    if (q("#gopt")) q("#gopt").onclick = () => post({ cmd: "shortcut", k: "private_tab" });
+    if (panel === "sites") {
+      const cur = () => (se.sidebar_sites || []).map(x => ({ name: x.name, url: x.url, mode: x.mode || "" }));
+      el.querySelectorAll("[data-smode]").forEach(sel => sel.onchange = () => { const l = cur(); l[+sel.dataset.smode].mode = sel.value; sitesSet(l); });
+      el.querySelectorAll("[data-add]").forEach(b => b.onclick = () => { const [n, u, m] = b.dataset.add.split("|"); sitesSet(cur().concat([{ name: n, url: u, mode: m || "" }])); });
+      el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const l = cur(); l.splice(+b.dataset.rm, 1); sitesSet(l); });
+      el.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { const l = cur(), i = +b.dataset.up; if (i > 0) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; sitesSet(l); } });
+      el.querySelectorAll("[data-dn]").forEach(b => b.onclick = () => { const l = cur(), i = +b.dataset.dn; if (i < l.length - 1) { [l[i + 1], l[i]] = [l[i], l[i + 1]]; sitesSet(l); } });
+      q("#cadd").onclick = () => {
+        let u = q("#curl").value.trim(), n = q("#cname").value.trim();
+        if (u && !/^https?:\/\//i.test(u)) u = "https://" + u;
+        try { const o = new URL(u); if (!n) n = o.hostname.replace(/^www\./, ""); }
+        catch (e) { q("#cmsg").textContent = "Enter a valid address"; return; }
+        if (cur().length >= 24) { q("#cmsg").textContent = "The sidebar is full (24)"; return; }
+        sitesSet(cur().concat([{ name: n, url: u, mode: "" }]));
+      };
+    }
+    el.querySelectorAll("[data-flag]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.flag]: !flag(s.dataset.flag) }));
+    el.querySelectorAll("[data-sw=bmbar]").forEach(s => s.onclick = () => post({ cmd: "set", bookmarks_bar: se.bookmarks_bar === false }));
+    el.querySelectorAll("[data-sw=habits]").forEach(s => s.onclick = () => post({ cmd: "set", habits: !se.habits }));
+    el.querySelectorAll("[data-sw=mru_tabs]").forEach(s => s.onclick = () => post({ cmd: "set", mru_tabs: se.mru_tabs === false }));
+    el.querySelectorAll("[data-sw=cookie_banners]").forEach(s => s.onclick = () => post({ cmd: "set", cookie_banners: se.cookie_banners === false }));
+    el.querySelectorAll("[data-sw=restore]").forEach(s => s.onclick = () => post({ cmd: "set", restore_tabs: !se.restore_tabs }));
+    bindItems(el);
+    const unfocus = () => { if (document.activeElement) document.activeElement.blur(); };
+    if (q("#pwcreate")) {
+      const go = () => {
+        const a = q("#pwm1").value, b = q("#pwm2").value;
+        if (a.length < 8) { q("#pwmsg").textContent = "Use at least 8 characters"; return; }
+        if (a !== b) { q("#pwmsg").textContent = "The two passwords don't match"; return; }
+        post({ cmd: "vault_create", master: a }); unfocus();
+      };
+      q("#pwcreate").onclick = go;
+      q("#pwm2").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    }
+    if (q("#pwunlock")) {
+      const go = () => { post({ cmd: "vault_unlock", master: q("#pwm").value }); unfocus(); };
+      q("#pwunlock").onclick = go;
+      q("#pwm").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    }
+    if (q("#pwsave")) q("#pwsave").onclick = () => post({ cmd: "vault_save" });
+    if (q("#pwnot")) q("#pwnot").onclick = () => post({ cmd: "vault_dismiss" });
+    if (q("#pwnever")) q("#pwnever").onclick = () => post({ cmd: "vault_never" });
+    if (q("#pwhealth")) q("#pwhealth").onclick = () => post({ cmd: "pw_health" });
+    if (q("#pwlock")) q("#pwlock").onclick = () => post({ cmd: "vault_lock" });
+    if (q("#pwreset")) q("#pwreset").onclick = (e) => {
+      if (!pwResetArmed) { pwResetArmed = true; e.target.textContent = "Click again: delete ALL passwords"; return; }
+      pwResetArmed = false; post({ cmd: "vault_reset" });
+    };
+    el.querySelectorAll("[data-fill]").forEach(b => b.onclick = () => post({ cmd: "vault_fill", id: +b.dataset.fill }));
+    el.querySelectorAll("[data-pwdel]").forEach(b => b.onclick = () => post({ cmd: "vault_delete", id: +b.dataset.pwdel }));
+    if (q("#pwauto")) q("#pwauto").onchange = (e) => post({ cmd: "set", vault_autolock_min: +e.target.value });
+    if (q("#aienable")) q("#aienable").onclick = () => {
+      const k = q("#aikey").value.trim();
+      if (!/^sk-ant-/.test(k)) { q("#aimsg").textContent = "Enter a valid key (starts with sk-ant-)"; return; }
+      post({ cmd: "set", ai_key: k, ai_model: q("#aimodel").value, ai_daily_cap: +q("#aicap").value, ai_enabled: true });
+    };
+    if (q("#aiask")) {
+      const go = () => askAi(q("#aiq").value);
+      q("#aiask").onclick = go;
+      q("#aiq").onkeydown = (e) => { if (e.key === "Enter") go(); };
+      renderAiAnswer();
+    }
+    if (q("#aimodel2")) q("#aimodel2").onchange = (e) => post({ cmd: "set", ai_model: e.target.value });
+    if (q("#aicap2")) q("#aicap2").onchange = (e) => post({ cmd: "set", ai_daily_cap: +e.target.value });
+    if (q("#aioff")) q("#aioff").onclick = () => post({ cmd: "set", ai_enabled: false });
+    if (q("#aikeydel")) q("#aikeydel").onclick = () => post({ cmd: "set", ai_key: "", ai_enabled: false });
+    if (q("#hq")) {
+      updateHistoryCount();
+      q("#hq").oninput = (e) => { histFilter = e.target.value; clearTimeout(histTimer); histTimer = setTimeout(() => post({ cmd: "get_history", q: histFilter }), 120); };
+      q("#hclear").onclick = () => post({ cmd: "history_clear_range", range: q("#hrange").value });
+    }
+    if (q("#dclear")) q("#dclear").onclick = () => post({ cmd: "clear_downloads" });
+    el.querySelectorAll("[data-sw=adblock]").forEach(s => s.onclick = () => post({ cmd: "set", adblock: !se.adblock }));
+    el.querySelectorAll("[data-theme]").forEach(d => d.onclick = () => post({ cmd: "set", theme: d.dataset.theme, look: lookOf(d.dataset.theme) }));
+  }
+
+  // ---- import helpers ----
+  function readFile(f, cb) {
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { alert("That file is too large."); return; }
+    const r = new FileReader(); r.onload = () => cb(String(r.result || "")); r.readAsText(f);
+  }
+  function parseBookmarksHtml(txt) {
+    const doc = new DOMParser().parseFromString(txt, "text/html"), out = [];
+    doc.querySelectorAll("a[href]").forEach(a => {
+      const url = a.getAttribute("href") || "";
+      if (!/^https?:\/\//i.test(url)) return;
+      let folder = "", dl = a.closest("dl");
+      while (dl && !folder) {
+        const h = (dl.previousElementSibling && dl.previousElementSibling.tagName === "H3") ? dl.previousElementSibling
+          : (dl.parentElement && dl.parentElement.querySelector(":scope > h3"));
+        if (h) folder = h.textContent.trim();
+        dl = dl.parentElement ? dl.parentElement.closest("dl") : null;
+      }
+      out.push({ title: (a.textContent || "").trim(), url, folder });
+    });
+    return out.slice(0, 5000);
+  }
+  function parseCsv(txt) {
+    const rows = []; let row = [], cur = "", q = false;
+    for (let i = 0; i < txt.length; i++) {
+      const c = txt[i];
+      if (q) { if (c === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === ",") { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && txt[i + 1] === "\n") i++; row.push(cur); cur = ""; if (row.some(x => x !== "")) rows.push(row); row = []; }
+      else cur += c;
+    }
+    row.push(cur); if (row.some(x => x !== "")) rows.push(row);
+    return rows;
+  }
+  function parsePasswordCsv(txt) {
+    const rows = parseCsv(txt.replace(/^\uFEFF/, "")); if (rows.length < 2) return [];
+    const h = rows[0].map(x => x.trim().toLowerCase());
+    const col = (names) => h.findIndex(x => names.includes(x));
+    const iu = col(["url", "login_uri", "origin", "website"]), in_ = col(["username", "login_username", "user"]), ip = col(["password", "login_password"]);
+    if (iu < 0 || ip < 0) return [];
+    return rows.slice(1, 2001).map(r => ({ url: r[iu] || "", username: in_ >= 0 ? (r[in_] || "") : "", password: r[ip] || "" })).filter(x => x.password);
+  }
+
+  // ---- command palette (Ctrl+K) ----
+  const CMDS = [["themes", "Themes and animations"], ["mute_all", "Mute or unmute all tabs"], ["print", "Print or save as PDF"], ["reading", "Reading list"], ["reading_add", "Add this page to the reading list"], ["notes", "Fer Notes"], ["screenshot_area", "Screenshot an area"], ["scripts", "Page scripts"], ["tab_search", "Search open tabs"], ["workspaces", "Workspaces"], ["sitedata", "Site settings"], ["newtab", "New tab"], ["private_tab", "New private tab"], ["reopen", "Reopen closed tab"], ["home", "Go home (Fer Corner)"],
+    ["bookmark", "Bookmark this page"], ["history", "History"], ["downloads", "Downloads"], ["bookmarks", "Bookmarks"], ["settings", "Settings"],
+    ["privacy", "Privacy and security"], ["control", "Fer Control"], ["cleaner", "Fer Cleaner"], ["passwords", "Passwords"], ["sites", "Sidebar sites"],
+    ["reader", "Reader mode"], ["dark", "Dark mode for this site"], ["screenshot", "Take a screenshot"], ["split", "Split view on/off"],
+    ["find", "Find in page"], ["lock_app", "Lock Ferrox"], ["reload", "Reload page"], ["focus_url", "Go to address bar"]];
+  const PANEL_ACTIONS = ["themes", "reading", "notes", "scripts", "workspaces", "sitedata", "history", "downloads", "bookmarks", "settings", "privacy", "control", "cleaner", "passwords", "sites"];
+  function runAction(a) {
+    if (a === "palette") openPalette();
+    else if (a === "tab_search") openPalette("tabs");
+    else if (PANEL_ACTIONS.includes(a)) { if (panel !== a) togglePanel(a); }
+    else if (a === "find") showFind();
+    else if (a === "focus_url") $("#url").focus();
+    else post({ cmd: "action", name: a });
+  }
+  const CTRL_PRESETS = [
+    { id: "gaming", name: "Gaming", tip: "Small RAM cap, quick sleep, bandwidth capped so games keep their network", ram_limit_mb: 2048, net_limit_kbps: 2048, idle_minutes: 5 },
+    { id: "work", name: "Work", tip: "No caps, tabs sleep after 30 minutes", ram_limit_mb: 0, net_limit_kbps: 0, idle_minutes: 30 },
+    { id: "battery", name: "Battery saver", tip: "Low RAM cap and tabs sleep after 5 minutes", ram_limit_mb: 1024, net_limit_kbps: 0, idle_minutes: 5 },
+  ];
+  const presetOn = (p, se) => se.ram_limit_mb === p.ram_limit_mb && se.net_limit_kbps === p.net_limit_kbps && se.idle_minutes === p.idle_minutes;
+  const pal = { open: false, items: [], sel: 0, mode: "" };
+  function paletteItems(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (pal.mode === "tabs") {
+      return (S.tabs || []).map(t => ({ label: (t.title || t.url || "Tab") + (t.hibernated ? "  (sleeping)" : ""), hint: hostOf(t.url) || "Fer Corner", hay: ((t.title || "") + " " + (t.url || "")).toLowerCase(), run: () => post({ cmd: "activate", id: t.id }) }))
+        .filter(i => words.every(w => i.hay.includes(w))).slice(0, 40);
+    }
+    const all = [];
+    CMDS.forEach(c => all.push({ label: c[1], hint: "Command", run: () => runAction(c[0]) }));
+    ((S.settings && S.settings.sidebar_sites) || []).forEach(x => all.push({ label: "Open " + x.name, hint: "Sidebar site", run: () => siteAction(x, null) }));
+    (S.tabs || []).forEach(t => all.push({ label: "Tab: " + (t.title || t.url), hint: "Switch", run: () => post({ cmd: "activate", id: t.id }) }));
+    return all.filter(i => words.every(w => i.label.toLowerCase().includes(w))).slice(0, 40);
+  }
+  function renderPalette() {
+    pal.items = paletteItems($("#palq").value);
+    if (pal.sel >= pal.items.length) pal.sel = 0;
+    $("#pallist").innerHTML = pal.items.map((it, i) => `<div class="pr ${i === pal.sel ? "sel" : ""}" data-i="${i}"><span>${esc(it.label)}</span><small>${esc(it.hint)}</small></div>`).join("") || `<div class="pr"><small>No match</small></div>`;
+    document.querySelectorAll("#pallist .pr[data-i]").forEach(d => d.onclick = () => choosePalette(+d.dataset.i));
+  }
+  function openPalette(mode) {
+    pal.mode = mode === "tabs" ? "tabs" : "";
+    $("#palq").placeholder = pal.mode ? "Search your open tabs" : "Type a command, site or tab";
+    pal.open = true; pal.sel = 0; $("#pal").classList.add("on"); $("#palq").value = "";
+    post({ cmd: "suggest_open", open: true }); renderPalette(); $("#palq").focus();
+  }
+  function closePalette() { if (!pal.open) return; pal.open = false; $("#pal").classList.remove("on"); post({ cmd: "suggest_open", open: false }); }
+  function choosePalette(i) { const it = pal.items[i]; closePalette(); if (it) it.run(); }
+  $("#palq").oninput = () => { pal.sel = 0; renderPalette(); };
+  $("#palq").onkeydown = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closePalette(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); pal.sel = Math.min(pal.items.length - 1, pal.sel + 1); renderPalette(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); pal.sel = Math.max(0, pal.sel - 1); renderPalette(); }
+    else if (e.key === "Enter") { e.preventDefault(); choosePalette(pal.sel); }
+  };
+  $("#pal").onclick = (e) => { if (e.target === $("#pal")) closePalette(); };
+
+  // ---- custom shortcut capture ----
+  function captureKey(action, msgEl, btn) {
+    btn.textContent = "Press the keys...";
+    const done = () => { window.removeEventListener("keydown", on, true); btn.textContent = "Press keys..."; };
+    const on = (e) => {
+      if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === "Escape") { done(); return; }
+      const combo = (e.ctrlKey || e.metaKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "") + (e.shiftKey ? "shift+" : "") + e.key.toLowerCase();
+      if (!/^(ctrl\+)?(alt\+)?(shift\+)?([a-z0-9]|f([1-9]|1[0-2]))$/.test(combo) || (!/f\d/.test(combo) && !/^(ctrl|alt)/.test(combo) && !/\+/.test(combo))) {
+        msgEl.textContent = "That key combination can't be used. Try Ctrl or Alt plus a letter, number or F key."; done(); return;
+      }
+      if (/^[a-z0-9]$/.test(combo)) { msgEl.textContent = "Add Ctrl, Alt or Shift so it doesn't block typing."; done(); return; }
+      done();
+      const list = ((S.settings && S.settings.custom_keys) || []).filter(k => k.combo !== combo).concat([{ combo, action }]);
+      post({ cmd: "keys_set", keys: list });
+    };
+    window.addEventListener("keydown", on, true);
+  }
+
+  // ---- main menu ----
+  const menu = { open: false };
+  // Settings groups, by card title.
+  const SET_CATS = {
+    Look: ["Theme", "Start page background", "Layout"],
+    Browsing: ["Browsing", "Steam", "Sidebar and video", "Startup", "Default browser"],
+    Search: ["Address bar suggestions", "Address bar shortcuts"],
+    Privacy: ["Privacy and security", "Passwords"],
+    "Import and backup": ["Switch from another browser", "Import", "Backup and restore"],
+    Updates: ["Updates", "Extensions (experimental)"],
+    Keys: ["Custom shortcuts", "Shortcuts"],
+  };
+  // Kept by the app: the toolbar (which owns the Menu) and the floating panel are separate web views.
+  const setCat = () => SET_CATS[(S.settings || {}).set_cat] ? S.settings.set_cat : "Look";
+  let setFind = "";
+  // Dots: what is new and not looked at yet.
+  const seen = {};
+  function news() {
+    const u = upd(), done = Math.max(0, ...(S.downloads || []).filter(d => d.done).map(d => d.id));
+    const now = { settings: updNews() ? u.st + u.version : "", downloads: done };
+    if (panel && panel in now && (panel !== "settings" || setCat() === "Updates")) seen[panel] = now[panel];
+    const dot = (k) => !!now[k] && seen[k] !== now[k];
+    return { updates: dot("settings"), passwords: !!S.pending, downloads: dot("downloads") || (S.dl_active || 0) > 0 };
+  }
+  // The main menu holds the everyday things; the rest is one step away in two lists.
+  function menuItems(which) {
+    const a = S.tabs.find(t => t.active) || {};
+    const z = Math.round((a.zoom || 1) * 100);
+    const act = (name) => () => runAction(name);
+    const pnl = (name) => () => { if (panel !== name) togglePanel(name); };
+    const sub = (l, name) => ({ l: l + "  \u203A", run: () => openMenu(menuItems(name)) });
+    const back = { l: "\u2039  Back", run: () => openMenu() };
+    if (which === "page") return [back, { sep: 1 },
+      { l: "Print or save as PDF", k: "Ctrl+P", run: act("print") }, { l: "Screenshot", run: act("screenshot") }, { l: "Screenshot an area", k: "Ctrl+Shift+S", run: act("screenshot_area") }, { sep: 1 },
+      { l: "Reader mode", k: "Alt+R", run: act("reader") }, { l: "Dark mode for this site", k: "Alt+D", run: act("dark") }, { l: "Site settings", run: pnl("sitedata") }, { sep: 1 },
+      { l: "Split view", run: act("split") }, { l: "Mute or unmute all tabs", run: act("mute_all") }, { l: "Add to reading list", run: act("reading_add") }];
+    if (which === "tools") return [back, { sep: 1 },
+      { l: "Search open tabs", k: "Ctrl+Shift+A", run: () => openPalette("tabs") }, { l: "Workspaces", run: pnl("workspaces") }, { l: "Reading list", run: pnl("reading") }, { l: "Sidebar sites", run: pnl("sites") }, { sep: 1 },
+      { l: "Fer Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
+    const n = news();
+    return [
+      { l: "New tab", k: "Ctrl+T", run: act("newtab") }, { l: "New private tab", k: "Ctrl+Shift+N", run: act("private_tab") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }, { sep: 1 },
+      { zoom: z }, { l: "Find in page", k: "Ctrl+F", run: act("find") }, sub("This page", "page"), { sep: 1 },
+      { l: "History", k: "Ctrl+H", run: pnl("history") }, { l: "Downloads", k: "Ctrl+J", d: n.downloads, run: pnl("downloads") }, { l: "Bookmarks", run: pnl("bookmarks") }, { l: "Passwords", d: n.passwords, run: pnl("passwords") }, { sep: 1 },
+      { l: "Fer Control", run: pnl("control") }, { l: "Fer Cleaner", run: pnl("cleaner") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"), { sep: 1 },
+      { l: "Themes", run: pnl("themes") }, { l: "Settings", run: pnl("settings") },
+      upd().st === "ready" ? { l: "Restart to update", d: true, run: () => post({ cmd: "update_restart" }) } : { l: upd().st === "available" ? "Update available..." : "Updates", d: n.updates, run: () => { post({ cmd: "set", set_cat: "Updates" }); pnl("settings")(); } }, { sep: 1 },
+      { l: "Exit", run: () => post({ cmd: "exit" }) },
+    ];
+  }
+  // The menu is drawn by Ferrox as its own window on top of the page, so the page keeps its full size.
+  let justClosed = null;
+  function openMenu(items, at, key) {
+    menu.open = true; menu.key = key || ""; menu.items = items || menuItems();
+    if (panel) { panel = null; renderPanel(); post({ cmd: "panel", open: false }); }
+    const cs = getComputedStyle(document.body), vars = {};
+    ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
+    if (document.body.classList.contains("mo")) vars.glide = "glide .2s ease-out";
+    if (at) vars.drop = "1";
+    post({ cmd: "menu_open", items: menu.items.map(it => it.sep ? { sep: 1 } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, d: it.d ? 1 : 0 }), vars, at });
+  }
+  function closeMenu() {
+    if (!menu.open) return;
+    menu.open = false; post({ cmd: "menu_close" }); menuShut();
+  }
+  $("#menubtn").onclick = (e) => { e.stopPropagation(); menu.open && !menu.key ? closeMenu() : openMenu(); };
+  const menuShut = () => document.querySelectorAll(".bm.open").forEach(d => d.classList.remove("open"));
+  document.addEventListener("mousedown", (e) => { justClosed = menu.open ? menu.key : null; if (menu.open && !$("#menubtn").contains(e.target)) closeMenu(); });
+  window.addEventListener("keydown", (e) => { if (menu.open && e.key === "Escape") closeMenu(); }, true);
+
+  function renderSide() {
+    const sd = S.side, on = !!sd;
+    const w = (S.settings && S.settings.side_panel_w) || 440;
+    document.documentElement.style.setProperty("--spW", w + "px");
+    // The side panel floats over the page; its header is its own overlay (made by the app).
+    $("#sphead").style.display = "none";
+    $("#sphandle").style.display = "none";
+    const pinned = !!(S.settings && S.settings.side_docked === true);
+    if (on) {
+      const cs = getComputedStyle(document.body), vars = {};
+      ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
+      const key = JSON.stringify(vars);
+      if (key !== headVarsSent) { headVarsSent = key; post({ cmd: "side_head_vars", vars }); }
+    }
+    $("#sppin").classList.toggle("on", pinned);
+    if (on) {
+      $("#spnm").textContent = sd.name || sd.site;
+      $("#splk").innerHTML = /^https:/.test(sd.url || "") ? "&#128274;" : "&#9888;";
+    }
+  }
+  function renderLock() {
+    const on = !!S.locked;
+    $("#lockscr").classList.toggle("on", on);
+    if (on) { $("#lkmsg").textContent = S.status || ""; if (document.activeElement !== $("#lkpw")) $("#lkpw").focus(); }
+  }
+
+  function applyLayout() {
+    const se = S.settings || {};
+    const sideW = se.show_sidebar === false ? 0 : 46;
+    const TAB_BAR = [20, 26, 32, 38, 46, 54, 64];
+    const sz = Math.max(0, Math.min(6, se.tab_size == null ? 2 : se.tab_size | 0));
+    const tabsH = se.show_tabbar === false ? 0 : TAB_BAR[sz];
+    { const pad = sz === 0 ? 2 : sz < 3 ? 4 : 6, th = TAB_BAR[sz] - pad, r = document.documentElement.style;
+      r.setProperty("--tabsH", TAB_BAR[sz] + "px"); r.setProperty("--tabPad", pad + "px"); r.setProperty("--tabH", th + "px");
+      r.setProperty("--tabFont", Math.max(10, Math.min(15, 8 + th * 0.17)).toFixed(1) + "px");
+      r.setProperty("--tabX", Math.max(1, (th - 18) / 2) + "px"); r.setProperty("--plus", Math.max(16, Math.min(34, th - 2)) + "px"); }
+    const TOOL_BAR = [30, 38, 48, 54, 60, 68, 78];
+    const barH = TOOL_BAR[sz], nb = Math.max(22, barH - 16);
+    document.documentElement.style.setProperty("--barH", barH + "px"); document.documentElement.style.setProperty("--nb", nb + "px");
+    document.documentElement.style.setProperty("--nbFont", Math.max(12, Math.min(22, nb * 0.5)).toFixed(1) + "px"); document.documentElement.style.setProperty("--urlFont", Math.max(11, Math.min(18, nb * 0.41)).toFixed(1) + "px");
+    const bmH = se.bookmarks_bar === false ? 0 : 32;
+    const root = document.documentElement.style;
+    root.setProperty("--sideW", sideW + "px");
+    root.setProperty("--topH", (tabsH + barH + bmH) + "px");
+    $("#side").style.display = sideW ? "flex" : "none";
+    $("#tabs").style.display = tabsH ? "flex" : "none";
+  }
+
+  function renderBmBar() {
+    const showBar = !(S.settings && S.settings.bookmarks_bar === false);
+    const el = $("#bmbar");
+    el.style.display = showBar ? "flex" : "none";
+    if (!showBar) return;
+    const bm = S.bookmarks || [];
+    const key = JSON.stringify(bm);
+    if (key === lastBm) return;
+    lastBm = key;
+    // A folder sits where its first bookmark is, so an imported bar keeps its order.
+    const done = new Set();
+    el.innerHTML = bm.length
+      ? bm.map(b => {
+          if (!b.folder) return `<div class="bm ${b.icon ? "ico" : ""}" data-go="${esc(b.url)}" title="${esc(b.title || b.url)}">${bmIcon(b)}<span>${esc(b.title || b.url)}</span></div>`;
+          if (done.has(b.folder)) return "";
+          done.add(b.folder);
+          return `<div class="bm fold" data-folder="${esc(b.folder)}"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 13 4.500H8.200L6.700 3H3a1.500 1.500 0 0 0-1.500 1.500z"/></svg><span>${esc(b.folder)}</span></div>`;
+        }).join("") + `<div class="bm" id="bmmore">&#187;</div>`
+      : `<span class="bmhint">Your bookmarks show here. Press Ctrl+D or click the star to add this page.</span>`;
+    el.querySelectorAll("[data-folder]").forEach(d => {
+      const open = () => bmDropdown(d, "f:" + d.dataset.folder, (S.bookmarks || []).filter(b => b.folder === d.dataset.folder).map(bmItem));
+      d.onclick = open;
+      d.onmouseenter = () => { if (menu.open && menu.key && menu.key !== "f:" + d.dataset.folder) open(); }; // slide along the folders
+    });
+    if ($("#bmmore")) $("#bmmore").onclick = () => bmDropdown($("#bmmore"), "more", [...el.querySelectorAll(".bm.off")].map(d => {
+      const b = d.dataset.go && bm.find(x => x.url === d.dataset.go);
+      return b ? bmItem(b) : { l: d.dataset.folder, u: "", f: "\u25B8", run: () => bmDropdown($("#bmmore"), "f:" + d.dataset.folder, (S.bookmarks || []).filter(x => x.folder === d.dataset.folder).map(bmItem)) };
+    }));
+    bmFit();
+    bindItems(el);
+    el.querySelectorAll("#bmbar [data-go]").forEach(d => d.onpointerdown = (e) => startDrag(e, d, bmDrop(d.dataset.go, "x")));
+    el.querySelectorAll("[data-folder]").forEach(d => d.oncontextmenu = (e) => { e.preventDefault(); openBmMenu({ type: "folder", name: d.dataset.folder }); });
+    el.querySelectorAll("[data-go]").forEach(d => d.oncontextmenu = (e) => { e.preventDefault(); openBmMenu({ type: "bm", url: d.dataset.go }); });
+    el.querySelectorAll("[data-go]").forEach(d => d.onauxclick = (e) => {
+      if (e.button === 1) { e.preventDefault(); post({ cmd: "new_tab", url: d.dataset.go }); }
+    });
+  }
+
+  const bmIcon = (b) => { const f = favicon(b.url), l = esc((b.title || hostOf(b.url) || "?").trim().charAt(0).toUpperCase());
+    return f ? f.replace(/onerror="[^"]*"/, `data-l="${l}" onerror="const i=document.createElement('i');i.className='fl';i.textContent=this.dataset.l;this.replaceWith(i)"`) : `<i class="fl">${l}</i>`; };
+  const bmItem = (b) => { let u = ""; try { u = new URL(b.url).origin + "/favicon.ico"; } catch (e) {}
+    return { l: b.title || b.url, u, t: b.url, run: (how) => how === "edit" ? openBmMenu({ type: "bm", url: b.url }) : post(how === "tab" ? { cmd: "new_tab", url: b.url } : { cmd: "navigate", text: b.url }) }; };
+  // The list under a folder (or under the >> button), drawn over the page like the Menu.
+  function bmDropdown(el, key, items) {
+    if (justClosed === key) { justClosed = null; return; } // the click that closed it
+    const urls = items.filter(i => i.t).map(i => i.t);
+    if (key !== "more" && urls.length > 1) items = [...items, { sep: 1 }, { l: `Open all (${urls.length})`, run: () => urls.slice(0, 30).forEach(u => post({ cmd: "new_tab", url: u })) }];
+    const r = el.getBoundingClientRect(), at = { x: Math.round(r.left), y: Math.round(r.bottom + 2), w: 320, h: items.reduce((h, i) => h + (i.sep ? 13 : 32), 14) };
+    openMenu(items, at, key);
+    document.querySelectorAll(".bm.open").forEach(d => d.classList.remove("open")); el.classList.add("open");
+  }
+  // Bookmarks that don't fit go behind the >> button.
+  function bmFit() {
+    const el = $("#bmbar"), more = $("#bmmore"); if (!more) return;
+    const all = [...el.querySelectorAll(".bm:not(#bmmore)")];
+    all.forEach(d => { d.classList.remove("off"); d.style.display = ""; }); more.style.display = "none";
+    const edge = el.getBoundingClientRect().right - 8;
+    if (!all.length || all[all.length - 1].getBoundingClientRect().right <= edge) return;
+    more.style.display = "";
+    all.forEach(d => { if (d.getBoundingClientRect().right > edge - 34) { d.classList.add("off"); } });
+    all.filter(d => d.classList.contains("off")).forEach(d => d.style.display = "none");
+  }
+  window.addEventListener("resize", () => bmFit());
+
+  // Drop rules for a dragged bookmark, in the bookmarks bar or in the Bookmarks panel.
+  function bmDrop(url, axis) {
+    return {
+      axis,
+      at: (x, y) => {
+        const t = under(x, y); if (!t) return null;
+        const f = t.closest("#bmbar [data-folder]"); if (f) return { el: f, cls: "dropIn", folder: f.dataset.folder };
+        const chip = t.closest("#panel [data-bmfilter]");
+        if (chip && chip.dataset.bmfilter !== "") return { el: chip, cls: "dropIn", folder: chip.dataset.bmfilter === "__none" ? "" : chip.dataset.bmfilter };
+        const o = t.closest("#bmbar [data-go], #panel .item[data-go]");
+        if (o && o.dataset.go !== url) {
+          const inBar = !!o.closest("#bmbar"), l = half(o, x, y, !inBar);
+          let before = "";
+          if (l) before = o.dataset.go;
+          else { const n = o.nextElementSibling; before = n && n.dataset && n.dataset.go ? n.dataset.go : ""; }
+          return { el: o, cls: inBar ? (l ? "dropL" : "dropR") : (l ? "dropT" : "dropB"), before, bar: inBar };
+        }
+        if (t.id === "bmbar") return { el: null, before: "", bar: true };
+        return null;
+      },
+      drop: (t) => {
+        if (t.folder !== undefined) post({ cmd: "bm_folder", url, folder: t.folder });
+        else post(t.bar ? { cmd: "bm_move", url, before: t.before, folder: "" } : { cmd: "bm_move", url, before: t.before });
+      }
+    };
+  }
+
+  function applyAppearance() {
+    const m = (S.settings && S.settings.appearance) || "dark", hr = new Date().getHours();
+    const light = m === "light" || (m === "windows" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) || (m === "time" && hr >= 7 && hr < 19);
+    const own = S.settings && S.settings.look && S.settings.look.bg; // full themes bring their own background
+    document.body.classList.toggle("light", !!light && !own);
+    if (S.settings) applyLook();
+  }
+  setInterval(applyAppearance, 60000);
+  if (window.matchMedia) { try { window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyAppearance); } catch (e) {} }
+  $("#zoombadge").onclick = () => post({ cmd: "shortcut", k: "zoom_reset" });
+
+  function render() {
+    applyAppearance();
+    { const a = S.tabs.find(t => t.active), zb = $("#zoombadge"), z = a ? Math.round((a.zoom || 1) * 100) : 100;
+      zb.style.display = z !== 100 ? "inline-block" : "none"; zb.textContent = z + "%";
+      const db = document.querySelector('[data-panel="downloads"]'); db.classList.toggle("busy", (S.dl_active || 0) > 0);
+      db.title = (S.dl_active || 0) > 0 ? S.dl_active + " download" + (S.dl_active > 1 ? "s" : "") + " in progress" : "Downloads (Ctrl+J)"; }
+    document.body.dataset.theme = (S.settings && S.settings.theme) || "crimson";
+    document.body.classList.toggle("noicons", !(S.settings && S.settings.toolbar_icons));
+    { const n = news(); $("#menubtn").classList.toggle("badge", upd().st === "ready" || n.updates || n.passwords || n.downloads); }
+    applyLayout(); renderSites(); renderSide(); renderTabs(); renderUrl(); renderBmBar(); renderPanel(); renderLock();
+    const sh = $("#shield"), on = !!(S.settings && S.settings.adblock);
+    sh.style.display = flag("show_shield") ? "" : "none";
+    sh.classList.toggle("off", !on);
+    sh.innerHTML = on ? `&#128737; ${fmtN(S.blocked)}` : `&#128737; off`;
+    sh.title = on
+      ? `Ad blocker is ON. It has blocked ${fmtN(S.blocked)} ad and tracker requests since Ferrox started (all tabs added together). Click for details and the on/off switch.`
+      : "Ad blocker is OFF. Click to turn it on.";
+    $("#status").textContent = S.status || "";
+    document.querySelector('[data-panel="settings"]').classList.toggle("badge", updNews());
+    $("#updbtn").style.display = upd().st === "ready" ? "" : "none";
+    const vv = S.vault || {};
+    const siteHas = !!(vv.unlocked && (S.logins || []).some(l => l.origin === vv.site_origin));
+    document.querySelector('[data-panel="passwords"]').classList.toggle("badge", !!S.pending || siteHas);
+  }
+
+  // Linux needs to be told which webview should receive the keyboard.
+  document.addEventListener("mousedown", () => post({ cmd: "focus_view", v: OV ? "panel" : "chrome" }), true);
+  document.addEventListener("mousedown", (e) => {
+    hideTabTip();
+    // Clicking anywhere in the main window (not on a panel button) closes an unlocked floating panel.
+    // The app decides (it knows which panel is really open), so a stale `panel` here can't make this miss.
+    if (!OV && !((S.settings || {}).panel_pinned === true) && !e.target.closest("[data-panel], #menubtn, #sug, #pal")) post({ cmd: "outside_click" });
+  }, true);
+  window.ferrox = {
+    state: (s) => {
+      S = s; document.documentElement.classList.toggle("linux", S.platform === "linux"); render();
+      if (OV) return;
+      const pk = S.pending ? S.pending.origin + "|" + S.pending.username : "";
+      if (pk && pk !== lastPending && panel !== "passwords") togglePanel("passwords");
+      lastPending = pk;
+      if (S.revision && !S.locked && S.settings.seen_rev < S.revision && !newsShown) {
+        newsShown = true; post({ cmd: "set", seen_rev: S.revision });
+        if (panel !== "whatsnew") togglePanel("whatsnew");
+      }
+    },
+    // Rust tells both copies which panel is open (null = closed).
+    hold: (on) => document.body.classList.toggle("hold", !!on),
+    panelSet: (name, ask) => {
+      if (OV && name && panel !== name) { const p = $("#panel"); p.classList.remove("glide"); void p.offsetWidth; p.classList.add("glide"); }
+      // A focused search box stops redraws, so let go of it when another panel opens.
+      if (panel !== (name || null) && document.activeElement && $("#panel").contains(document.activeElement)) document.activeElement.blur();
+      panel = name || null;
+      if (OV) {
+        panelEffects(panel);
+        if (ask) {
+          if (panel === "tabmenu" || panel === "bmmenu") {
+            try { const c = JSON.parse(ask); if (panel === "tabmenu") tabMenuId = +c.t || 0; else { bmMenu = c; folderArm = 0; } } catch (x) {}
+          } else askAi(ask);
+        }
+      }
+      lastHtml = ""; render();
+    },
+    history: (list) => {
+      D.history = list; lastHtml = "";
+      const h = $("#hlist");
+      if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
+    },
+    menuPick: (i, how) => { menu.open = false; menuShut(); justClosed = null; const it = (menu.items || [])[i]; if (it && it.run) it.run(how); },
+    menuClosed: () => { menu.open = false; menuShut(); },
+    habitsBody: (b) => { D.notes = b; lastHtml = ""; renderPanel(); },
+    impList: (list) => { D.imp = list; lastHtml = ""; renderPanel(); },
+    usBody: (b) => { usEdit = b; lastHtml = ""; renderPanel(); },
+    readingBody: (l) => { D.reading = l; lastHtml = ""; renderPanel(); },
+    findres: (n, i) => { $("#fcount").textContent = $("#fq").value ? (n ? i + " of " + n : "No match") : ""; },
+    pwHealth: (r) => { D.health = r; lastHtml = ""; renderPanel(); },
+    // Commands sent from Rust (shortcuts pressed inside a page).
+    cmd: (name) => {
+      if (name === "focus_url") { $("#url").focus(); }
+      else if (name === "find") { showFind(); }
+      else if (name === "palette") { openPalette(); }
+      else if (name === "tab_search") { openPalette("tabs"); }
+      else if (PANEL_ACTIONS.includes(name)) { if (panel !== name) togglePanel(name); }
+    },
+  };
+  if (OV) {
+    window.ferrox.state(window.__ovState);
+    window.ferrox.panelSet(window.__ovPanel, window.__ovAsk);
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel && !(document.activeElement && document.activeElement.tagName === "SELECT")) togglePanel(panel); });
+  }
+  post({ cmd: "tz", min: -new Date().getTimezoneOffset() });
+  setInterval(() => post({ cmd: "tz", min: -new Date().getTimezoneOffset() }), 3600000);
+  post({ cmd: "ready" });
+</script>
+</body>
+</html>

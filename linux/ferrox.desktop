@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrox
+GenericName=Web Browser
+Comment=A fast, lightweight browser built with Rust
+Exec=@EXEC@ %U
+Icon=ferrox
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
