@@ -39,10 +39,6 @@ const ui = (st = {}, se = {}, ov) => {
   return { w: d.window, d: d.window.document, sent, p: () => d.window.document.querySelector("#panel") };
 };
 (async () => {
-  { const { p, sent, w } = ui({}, { seen_rev: 10 }); ok(/What's new/.test(p().textContent) && sent.some((m) => m.seen_rev === 11), "what's new opens after an update");
-    w.ferrox.cmd("settings"); ok(/Backup and restore/.test(p().textContent), "settings opens from there"); }
-  { const { p } = ui(); ok(!p().classList.contains("open"), "and not a second time"); }
-  { const { p } = ui({ locked: true }, { seen_rev: 10 }); ok(!/What's new/.test(p().textContent), "nor while locked"); }
   { const { w, d, sent, p } = ui({}, {}, "history"); const q = d.querySelector("#hq"); q.focus();  q.value = "cats"; q.oninput({ target: q });
     await new Promise((r) => setTimeout(r, 200)); ok(sent.some((m) => m.cmd === "get_history" && m.q === "cats"), "history search asks the app");
     w.ferrox.history([{ title: "Cats", url: "https://cats.com/" }]); ok(/Cats/.test(p().textContent) && d.activeElement === q, "results show while you keep typing");

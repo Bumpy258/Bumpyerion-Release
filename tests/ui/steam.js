@@ -26,7 +26,7 @@ const rss = (...t) => "<rss><channel>" + t.map((x, i) => `<item><title>${x}</tit
   const c2 = corner("2026-12-24T21:00:00Z", null, () => "<html>not json", { events: "https://raw.githubusercontent.com/a/b/main/events.json" }); await wait(); ok(/Winter Sale/.test(c2.d.querySelector(".ev").textContent), "a broken answer changes nothing");
 }
 {
-  const c = corner("2026-12-24T21:00:00Z"); ok(c.order().slice(0, 4).join() === "events,dial,gamenews,specials" && !c.order().includes("games"), "new order, no games list");
+  const c = corner("2026-12-24T21:00:00Z"); ok(c.order().slice(0, 4).join() === "events,dial,gamenews,specials" && !c.order().includes("followed"), "new order, no games list");
   ok(!c.asked.length, "waits to hear which games are here");
   const p = corner("2026-12-24T21:00:00Z", { v: 3, gamenews: { sources: ["mygames"], count: 12, block: ["war", "big sale"] } }, (u) => /\/10\//.test(u) ? rss("Patch 1", "Studio hit by lawsuit", "Warframe crossover", "War begins", "Big SALE!", "Patch 2", "Patch 3") : rss("Other " + (u.match(/app\/(\d+)/) || [])[1]));
   p.w.__games(Array.from({ length: 9 }, (_, i) => ({ id: 10 + i, name: "G" + i, last: 0 }))); await wait();
@@ -37,6 +37,8 @@ const rss = (...t) => "<rss><channel>" + t.map((x, i) => `<item><title>${x}</tit
   const n = corner("2026-12-24T21:00:00Z"); n.w.__games([]); ok(n.asked.length === 4 && n.asked[0].includes("/730/"), "popular games without Steam");
   const old = corner("2026-12-24T21:00:00Z", { v: 2, order: ["sound", "stores", "dial", "games", "specials", "giveaways", "news", "gamenews"], off: ["news", "gamenews", "sound"], gamenews: { sources: ["pcgamer"], count: 4 } });
   ok(old.order().join() === "events,stores,dial,gamenews,specials,giveaways", "an older setup is brought over once: " + old.order()); old.w.__games([]); ok(!old.asked.some((u) => /pcgamer/.test(u)), "other sites start off");
+  const f = corner("2026-12-24T21:00:00Z", { v: 3, order: ["dial", "events"] }); f.w.__followed([{ id: 440, name: "<b>Team</b>", price: "$4.99", percent: 50 }]);
+  ok(f.order().slice(0, 3).join() === "dial,followed,events" && /<b>Team<\/b>-50%\$4\.99/.test(f.d.querySelector('[data-id="followed"]').textContent) && f.d.querySelector('[data-id="followed"] a').href.endsWith("/app/440/"), "followed games right after Speed Dial, as plain text"); f.w.__followed([]); ok(!f.order().includes("followed"), "gone when nothing is followed");
   const own = corner("2026-12-24T21:00:00Z", { v: 3, order: ["stores", "dial"], off: ["events"] }); ok(own.order()[0] === "stores" && !own.order().includes("events"), "after that your own order stays");
 }
 {

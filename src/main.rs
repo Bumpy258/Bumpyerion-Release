@@ -75,6 +75,14 @@ fn default_update_repo() -> String {
 }
 
 const UI_HTML: &str = include_str!("ui.html");
+/// The "What's new" list. GitHub makes the release notes from the same file.
+const NEWS: &str = include_str!("../news.json");
+/// Panels that open as a card in the middle of the window.
+const BIG_PANELS: [&str; 2] = ["whatsnew", "welcome"];
+
+fn ui_html() -> String {
+    UI_HTML.replace("\"__NEWS__\"", NEWS)
+}
 const CORNER_HTML: &str = include_str!("corner.html");
 
 /// Injected into the top frame of every tab: forwards browser shortcuts that
@@ -91,6 +99,7 @@ button:hover{background:var(--bg3,#1c1c27);color:var(--fg,#e8e8f0)}
 button.on{color:var(--accent,#ff2d55)}
 #keep{filter:grayscale(1);opacity:.55}#keep.on{filter:none;opacity:1;background:var(--bg3,#1c1c27)}
 </style><div id="h"><span id="lk"></span><span id="nm"></span>
+<button id="mute"></button>
 <button id="keep">&#129504;</button>
 <button id="pin" title="Pin: dock the panel, shrink the page and keep it open">&#128204;</button>
 <button id="reload" title="Reload">&#10227;</button>
@@ -104,10 +113,11 @@ button.on{color:var(--accent,#ff2d55)}
     var v = String(D.vars[k]);
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
   });
-  ['keep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
+  ['mute', 'keep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
   window.__set = function (s) {
     document.getElementById('nm').textContent = String(s.name || '');
     document.getElementById('lk').textContent = s.lock ? '\uD83D\uDD12' : '\u26A0';
+    var mu = document.getElementById('mute'); mu.textContent = s.muted ? '\uD83D\uDD07' : '\uD83D\uDD0A'; mu.title = s.muted ? 'Muted. Click for sound.' : 'Mute this panel';
     var kp = document.getElementById('keep');
     kp.classList.toggle('on', !!s.keep);
     kp.title = s.keep ? 'Stays loaded after closing: chats stay connected and sound keeps playing, but it uses memory. Click to unload it on close.' : 'Unloads when closed, to save memory. Click to keep it loaded in the background.';
@@ -1258,6 +1268,10 @@ struct App {
     toast_act: Option<alerts::Go>,
     /// Pop-ups waiting for their turn.
     notes: Vec<alerts::Note>,
+    /// The version whose news was seen before this start.
+    news_from: u32,
+    /// Very first start: show the welcome tour once the window is up.
+    tour: bool,
     alerts: alerts::Alerts,
     /// Installed Steam games, last played first: names for game mode, and whose news to show.
     games: Vec<steam::Game>,
@@ -1356,7 +1370,7 @@ impl App {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         // Big panels float over the page (like the Menu); only small chrome-only menus still dock.
-        let panel = if self.panel_open && (self.panel_local || self.settings.panel_pinned) { PANEL_W } else { 0.0 };
+        let panel = if self.panel_open && (self.panel_local || self.settings.panel_pinned && !self.big_panel()) { PANEL_W } else { 0.0 };
         let top = self.top_h();
         let spw = self.side_panel_w();
         // The side panel floats over the page unless it is pinned, then the page makes room for it.
@@ -1477,7 +1491,8 @@ impl App {
                 "name": if s.name.is_empty() { s.site.clone() } else { s.name.clone() },
                 "lock": s.url.starts_with("https:"),
                 "pinned": self.settings.side_docked,
-                "keep": self.settings.keep_sites.contains(&s.site)
+                "keep": self.settings.keep_sites.contains(&s.site),
+                "muted": self.settings.muted_panels.contains(&s.site)
             });
             let _ = h.evaluate_script(&format!("window.__set && window.__set({body})"));
         }
@@ -1500,6 +1515,21 @@ impl App {
                 self.set_status(if on { format!("{name} stays loaded after closing (uses memory)") } else { format!("{name} unloads when you close it") });
                 self.push_head();
                 self.push_state();
+                return;
+            }
+            Some("mute") => {
+                let Some(s) = &self.side else { return };
+                let list = &mut self.settings.muted_panels;
+                let on = !list.contains(&s.site);
+                list.retain(|x| *x != s.site);
+                if on {
+                    list.push(s.site.clone());
+                    let extra = list.len().saturating_sub(50);
+                    list.drain(..extra);
+                }
+                mute_view(&s.view, on);
+                self.settings.save();
+                self.push_head();
                 return;
             }
             Some("pin") => {
@@ -2391,6 +2421,19 @@ impl App {
         }
     }
 
+    /// Tell open start pages which games are followed.
+    fn push_followed(&self) {
+        let js = format!("window.__followed && window.__followed({})", serde_json::json!(self.alerts.games));
+        for v in self.tabs.iter().filter(|t| t.url.is_empty()).filter_map(|t| t.view.as_ref()) {
+            let _ = v.evaluate_script(&js);
+        }
+    }
+
+    fn save_alerts(&self) {
+        store::save_json("alerts.json", &self.alerts);
+        self.push_followed();
+    }
+
     fn sync_allow(&self) {
         let hosts: Vec<String> = self
             .settings
@@ -2873,6 +2916,10 @@ impl App {
         self.show_toast(note);
     }
 
+    fn show_panel(&mut self, name: &str) {
+        self.on_ipc(&serde_json::json!({ "cmd": "panel", "open": true, "name": name }).to_string());
+    }
+
     /// The next waiting note, when nothing else is on screen.
     fn next_note(&mut self) {
         if self.toast_view.is_none() && !self.notes.is_empty() && !self.hold && !self.locked {
@@ -3022,6 +3069,9 @@ impl App {
         let id = SIDE_BASE + self.side_seq;
         match self.make_view(id, url, false, self.side_rect()) {
             Ok(v) => {
+                if self.settings.muted_panels.iter().any(|x| x == url) {
+                    mute_view(&v, true);
+                }
                 let _ = v.focus();
                 self.side = Some(SideState {
                     view: v,
@@ -3376,6 +3426,7 @@ impl App {
             "ext_on": self.ext,
             "upd": self.upd,
             "followed": self.alerts.games,
+            "news_from": self.news_from,
             "game": self.game.as_ref().map(|g| &g.1),
             "split": self.split,
             "closed_n": self.closed.len(),
@@ -3409,7 +3460,10 @@ impl App {
     /// Closes the right-hand panel if it is not pinned. Used for clicks on the page, on the top bar,
     /// and when the window loses focus, so the app (not the page script) decides.
     fn close_unpinned_panel(&mut self) {
-        if self.panel_open && !self.panel_local && !self.settings.panel_pinned {
+        if self.panel_name == "welcome" {
+            return; // only its own buttons close the tour, not a stray click
+        }
+        if self.panel_open && !self.panel_local && (!self.settings.panel_pinned || self.big_panel()) {
             self.panel_open = false;
             self.panel_view = None;
             self.focused.clear();
@@ -3426,7 +3480,17 @@ impl App {
         }
     }
 
+    fn big_panel(&self) -> bool {
+        BIG_PANELS.contains(&self.panel_name.as_str())
+    }
+
     fn panel_rect(&self) -> Rect {
+        if self.big_panel() {
+            let (x, y, w, h) = self.page_geom();
+            let tall = if self.panel_name == "welcome" { 420.0_f64 } else { 600.0 };
+            let (cw, ch) = (640.0_f64.min(w - 24.0), tall.min(h - 24.0));
+            return Self::mk_rect(x + (w - cw) / 2.0, y + (h - ch) / 2.0, cw, ch);
+        }
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         let top = self.top_h();
@@ -3450,7 +3514,7 @@ impl App {
         let view = new_view(self.ext)
             .with_bounds(self.panel_rect())
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
-            .with_html(UI_HTML)
+            .with_html(ui_html())
             .with_initialization_script_for_main_only(init, true)
             .with_ipc_handler(move |req| {
                 let _ = ev.send_event(UserEvent::Ipc(req.body().to_string()));
@@ -3497,7 +3561,7 @@ impl App {
             if k == "follow" {
                 let name = msg["n"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(&title).to_string();
                 let on = self.alerts.toggle(app, &name);
-                store::save_json("alerts.json", &self.alerts);
+                self.save_alerts();
                 self.set_status(if on { "You'll hear about it when this game goes on sale" } else { "Sale alert off for this game" });
                 self.push_state();
                 if on {
@@ -3609,10 +3673,17 @@ impl App {
             // Any page can send this message; only the start page knows the token.
             if msg["t"].as_str() == Some(self.corner_token.as_str()) {
                 self.send_dial(id);
+                self.push_followed();
                 let ev = self.events.clone();
                 std::thread::spawn(move || {
                     let _ = ev.send_event(UserEvent::Games(id, steam::games()));
                 });
+            }
+            return;
+        }
+        if k == "unfollow" {
+            if self.is_corner(id) && msg["t"].as_str() == Some(self.corner_token.as_str()) {
+                self.on_ipc(&serde_json::json!({ "cmd": "unfollow", "id": msg["id"] }).to_string());
             }
             return;
         }
@@ -3943,7 +4014,7 @@ impl App {
             "unfollow" => {
                 let id = msg["id"].as_u64().unwrap_or(0) as u32;
                 self.alerts.games.retain(|g| g.id != id);
-                store::save_json("alerts.json", &self.alerts);
+                self.save_alerts();
                 self.push_state();
             }
             "update_restart" => {
@@ -4986,6 +5057,10 @@ impl App {
         }
         self.maybe_toast();
         self.next_note();
+        if self.tour && self.ticks >= 2 && !self.locked {
+            self.tour = false;
+            self.show_panel("welcome");
+        }
         // Shortly after starting, then every three hours.
         if self.ticks % (3 * 3600) == 40 && self.game.is_none() {
             self.check_alerts();
@@ -5146,6 +5221,26 @@ fn percent_encode(s: &str) -> String {
     }
     out
 }
+
+/// Mute everything a webview plays, also sounds that are not on the page as a player (chat pings).
+#[cfg(windows)]
+fn mute_view(v: &WebView, on: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    if let Ok(w) = v.webview().cast::<ICoreWebView2_8>() {
+        let _ = unsafe { w.SetIsMuted(on) };
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn mute_view(v: &WebView, on: bool) {
+    use webkit2gtk::WebViewExt;
+    wry::WebViewExtUnix::webview(v).set_is_muted(on);
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn mute_view(_v: &WebView, _on: bool) {}
 
 /// Move a webview in front of the others in the window, without giving it the keyboard.
 #[cfg(windows)]
@@ -5630,6 +5725,8 @@ fn main() -> wry::Result<()> {
     if first_run {
         settings.seen_rev = revision(); // "What's new" is for people who update
     }
+    let news_from = settings.seen_rev.min(revision());
+    settings.seen_rev = revision();
     // Extensions can break the web engine. If the last start with them never finished, turn them off.
     let ext_mark = store::config_dir().join("extensions-starting");
     if ext_mark.exists() {
@@ -5687,7 +5784,7 @@ fn main() -> wry::Result<()> {
             host: "127.0.0.1".into(),
             port: proxy_port.to_string(),
         }))
-        .with_html(UI_HTML)
+        .with_html(ui_html())
         .with_ipc_handler(move |req| {
             let _ = ipc_events.send_event(UserEvent::Ipc(req.body().to_string()));
         })
@@ -5784,11 +5881,18 @@ fn main() -> wry::Result<()> {
         toast_view: None,
         toast_for: String::new(),
         toast_act: None,
-        notes: if crashed {
-            vec![alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings }]
-        } else {
-            Vec::new()
+        notes: {
+            let mut n = Vec::new();
+            if crashed {
+                n.push(alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings });
+            }
+            if news_from < revision() {
+                n.push(alerts::Note { title: format!("Updated to v{}", full_version()), text: "Ferrox has something new for you.".into(), go: "See what's new", no: "Close", act: alerts::Go::WhatsNew });
+            }
+            n
         },
+        news_from,
+        tour: first_run,
         alerts: store::load_json("alerts.json"),
         games: Vec::new(),
         game: None,
@@ -6156,6 +6260,7 @@ fn main() -> wry::Result<()> {
                             app.push_state();
                             app.chrome_cmd("settings");
                         }
+                        Some(alerts::Go::WhatsNew) if yes => app.show_panel("whatsnew"),
                         Some(alerts::Go::Update) if yes => {
                             let cmd = if app.upd.st == "ready" { "update_restart" } else { "update_get" };
                             app.on_ipc(&serde_json::json!({ "cmd": cmd }).to_string());
@@ -6173,7 +6278,7 @@ fn main() -> wry::Result<()> {
                     let stores = app.settings.free_alerts.clone();
                     app.notes.extend(app.alerts.free(&free, &stores));
                     app.notes.truncate(5);
-                    store::save_json("alerts.json", &app.alerts);
+                    app.save_alerts();
                     app.push_state();
                 }
                 UserEvent::Back(Some(v)) => {

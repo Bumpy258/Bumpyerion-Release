@@ -36,6 +36,7 @@ pub enum Go {
     /// Open this page; empty: a start page.
     Page(String),
     Settings,
+    WhatsNew,
     Update,
     /// Let this download replace the older file with the same name.
     Replace(u32),

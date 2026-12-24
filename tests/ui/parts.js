@@ -1,6 +1,8 @@
 // Loads the pages and page scripts straight from src/, so the tests always check the current code.
 const fs = require("fs"), path = require("path");
-const src = (f) => fs.readFileSync(path.join(__dirname, "../../src", f), "utf8").replace('"__EVENTS__"', f === "corner.html" ? () => fs.readFileSync(path.join(__dirname, "../../events.json"), "utf8") : '"__EVENTS__"');
+const top = (f) => fs.readFileSync(path.join(__dirname, "../..", f), "utf8");
+const src = (f) => fs.readFileSync(path.join(__dirname, "../../src", f), "utf8")
+  .replace('"__EVENTS__"', (m) => (f === "corner.html" ? top("events.json") : m)).replace('"__NEWS__"', (m) => (f === "ui.html" ? top("news.json") : m));
 const main = src("main.rs");
 const embedded = (name) => main.split(`const ${name}: &str = r#"`)[1].split('"#;')[0];
 const fill = (s, v) => s.replace(/__([A-Z]+)__/g, (m, k) => (k in v ? v[k] : m));
@@ -14,4 +16,4 @@ const parts = {
   "shot.html": () => embedded("SHOT_HTML"),
   "ui_script.js": () => src("ui.html").split("<script>")[1].split("</script>")[0],
 };
-module.exports = { src, part: (n) => parts[n]() };
+module.exports = { src, top, part: (n) => parts[n]() };

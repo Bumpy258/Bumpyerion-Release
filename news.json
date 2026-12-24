@@ -1,0 +1,40 @@
+[
+  { "v": "0.2.0.21", "date": "December 24, 2026", "items": [
+    ["new", "✨", "A better What's new", "Sorted by version, with what you missed on top and buttons that take you there."],
+    ["new", "👋", "Welcome tour", "New people get four quick steps: theme, bookmarks, sidebar apps and default browser.", "welcome"],
+    ["new", "🔔", "Followed games on the start page", "The games you follow, with their price and sale."],
+    ["new", "🔇", "Mute a side panel", "The speaker button on the panel's top bar. Ferrox remembers it for that app."]
+  ] },
+  { "v": "0.2.0.20", "date": "December 24, 2026", "items": [
+    ["fixed", "📌", "Side panels stay in front", "Discord and other panels with the brain button on no longer open behind the page."]
+  ] },
+  { "v": "0.2.0.19", "date": "December 24, 2026", "items": [
+    ["new", "⬇️", "Replace or keep both", "Ferrox asks when a download has the same name as a file you have.", "settings:Browsing"],
+    ["new", "🗑️", "Deleted files are marked", "The Downloads list shows when a file is gone, with a button to download it again.", "downloads"],
+    ["fixed", "🗂️", "No more empty tabs", "A link that only starts a download takes you back to the page you were on."]
+  ] },
+  { "v": "0.2.0.18", "date": "December 24, 2026", "items": [
+    ["new", "🔔", "Sale alerts", "Press \"Tell me when on sale\" on a game's Steam page and get a pop-up when the price drops."],
+    ["new", "🎁", "Free game alerts", "A pop-up when a new game is free to keep. Pick your stores.", "settings:Browsing"],
+    ["better", "🙏", "Pray to Gabe", "Bigger messages on the start page. Click for the next one, or add your own in Customize."],
+    ["new", "⏪", "Go back one version", "If an update is bad, this puts the last version back.", "settings:Updates"],
+    ["new", "🩹", "Problem report", "If Ferrox crashes, it can save a report for you to send. Nothing is sent by itself.", "settings:Updates"],
+    ["better", "⚡", "Faster start page on Windows", "News and prices load without starting PowerShell."]
+  ] },
+  { "v": "0.2.0.17", "date": "December 24, 2026", "items": [
+    ["fixed", "🔑", "Sign-in windows work", "Sign in with Google and similar buttons open a small window that closes by itself."]
+  ] },
+  { "v": "0.2.0.16", "date": "December 24, 2026", "items": [
+    ["new", "🎄", "Steam events", "The start page shows the current Steam sale with a countdown, and the next one."],
+    ["better", "📰", "Game news you can use", "Official updates from the games you play, plus your own list of blocked words."],
+    ["better", "🔴", "Dots in the Menu", "They show an update, a password to save or a download."]
+  ] },
+  { "v": "0.2.0.15", "date": "December 24, 2026", "items": [
+    ["new", "🎮", "Game mode", "When a Steam game starts, tabs sleep and Ferrox uses less internet.", "control"],
+    ["new", "🛠️", "Steam page helpers", "Price history, best price, reviews, Deck and Linux support on game pages.", "settings:Browsing"]
+  ] },
+  { "v": "0.2.0.14", "date": "December 24, 2026", "items": [
+    ["better", "🧭", "Shorter Menu and Settings", "The everyday things first, groups in Settings, and a search box.", "settings:Look"],
+    ["new", "🎨", "Animated themes", "Neon City, Code Rain, Frutiger Aero and more, or make your own.", "themes"]
+  ] }
+]

@@ -281,12 +281,19 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - Every page and panel is its own window, and a new one starts in front of the others. `restack()` puts them back in order (page, side panel, its header, panels, menu, pop-up) after a page is created, shown or focused and when a kept panel comes back. A new floating view must be added to its list.
 - `tests/windows/panel_order.ps1` checks the order with the real program on GitHub.
 
+## v0.2.0.21: What's new and the welcome tour
+
+- **`news.json`** is the one list of changes: Ferrox shows it (`"__NEWS__"` in `src/ui.html`) and GitHub makes the release notes from its first entry. Each line: label (new, better, fixed), icon, title, text, and where "Try it" goes (a panel, or `settings:Group`).
+- `BIG_PANELS` open as a card in the middle: What's new, and the welcome tour on the very first start.
+- **Mute** on a side panel uses the web engine's own mute, so it also covers sounds that aren't a player on the page. Remembered in `muted_panels`.
+- **Games you follow** is a start page section (`v: 4` in the setup adds it once).
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
 
 
-Change `revision.txt` and `NOTES.md` on `main`. GitHub Actions (`.github/workflows/release.yml`) tests and builds both systems and makes a draft release. Publish the draft to send it to everyone. If that version is already out, it makes a `-test` draft instead.
+Change `revision.txt` and add the version on top of `news.json` on `main`. GitHub Actions (`.github/workflows/release.yml`) tests and builds both systems and makes a draft release. Publish the draft to send it to everyone. If that version is already out, it makes a `-test` draft instead.
 
 ## Tests
 

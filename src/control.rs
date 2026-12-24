@@ -357,6 +357,8 @@ pub struct Settings {
     pub side_keep: bool,
     /// Side-panel sites that stay loaded after closing (the memory button on the panel).
     pub keep_sites: Vec<String>,
+    /// Side panels that were muted with their speaker button.
+    pub muted_panels: Vec<String>,
     /// Use Ferrox's own picture-in-picture window (captions, see-through).
     pub pip_window: bool,
     pub pip_cc: bool,
@@ -461,6 +463,7 @@ impl Default for Settings {
             toolbar_icons: false,
             side_keep: false,
             keep_sites: Vec::new(),
+            muted_panels: Vec::new(),
             pip_window: false,
             pip_cc: true,
             pip_cc_size: 2,

@@ -79,6 +79,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2).$(tr -d '[:space:]' < revision.txt)"
+          # The notes come from news.json, the same list Ferrox shows.
+          python3 - "$v" > NOTES.md <<'PY'
+          import json, sys
+          top = json.load(open("news.json"))[0]
+          if "v" + top["v"] != sys.argv[1]: sys.exit("news.json starts with " + top["v"])
+          for key, title in (("new", "New"), ("better", "Better"), ("fixed", "Fixed")):
+              items = [i for i in top["items"] if i[0] == key]
+              if items: print(f"**{title}**\n" + "\n".join(f"- {i[1]} **{i[2]}:** {i[3]}" for i in items) + "\n")
+          PY
           extra=""
           # Already released: this is only a test build. A pre-release is never offered as an update.
           if gh release view "$v" >/dev/null 2>&1; then v="$v-test"; extra="--prerelease"; fi

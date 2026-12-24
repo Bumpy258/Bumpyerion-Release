@@ -142,7 +142,7 @@
   };
   var COLORS = ["", "gold", "crimson", "ice", "green", "purple"];
   var ACCENTS = { crimson: "#ff2d55", gold: "#ffc83d", ice: "#4cc9f0", green: "#3ddc84", purple: "#b06cff" };
-  var TITLES = { dial: "Speed Dial", stores: "Game stores", events: "Steam events", specials: "Steam deals", giveaways: "Free game giveaways", news: "News", gamenews: "Game news", sound: "Ambient sound" };
+  var TITLES = { dial: "Speed Dial", stores: "Game stores", events: "Steam events", followed: "Games you follow", specials: "Steam deals", giveaways: "Free game giveaways", news: "News", gamenews: "Game news", sound: "Ambient sound" };
   var STORE0 = [
     ["steam", "Steam", "https://store.steampowered.com", "Store and specials", "gold", true],
     ["epic", "Epic Games", "https://store.epicgames.com/free-games", "Free games of the week", "", false],
@@ -157,8 +157,8 @@
   ];
   function defaults() {
     return {
-      v: 3,
-      order: ["events", "dial", "gamenews", "specials", "giveaways", "stores", "news", "sound"],
+      v: 4,
+      order: ["events", "dial", "followed", "gamenews", "specials", "giveaways", "stores", "news", "sound"],
       off: ["news"], memes: true, myMemes: [],
       stores: STORE0.map(function (s, i) { return { id: s[0], name: s[1], url: s[2], desc: s[3], color: s[4], pinned: s[5], off: i >= 6 }; }),
       dialOff: [],
@@ -184,6 +184,9 @@
       out.order = out.order.filter(function (x) { return top.indexOf(x) < 0; });
       out.order.splice(out.order.indexOf("dial") + 1, 0, "gamenews", "specials"); out.order.unshift("events");
       out.off = out.off.filter(function (x) { return top.indexOf(x) < 0; });
+    }
+    if (Array.isArray(c.order) && !(c.v >= 4)) { // new in v0.2.0.21
+      out.order = out.order.filter(function (x) { return x !== "followed"; }); out.order.splice(out.order.indexOf("dial") + 1, 0, "followed");
     }
     out.memes = c.memes !== false;
     if (Array.isArray(c.myMemes)) out.myMemes = c.myMemes.slice(0, 30).map(function (t) { return str(t, 120); }).filter(Boolean);
@@ -220,7 +223,7 @@
     }
     return out;
   }
-  var cfg = defaults(), edit = false, dialItems = [], storeForm = null, resetArm = false, steamTab = "specials", games = null; // null: not told yet
+  var cfg = defaults(), edit = false, dialItems = [], storeForm = null, resetArm = false, steamTab = "specials", games = null, followed = []; // null: not told yet
   var feedMem = {}, pending = {}, giveMem = null;
   function save() { send({ k: "corner_save", cfg: JSON.stringify(cfg) }); }
 
@@ -402,6 +405,14 @@
         box.appendChild(w);
       });
       if (edit) box.appendChild(el("a", { cls: "tile", href: "#", onclick: function (e) { e.preventDefault(); storeForm = { id: "", name: "", url: "https://", desc: "", color: "", pinned: false, custom: true }; render(); } }, [el("b", { text: "+ Add a store or site" }), el("span", { text: "Any game store or site" })]));
+    } else if (id === "followed") {
+      box.className = "grid";
+      followed.forEach(function (g) {
+        var x = el("button", { cls: "mini", type: "button", text: "\u2715", title: "Stop following", onclick: function (e) { e.preventDefault(); e.stopPropagation(); send({ k: "unfollow", id: g.id | 0, t: "__TOKEN__" }); } });
+        box.appendChild(el("a", { cls: "sp", href: "https://store.steampowered.com/app/" + (g.id | 0) + "/" }, [el("img", { src: "https://cdn.cloudflare.steamstatic.com/steam/apps/" + (g.id | 0) + "/header.jpg", alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: function () { this.style.display = "none"; } }),
+          el("div", { style: "flex:1;min-width:0" }, [el("b", { text: str(g.name, 80) }), g.percent > 0 ? el("span", { cls: "disc", text: "-" + (g.percent | 0) + "%" }) : null, el("span", { text: str(g.price, 24) || "Price comes soon" })]), x]));
+      });
+      if (!followed.length) box.appendChild(el("span", { cls: "note", text: "Press \"Tell me when on sale\" on a game's Steam page." }));
     } else if (id === "specials") {
       box.appendChild(el("div", { cls: "stabs" }, [
         btn("Specials", function () { steamTab = "specials"; render(); }, steamTab === "specials" ? "on" : ""),
@@ -472,7 +483,7 @@
     renderPanel();
     var root = document.getElementById("secs"); root.textContent = "";
     cfg.order.forEach(function (id) {
-      if (isOff(id)) return;
+      if (isOff(id) || (id === "followed" && !followed.length && !edit)) return; // nothing followed: no empty section
       var h = el("h2", { text: TITLES[id] });
       if (id === "stores") h.firstChild.textContent = TITLES.stores;
       if (edit) h.appendChild(el("span", { cls: "tools" }, [mini("\u2191", "Move up", function () { move(id, -1); }), mini("\u2193", "Move down", function () { move(id, 1); }),
@@ -697,6 +708,7 @@
     else if (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v)) { b.style.background = 'url(' + v + ') center / cover fixed no-repeat'; }
     else { b.style.background = ''; }
   };
+  window.__followed = function (list) { list = Array.isArray(list) ? list : []; if (JSON.stringify(list) === JSON.stringify(followed)) return; followed = list; if (!isOff("followed")) render(); };
   window.__games = function (list) { games = Array.isArray(list) ? list : []; if (!isOff("gamenews")) render(); };
   window.__dial = function (items) { dialItems = Array.isArray(items) ? items : []; render(); };
   window.go = function (e) {

@@ -212,6 +212,14 @@
   body.ov > *:not(#panel):not(script) { display: none !important; }
   body.ov, html:has(body.ov) { background: var(--bg2); }
   body.ov #panel { display: block; left: 0; top: 0; right: 0; bottom: 0; width: auto; border-left: 1px solid var(--line); box-shadow: -6px 0 18px #0006; }
+  body.ov #panel.bigp { border: 1px solid var(--line); border-top: 3px solid var(--accent); padding: 22px 26px; }
+  #panel.bigp h2 .big { font-size: 20px; color: var(--fg); cursor: default; } #panel.bigp h2 .big b { color: var(--accent); }
+  .ver { border: 1px solid var(--line); border-radius: 12px; background: var(--bg3); margin-bottom: 10px; padding: 0 14px; }
+  .ver summary { display: flex; align-items: center; gap: 10px; padding: 11px 0; cursor: pointer; list-style: none; } .ver summary::before { content: "\25B8"; color: var(--dim); } .ver[open] summary::before { content: "\25BE"; }
+  .ver summary small { color: var(--dim); font-size: 12px; } .ver summary .tag { margin-left: auto; }
+  .nwi { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); } .nwi .ic { font-size: 20px; width: 26px; text-align: center; } .nwi .bd { flex: 1; min-width: 0; } .nwi small { display: block; color: var(--dim); font-size: 12.5px; margin-top: 3px; line-height: 1.4; }
+  .tag { font-style: normal; font-size: 10.5px; font-weight: 700; border-radius: 8px; padding: 2px 7px; border: 1px solid var(--accent); color: var(--accent); vertical-align: 1px; } .tag.new { background: var(--accent); color: var(--on, #000); } .tag.fixed { border-color: var(--dim); color: var(--dim); }
+  .tourbody { margin-bottom: 56px; } .tournav { position: fixed; left: 26px; right: 26px; bottom: 18px; display: flex; align-items: center; justify-content: space-between; } .dots i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--line); margin: 0 4px; } .dots i.on { background: var(--accent); }
   #panel h2 { font-size: 15px; margin-bottom: 14px; display: flex; justify-content: space-between; }
   #panel h2 span { cursor: pointer; color: var(--dim); }
   #panel h2 .hb { display: flex; gap: 12px; align-items: center; }
@@ -355,7 +363,7 @@
   let pwResetArmed = false;
   let lastPending = "";
   let bmFilter = null;
-  let newsShown = false, histTimer = 0;
+  let histTimer = 0;
 
   // Ferrox checks for updates itself (update.rs); this only words what it reports.
   const upd = () => S.upd || {};
@@ -939,30 +947,10 @@
     lastHtml = ""; renderPanel();
   }
 
-  // Shown once after an update. Rewrite this list for every release.
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
-  const WHATS_NEW = [
-    ["Side panels stay in front", "Discord and other panels with the brain button on no longer open behind the page."],
-    ["Replace or keep both", "When a download has the same name as a file you have, Ferrox asks what to do."],
-    ["Deleted files are marked", "The Downloads list shows when a file is gone, with a button to download it again."],
-    ["No more empty tabs", "A link that only starts a download takes you back to the page you were on."],
-    ["Sale alerts", "Press \"Tell me when on sale\" on a game's Steam page. Ferrox shows a pop-up when the price drops."],
-    ["Free game alerts", "A pop-up when a new game is free to keep. Pick your stores in Settings, Browsing."],
-    ["Pray to Gabe", "The start page messages are bigger, click for the next one, and you can add your own in Customize."],
-    ["Go back one version", "If an update is bad, Settings, Updates puts the last version back."],
-    ["Problem report", "If Ferrox crashes, it can save a report for you to send. Nothing is sent by itself."],
-    ["Sign-in windows work", "Sign in with Google and similar buttons open a small window that reports back to the page and closes by itself."],
-    ["Steam events", "The start page shows the current Steam sale with a countdown, and the next one after that."],
-    ["Game news you can use", "Official updates from the games you play instead of drama, plus your own list of blocked words in Customize."],
-    ["Settings opens where you left it", "And Updates in the Menu goes straight to Updates."],
-    ["Dots in the Menu", "They show what the dot on the Menu button is about: an update, a password to save or a download."],
-    ["Game mode", "When a Steam game starts, tabs sleep and Ferrox uses less internet, then it all goes back. Settings are in Fer Control."],
-    ["Steam page helpers", "Price history, best price, reviews, Deck and Linux support on every game page."],
-    ["Correct RAM number on Linux", "Fer Control counted far too much memory there."],
-    ["Shorter Menu and Settings", "The Menu has the everyday things, with the rest under This page and More tools. Settings has groups and a search box."],
-    ["Update pop-up", "Ferrox tells you when a new version is ready."],
-    ["Automatic updates", "Ferrox now gets new versions by itself and installs them when you close it. Change this in Settings."],
-  ];
+  const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
+  const BIG = ["whatsnew", "welcome"]; // cards in the middle of the window
+  let tour = 0;
 
   function historyItems() {
     const list = D.history || [];
@@ -1320,8 +1308,21 @@
           <div class="row"><input class="txt" id="mkname" maxlength="30" placeholder="Theme name" style="flex:1"><button class="act primary" id="mksave">Save</button></div>
           <small class="dim" id="mkmsg">Changes show right away. Start from any theme above, then save it under a new name.</small></div>`;
     } else if (panel === "whatsnew") {
-      html = `<h2>What's new <span id="xp">&#10005;</span></h2><div class="card"><h3>Ferrox v${esc(S.version || "")}.${esc(String(S.revision || 0))}</h3>
-        <ul style="padding-left:18px;line-height:1.5">${WHATS_NEW.map(x => `<li style="margin-bottom:8px"><b>${x[0]}</b><br><span class="dim">${x[1]}</span></li>`).join("")}</ul></div>`;
+      const rev = (v) => +String(v).split(".")[3] || 0, from = S.news_from == null ? 0 : S.news_from, tag = { new: "New", better: "Better", fixed: "Fixed" };
+      html = `<h2><span class="big">What's new in Ferrox <b>v${esc(S.version || "")}.${esc(String(S.revision || 0))}</b></span><span id="xp">&#10005;</span></h2>` +
+        NEWS.map((v, n) => { const mine = rev(v.v) > from; return `<details class="ver" ${mine || !n ? "open" : ""}><summary><b>v${esc(v.v)}</b><small>${esc(v.date)}</small>${mine ? `<i class="tag new">New for you</i>` : ""}</summary>` +
+          v.items.map(x => `<div class="nwi"><span class="ic">${esc(x[1])}</span><div class="bd"><b>${esc(x[2])}</b> <i class="tag ${tag[x[0]] ? x[0] : "new"}">${tag[x[0]] || "New"}</i><small>${esc(x[3])}</small></div>${x[4] ? `<button class="act" data-goto="${esc(x[4])}">Try it</button>` : ""}</div>`).join("") + `</details>`; }).join("");
+    } else if (panel === "welcome") {
+      const sites = se.sidebar_sites || [], has = (n, u) => sites.some(s => s.name === n || s.url === u);
+      const steps = [
+        ["Pick a look", "You can change it any time in Menu, Themes.", `<div class="thg">${["crimson", "ice", "neon", "code", "aero", "space", "frost", "clean"].filter(k => THEMES[k]).map(k => { const l = lookOf(k); return `<div class="thc ${se.theme === k ? "on" : ""}" data-tourth="${k}" style="background:linear-gradient(135deg, ${l.bg || "#0d0d12"}, ${l.bg3 || "#1c1c27"});color:${l.fg || "#e8e8f0"}">${esc(THEMES[k][0])}<i style="background:linear-gradient(90deg, ${l.accent || "#ff2d55"}, ${l.accent2 || "#ff7a93"})"></i></div>`; }).join("")}</div>`],
+        ["Bring your bookmarks", "From Opera, Opera GX, Chrome, Edge, Brave or Vivaldi. Close that browser first.", D.imp ? (D.imp.length ? D.imp.map(x => `<div class="row"><span>${esc(x.name)} <small class="dim">${+x.n} bookmarks</small></span><button class="act primary" data-imp="${+x.i}">Import</button></div>`).join("") : `<p class="dim">No other browser was found. That's fine, you can go on.</p>`) : `<button class="act primary" id="impfind">Look for browsers</button>`],
+        ["Choose your sidebar apps", "They open in a panel beside the page. Click to add or remove.", `<div class="chips">${PRESETS.map(([n, u], i) => `<span class="chip ${has(n, u) ? "on" : ""}" data-tourapp="${i}">${esc(n)}</span>`).join("")}</div>`],
+        ["Make Ferrox your browser", S.platform === "windows" ? "Links from other apps then open here. Windows shows its own page, where you pick Ferrox." : "Links from other apps then open here.", `<button class="act primary" id="defbrowser">Make it my default browser</button>`],
+      ];
+      tour = Math.max(0, Math.min(tour, steps.length - 1));
+      html = `<h2><span class="big">${tour ? "" : "Welcome to Ferrox! 👋 "}<b>${steps[tour][0]}</b></span><span id="xp" title="Skip the tour">&#10005;</span></h2><p class="dim" style="margin-bottom:16px">${steps[tour][1]}</p><div class="tourbody">${steps[tour][2]}</div>
+        <div class="tournav">${tour ? `<button class="act" id="tourback">Back</button>` : `<button class="act" id="tourskip">Skip</button>`}<span class="dots">${steps.map((_, i) => `<i class="${i === tour ? "on" : ""}"></i>`).join("")}</span><button class="act primary" id="tournext">${tour === steps.length - 1 ? "Done" : "Next"}</button></div>`;
     } else if (panel === "history") {
       html = `<h2>History <span id="xp">&#10005;</span></h2>
         <input class="txt" id="hq" placeholder="Search history" value="${esc(histFilter)}">
@@ -1409,7 +1410,7 @@
           <button class="act primary" id="defbrowser">Make Ferrox my default browser</button></div>
         <div class="card"><h3>Updates</h3>
           <div class="row"><small>Installed version</small><b>v${esc(S.version || "")}.${esc(String(S.revision == null ? 0 : S.revision))}</b></div>
-          <div class="row"><span></span><button class="act" id="whats">What's new</button></div>
+          <div class="row"><button class="act" id="tourshow">Welcome tour</button><button class="act" id="whats">What's new</button></div>
           <small class="dim">GitHub repo with your releases</small>
           <input class="txt" id="repo" placeholder="owner/name" value="${esc(se.update_repo || "")}">
           <div class="row"><span>Updates</span><select id="updmode">${[["auto", "Automatic"], ["ask", "Ask me first"], ["off", "Off"]].map(([v, l]) => opt(v, se.update_mode || "auto", l)).join("")}</select></div>
@@ -1477,10 +1478,10 @@
 
     if (html === lastHtml) return;
     lastHtml = html;
-    el.innerHTML = html;
+    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel));
     // Pin button: pinned panels dock (the page shrinks) and stay open; unpinned ones float and close when you click elsewhere.
     { const x = el.querySelector("#xp"), pp = (S.settings || {}).panel_pinned === true;
-      if (x && !LOCALP.includes(panel)) {
+      if (x && !LOCALP.includes(panel) && !BIG.includes(panel)) {
         const wrap = document.createElement("span"); wrap.className = "hb";
         const pn = document.createElement("span"); pn.id = "ppin"; pn.className = "plk" + (pp ? " on" : "");
         pn.title = pp ? "Pinned: docked, the page makes room and the panel stays open. Click to unpin." : "Unpinned: floats over the page and closes when you click elsewhere. Click to pin.";
@@ -1515,6 +1516,17 @@
     if (q("#restoref")) q("#restoref").onchange = (e) => readFile(e.target.files[0], (txt) => post({ cmd: "restore", data: txt }));
     if (q("#extsw")) q("#extsw").onclick = () => post({ cmd: "set", extensions: !se.extensions });
     if (q("#extdir")) q("#extdir").onclick = () => post({ cmd: "ext_folder" });
+    el.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => { const [p, cat] = b.dataset.goto.split(":"); if (cat) post({ cmd: "set", set_cat: cat }); if (p === "welcome") tour = 0; togglePanel(p); });
+    el.querySelectorAll("[data-tourth]").forEach(c => c.onclick = () => post({ cmd: "set", theme: c.dataset.tourth, look: lookOf(c.dataset.tourth) }));
+    el.querySelectorAll("[data-tourapp]").forEach(c => c.onclick = () => {
+      const [name, url, mode] = PRESETS[+c.dataset.tourapp], sites = se.sidebar_sites || [], left = sites.filter(s => s.name !== name && s.url !== url);
+      post({ cmd: "sites_set", sites: left.length < sites.length ? left : [...sites, { name, url, mode: mode || "" }] });
+    });
+    const step = (n) => { tour += n; lastHtml = ""; renderPanel(); };
+    if (q("#tourback")) q("#tourback").onclick = () => step(-1);
+    if (q("#tourskip")) q("#tourskip").onclick = () => togglePanel("welcome");
+    if (q("#tournext")) q("#tournext").onclick = (e) => { if (e.target.textContent === "Done") { tour = 0; togglePanel("welcome"); } else step(1); };
+    if (q("#tourshow")) q("#tourshow").onclick = () => { tour = 0; togglePanel("welcome"); };
     if (q("#whats")) q("#whats").onclick = () => togglePanel("whatsnew");
     if (q("#clean")) q("#clean").onclick = () => post({ cmd: "clean" });
     el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
@@ -2148,7 +2160,7 @@
     hideTabTip();
     // Clicking anywhere in the main window (not on a panel button) closes an unlocked floating panel.
     // The app decides (it knows which panel is really open), so a stale `panel` here can't make this miss.
-    if (!OV && !((S.settings || {}).panel_pinned === true) && !e.target.closest("[data-panel], #menubtn, #sug, #pal")) post({ cmd: "outside_click" });
+    if (!OV && (!((S.settings || {}).panel_pinned === true) || BIG.includes(panel)) && !e.target.closest("[data-panel], #menubtn, #sug, #pal")) post({ cmd: "outside_click" });
   }, true);
   window.ferrox = {
     state: (s) => {
@@ -2157,10 +2169,6 @@
       const pk = S.pending ? S.pending.origin + "|" + S.pending.username : "";
       if (pk && pk !== lastPending && panel !== "passwords") togglePanel("passwords");
       lastPending = pk;
-      if (S.revision && !S.locked && S.settings.seen_rev < S.revision && !newsShown) {
-        newsShown = true; post({ cmd: "set", seen_rev: S.revision });
-        if (panel !== "whatsnew") togglePanel("whatsnew");
-      }
     },
     // Rust tells both copies which panel is open (null = closed).
     hold: (on) => document.body.classList.toggle("hold", !!on),
