@@ -1,6 +1,6 @@
 [
   { "v": "0.2.0.32", "date": "December 25, 2026", "items": [
-    ["fixed", "🎬", "No more white error boxes", "When a video box on a page is stopped, you now see a dark box that says why, with Try again. If the ad blocker did it, press Allow."],
+    ["fixed", "🎬", "No more white error boxes", "When a video box on a page is stopped, you now see a dark box that says why, with Try again. If the ad blocker did it, press Allow. If the video site refused, you can open it in a new tab."],
     ["better", "🧹", "Empty ad boxes are gone", "Blocked ads inside a page no longer leave a white square with an error."],
     ["new", "📋", "Allowed addresses", "Bumpy Cleaner lists what you allowed, so you can block it again."]
   ] },

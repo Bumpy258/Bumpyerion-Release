@@ -364,6 +364,12 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - Always allowed: sites with `tabs_ok` (the shield) and your sidebar sites. Limit: an ad that is a plain link you click still opens, unless its site is on the ad list.
 - **Vault**: `commit` takes a change back when it can't be written.
 
+## v0.2.0.32: stopped boxes
+
+- The page asks about every iframe (`box`); the app answers when its address is on the ad list. On Windows `watch_boxes` also reports boxes the site refused (`X-Frame-Options`, CSP) or that did not load. Those have HTTP code 200 or 0: an answer of 400 and up is the site's own page and is left alone.
+- `__ferBox` puts a dark box (closed shadow root) in place of a player. Other blocked iframes are made invisible. Limit: boxes inside another site's box are not covered, and Linux only knows about the ad list.
+- `box_allow` needs a real click, on a box that was really stopped in that tab. It adds the address to `allow_hosts` (Bumpy Cleaner removes it).
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

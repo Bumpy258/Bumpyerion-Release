@@ -574,12 +574,12 @@ const TAB_SCRIPT: &str = r#"
       var b = el('button', { background: main ? '#ff2d55' : '#0d0d12', color: main ? '#000' : '#e8e8f0', border: '1px solid ' + (main ? '#ff2d55' : '#2a2a3a'), 'border-radius': '8px', padding: '7px 14px', cursor: 'pointer', font: 'inherit' }, t);
       b.addEventListener('click', function (e) { e.stopPropagation(); if (e.isTrusted) fn(); }); row.append(b);
     };
-    var me = { f: f, url: url, again: function () {
+    var me = { f: f, host: host, again: function () {
       c.remove(); f.style.removeProperty('display'); if (old[0]) f.style.setProperty('display', old[0], old[1]);
       boxCovers.splice(boxCovers.indexOf(me), 1); boxAsked.delete(f);
       try { f.contentWindow.location.replace(url); } catch (e) { f.src = url; } // no extra step for the back button
     } };
-    if (kind === 'ads') btn('Allow ' + host, true, function () { send({ k: 'box_allow', url: url }); });
+    if (kind === 'ads') btn('Allow ' + host, true, function () { send({ k: 'box_allow', url: 'https://' + host + '/' }); });
     btn('Try again', kind !== 'ads', me.again);
     if (kind !== 'ads') btn('Open in a new tab', false, function () { send({ k: 'open_bg', url: url }); });
     box.append(row); sh.append(box);
@@ -594,7 +594,7 @@ const TAB_SCRIPT: &str = r#"
       else if (kind === 'ads') f.style.setProperty('visibility', 'hidden', 'important'); // an ad: no ugly white square
     });
   };
-  window.__ferBoxAgain = function (host) { boxCovers.slice().forEach(function (b) { try { if (new URL(b.url).hostname === host) b.again(); } catch (e) {} }); };
+  window.__ferBoxAgain = function (host) { boxCovers.slice().forEach(function (b) { if (b.host === host) b.again(); }); };
   // Ask once about every box. Not every engine tells when a box failed.
   var boxAsked = new WeakMap();
   setInterval(function () {
@@ -1074,7 +1074,7 @@ enum UserEvent {
     Load(u32, String),
     /// Windows: a box inside a page did not load ("refused" or "down").
     #[cfg_attr(not(windows), allow(dead_code))]
-    BoxFailed(u32, String, &'static str),
+    BoxFailed(u32, String, String, &'static str),
     /// A tab asked to open a new window (target=_blank / window.open).
     OpenUrl(u32, String),
     /// A download started: (source url, destination path).
@@ -3317,8 +3317,8 @@ impl App {
     }
 
     /// A box inside a page did not load: tell the page why, so it can show that in place of a white screen.
-    fn box_failed(&mut self, id: u32, url: &str, kind: &str) {
-        let Some(host) = box_host(url) else { return };
+    fn box_failed(&mut self, id: u32, url: &str, last: &str, kind: &str) {
+        let Some(host) = box_host(last) else { return };
         let kind = if self.proxy.is_blocked(&host) { "ads" } else { kind };
         if kind == "ads" && !self.dead_boxes.contains(&(id, host.clone())) {
             self.dead_boxes.push((id, host.clone()));
@@ -4705,7 +4705,7 @@ impl App {
         if k == "box" {
             if let Some(u) = msg["url"].as_str().filter(|u| u.len() < 4000) {
                 if box_host(u).is_some_and(|h| self.proxy.is_blocked(&h)) {
-                    self.box_failed(id, u, "ads");
+                    self.box_failed(id, u, u, "ads");
                 }
             }
             return;
@@ -6571,7 +6571,8 @@ fn watch_boxes(v: &WebView, id: u32, ev: Events) {
     use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, NavigationStartingEventHandler};
     use windows_core::Interface;
     use wry::WebViewExtWindows;
-    let going: Rc<RefCell<Vec<(u64, String)>>> = Rc::default();
+    // Number, the address the page asked for, and where it ended up.
+    let going: Rc<RefCell<Vec<(u64, String, String)>>> = Rc::default();
     let (start, w) = (going.clone(), v.webview());
     let mut token = Default::default();
     let h = NavigationStartingEventHandler::create(Box::new(move |_, args| {
@@ -6582,11 +6583,15 @@ fn watch_boxes(v: &WebView, id: u32, ev: Events) {
                 a.NavigationId(&mut n)?;
             }
             let mut g = start.borrow_mut();
-            g.retain(|x| x.0 != n); // a redirect keeps its number
+            let u = take_pwstr(u);
+            if let Some(x) = g.iter_mut().find(|x| x.0 == n) {
+                x.2 = u; // sent on to another address
+                return Ok(());
+            }
             if g.len() > 100 {
                 g.remove(0);
             }
-            g.push((n, take_pwstr(u)));
+            g.push((n, u.clone(), u));
         }
         Ok(())
     }));
@@ -6606,14 +6611,11 @@ fn watch_boxes(v: &WebView, id: u32, ev: Events) {
             }
             let mut g = going.borrow_mut();
             let Some(i) = g.iter().position(|x| x.0 == n) else { return Ok(()) };
-            let (_, url) = g.remove(i);
-            if !ok.as_bool() {
-                eprintln!("box {} {code} {url}", why.0);
-            }
+            let (_, url, last) = g.remove(i);
             // Cancelled: the page moved on by itself.
             if !ok.as_bool() && code < 400 && why != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
                 let refused = why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR;
-                let _ = ev.send_event(UserEvent::BoxFailed(id, url, if refused { "refused" } else { "down" }));
+                let _ = ev.send_event(UserEvent::BoxFailed(id, url, last, if refused { "refused" } else { "down" }));
             }
         }
         Ok(())
@@ -7734,7 +7736,7 @@ fn main() -> wry::Result<()> {
                         app.history_dirty = true;
                     }
                 }
-                UserEvent::BoxFailed(id, url, kind) => app.box_failed(id, &url, kind),
+                UserEvent::BoxFailed(id, url, last, kind) => app.box_failed(id, &url, &last, kind),
                 UserEvent::OpenUrl(id, url) => {
                     if app.is_junk_tab(id, &url) {
                         app.junk_note(id, &url);
