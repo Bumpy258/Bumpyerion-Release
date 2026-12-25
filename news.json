@@ -1,4 +1,7 @@
 [
+  { "v": "0.2.0.27", "date": "December 25, 2026", "items": [
+    ["new", "⏸️", "Pause and resume downloads", "On Windows, every running download has a Pause button. Press Resume and it goes on where it stopped, also when you closed its tab. Closing Ferrox still ends it."]
+  ] },
   { "v": "0.2.0.26", "date": "December 25, 2026", "items": [
     ["new", "🔔", "Choose your alerts", "Settings > Alerts: switch free games, sales, new versions and What's new on or off, or go Quiet. Pick how often Ferrox looks."],
     ["new", "🕘", "Past alerts", "Pressed Later on a free game? The last 40 games and sales are kept in a list, so you can still open them."],

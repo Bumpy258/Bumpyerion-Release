@@ -325,6 +325,13 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - `Alerts::past` in `alerts.json`: the last 40 sales and free games. The page opens one by its number, never by an address.
 - Free alerts switched off forget what was seen, so switching them on again doesn't bring a flood.
 
+## v0.2.0.27: pause and resume
+
+- `dlop` (Windows) keeps WebView2's `DownloadOperation` of each running download, found by its file path. WebKitGTK has no pause, so there is no button on Linux.
+- WebView2 reports a paused download as stopped: `DlDone` is ignored while `dlop::alive`.
+- The operation dies with its page. `park` keeps the page of a closed tab, panel or window, hidden and silent, until its downloads end. A tab that downloads isn't put to sleep.
+- Tested by `tests/windows/pause.ps1`.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
