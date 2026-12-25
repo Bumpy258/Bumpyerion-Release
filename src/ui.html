@@ -118,8 +118,10 @@
   #panel input { background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px; outline: none; box-sizing: border-box; }
   #panel input:focus { border-color: var(--accent); }
   body.dragging, body.dragging * { cursor: grabbing !important; user-select: none !important; }
-  .ghostout { outline: 2px solid var(--accent); opacity: 1 !important; } .dragghost { position: fixed; pointer-events: none; z-index: 99999; opacity: .85; max-width: 220px; box-shadow: 0 6px 18px #0008; }
-  .dsrc { opacity: .4; }
+  .dragghost { position: fixed; pointer-events: none; z-index: 99999; opacity: .85; max-width: 220px; box-shadow: 0 6px 18px #0008; }
+  .dsrc { opacity: .4; } .dsrc.dgone { opacity: .12; }
+  #tabs.drophere { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .tab.sel { outline: 1px solid var(--accent); outline-offset: -2px; }
   .dropL { box-shadow: inset 3px 0 0 var(--accent); } .dropR { box-shadow: inset -3px 0 0 var(--accent); }
   .dropT { box-shadow: inset 0 3px 0 var(--accent); } .dropB { box-shadow: inset 0 -3px 0 var(--accent); }
   .dropIn { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
@@ -452,6 +454,8 @@
   let lastSites = "";
   // ---- drag and drop (pointer based, so it works the same in every list) ----
   let suppressClick = false;
+  const selTabs = new Set(); // tabs picked with Ctrl+click
+  const dragIds = (id) => { const l = S.tabs.map(t => t.id).filter(x => selTabs.has(x)); return l.length > 1 && l.includes(id) ? l : [id]; };
   // Stop the browser's own image/link dragging (it shows a "not allowed" icon); Ferrox does its own dragging.
   document.addEventListener("dragstart", (e) => { if (!(e.target && e.target.closest && e.target.closest("input,textarea"))) e.preventDefault(); }, true);
   document.addEventListener("click", (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
@@ -461,7 +465,7 @@
   function startDrag(e, src, cfg) {
     if (e.button !== 0 || e.target.closest("select,input,textarea,[data-x],[data-del],[data-edit],[data-mute]")) return;
     const sx = e.clientX, sy = e.clientY;
-    let on = false, out = false, ghost = null, tgt = null, sr = null, dx = 0, dy = 0, capId = null;
+    let on = false, out = false, away = false, tick = false, ghost = null, tgt = null, sr = null, dx = 0, dy = 0, capId = null;
     const move = (ev) => {
       if (on && ev.buttons === 0) { end(ev, false); return; } // let go where we could not see it
       if (!on) {
@@ -484,18 +488,20 @@
       // Well away from the bar: letting go there takes it out of the window.
       const was = out, y = ev.clientY, x = ev.clientX;
       out = !!cfg.out && (y > sr.bottom + 45 || y < -30 || x < -30 || x > innerWidth + 30);
-      if (out !== was) { ghost.classList.toggle("ghostout", out); const t = ghost.querySelector(".tt"); if (t) { t.dataset.was = t.dataset.was || t.textContent; t.textContent = out ? "Let go: own window" : t.dataset.was; } }
+      if (out !== was) { ghost.style.visibility = out ? "hidden" : ""; src.classList.toggle("dgone", out); cfg.away(out); away = true; }
+      if (out && !tick) { tick = true; requestAnimationFrame(() => { tick = false; if (out) cfg.follow(); }); }
     };
     const end = (ev, cancel) => {
       document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", up, true);
       document.removeEventListener("keydown", key, true); window.removeEventListener("blur", blur);
       if (!on) return;
       if (capId !== null) { try { document.body.releasePointerCapture(capId); } catch (x) {} }
-      clearMarks(); document.body.classList.remove("dragging"); src.classList.remove("dsrc"); if (ghost) ghost.remove();
+      clearMarks(); document.body.classList.remove("dragging"); src.classList.remove("dsrc", "dgone"); if (ghost) ghost.remove();
       suppressClick = true; setTimeout(() => { suppressClick = false; }, 60);
-      if (!cancel && out) cfg.out(); else if (!cancel && tgt) cfg.drop(tgt);
+      const left = out; out = false; if (away && (cancel || !left)) cfg.away(false);
+      if (!cancel && left) cfg.out(); else if (!cancel && tgt) cfg.drop(tgt);
     };
-    const up = (ev) => end(ev, false), blur = () => end(null, true), key = (ev) => { if (ev.key === "Escape") end(ev, true); };
+    const up = (ev) => end(ev, false), blur = () => { if (!out) end(null, true); }, key = (ev) => { if (ev.key === "Escape") end(ev, true); };
     document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", up, true);
     document.addEventListener("keydown", key, true); window.addEventListener("blur", blur);
   }
@@ -811,7 +817,7 @@
       if (g && collapsedG.has(g) && !t.active) return;
       const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
         : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : "";
-      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" title="${esc(t.title)}">` +
+      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" title="${esc(t.title)}">` +
         `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
     });
     el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;
@@ -826,14 +832,23 @@
           return null;
         },
         drop: (t) => post({ cmd: "tab_move", id: +d.dataset.id, before: t.before }),
-        out: () => post({ cmd: "tab_out", id: +d.dataset.id })
+        away: (gone) => { const ids = dragIds(+d.dataset.id), i = d.querySelector("img.fav"); post(gone ? { cmd: "tab_drag", title: (d.querySelector(".tt") || d).textContent, icon: i && i.style.display !== "none" ? i.src : "", n: ids.length } : { cmd: "tab_drag_end" }); },
+        follow: () => post({ cmd: "tab_drag_move" }),
+        out: () => { post({ cmd: "tab_out", ids: dragIds(+d.dataset.id) }); selTabs.clear(); }
       });
       d.onmouseenter = () => showTabTip(d);
       d.onmouseleave = hideTabTip; d.onpointerdown = ((prev) => (e) => { hideTabTip(); prev(e); })(d.onpointerdown || (() => {}));
       d.onclick = (e) => {
         if (e.target.dataset.x) post({ cmd: "close_tab", id: +e.target.dataset.x });
         else if (e.target.dataset.mute) post({ cmd: "tab_mute", id: +e.target.dataset.mute });
-        else post({ cmd: "activate", id: +d.dataset.id });
+        else if (e.ctrlKey || e.metaKey) {
+          // Pick several tabs, to move them together. The one on screen is always part of it.
+          const id = +d.dataset.id, a = S.tabs.find(t => t.active);
+          if (!selTabs.size && a) selTabs.add(a.id);
+          selTabs.has(id) && !(a && a.id === id) ? selTabs.delete(id) : selTabs.add(id);
+          if (selTabs.size < 2) selTabs.clear();
+          el.querySelectorAll(".tab").forEach(x => x.classList.toggle("sel", selTabs.has(+x.dataset.id)));
+        } else { selTabs.clear(); el.querySelectorAll(".sel").forEach(x => x.classList.remove("sel")); post({ cmd: "activate", id: +d.dataset.id }); }
       };
       // Middle-click closes a tab; right-click opens the tab menu.
       d.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); post({ cmd: "close_tab", id: +d.dataset.id }); } };
@@ -1638,7 +1653,7 @@
         if (k === "pin") post({ cmd: "tab_pin", id: tabMenuId, pinned: !(t && t.pinned) });
         else if (k === "mute") post({ cmd: "tab_mute", id: tabMenuId });
         else if (k === "dup") post({ cmd: "tab_dup", id: tabMenuId });
-        else if (k === "win") { post({ cmd: "tab_window", id: tabMenuId }); closeCtx("tabmenu"); }
+        else if (k === "win") { post({ cmd: "tab_window", ids: [tabMenuId] }); closeCtx("tabmenu"); }
         else if (k === "side") { post({ cmd: "tab_to_side", id: tabMenuId }); closeCtx("tabmenu"); }
         else if (k === "keep") post({ cmd: "awake_toggle", host: hostOf(t.url) });
         else if (k === "split") post({ cmd: "split_with", id: tabMenuId });
@@ -2185,6 +2200,7 @@
     },
     // Rust tells both copies which panel is open (null = closed).
     hold: (on) => document.body.classList.toggle("hold", !!on),
+    dropHere: (on) => $("#tabs").classList.toggle("drophere", on),
     panelSet: (name, ask) => {
       if (OV && name && panel !== name) { const p = $("#panel"); p.classList.remove("glide"); void p.offsetWidth; p.classList.add("glide"); }
       // A focused search box stops redraws, so let go of it when another panel opens.

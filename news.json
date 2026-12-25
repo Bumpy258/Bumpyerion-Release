@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.0.24", "date": "December 25, 2026", "items": [
+    ["better", "🖱️", "The tab follows your mouse", "Drag a tab out and it floats beside your mouse, on every screen. A Ferrox window lights up when the tab would join it. Esc cancels."],
+    ["new", "📑", "Move several tabs", "Hold Ctrl and click some tabs, then drag them out together."],
+    ["new", "◧", "Half a screen", "Let go at the left or right edge of your screen, and the window fills that half."],
+    ["better", "📍", "Windows open where you left them", "Same place, same size, same screen."]
+  ] },
   { "v": "0.2.0.23", "date": "December 25, 2026", "items": [
     ["new", "🪟", "Tabs in their own window", "Drag a tab down or out of Ferrox and let go. Drag it onto another Ferrox window's tab bar to join it."],
     ["new", "➕", "New window", "Press Ctrl+N, or right-click a tab and pick Move to new window. All windows share your logins, bookmarks and downloads."],

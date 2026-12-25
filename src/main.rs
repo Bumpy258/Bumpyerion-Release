@@ -248,6 +248,21 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
 })();
 </script>"#;
 
+/// The floating tab. Its data is plain text, never markup.
+#[cfg(not(target_os = "linux"))]
+const GHOST_HTML: &str = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden}
+body{display:flex;align-items:center;gap:8px;box-sizing:border-box;padding:0 12px;font:13px 'Segoe UI',system-ui,sans-serif;background:var(--bg3,#1c1c27);color:var(--fg,#e8e8f0);border:1px solid var(--accent,#ff2d55);border-top-width:3px;user-select:none}
+img{width:16px;height:16px;flex:none}span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+b{background:var(--accent,#ff2d55);color:#000;border-radius:9px;padding:1px 7px;font-size:12px}
+</style></head><body><script>
+var D = __D__, L = D.look || {};
+['bg3', 'fg', 'accent'].forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(L[k] || '')) document.documentElement.style.setProperty('--' + k, L[k]); });
+if (/^https?:\/\//.test(D.icon || '')) { var i = document.createElement('img'); i.onerror = function () { i.remove(); }; i.src = D.icon; document.body.appendChild(i); }
+var s = document.createElement('span'); s.textContent = D.title || 'Tab'; document.body.appendChild(s);
+if (D.n > 1) { var b = document.createElement('b'); b.textContent = D.n + ' tabs'; document.body.appendChild(b); }
+</script></body></html>"#;
+
 /// The small "new version" note over the bottom right corner of the page.
 const TOAST_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none}
@@ -1294,6 +1309,7 @@ struct App {
     away: bool,
     /// Animations are paused.
     hold: bool,
+    place: Option<store::Place>,
     upd: update::Status,
     toast_view: Option<WebView>,
     /// The version (and state) the pop-up was already shown for.
@@ -1358,6 +1374,10 @@ struct App {
     front: u32,
     /// Windows to open and to close once the current event is done.
     want: Vec<WantWindow>,
+    /// The tab stuck to the mouse, what it should show, and the window it would join (0: none).
+    ghost: Option<Ghost>,
+    ghost_want: Option<Value>,
+    drop_on: u32,
     closing: Vec<u32>,
     /// Something changed that the other windows may show too.
     stale: std::cell::Cell<bool>,
@@ -1393,15 +1413,117 @@ struct Win {
     status_ttl: u32,
     focused: String,
     hold: bool,
+    /// Where the window is when it is not minimised.
+    place: Option<store::Place>,
 }
 
-/// A window to open: with this tab, or these saved tabs, or a start page.
+/// The small tab that sticks to the mouse while a tab is dragged out of its window.
+#[cfg(not(target_os = "linux"))]
+struct Ghost {
+    _view: WebView,
+    window: Window,
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Ghost {
+    fn new(target: &EventLoopWindowTarget<(u32, UserEvent)>, data: &Value, at: (i32, i32), ext: bool, proxy_port: u16, _events: Events) -> Option<Ghost> {
+        let b = WindowBuilder::new()
+            .with_title("Ferrox tab")
+            .with_inner_size(LogicalSize::new(220.0, 38.0))
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_always_on_top(true)
+            .with_position(tao::dpi::PhysicalPosition::new(at.0, at.1))
+            // It must never take the keyboard: that would end the drag.
+            .with_focused(false)
+            .with_focusable(false);
+        #[cfg(windows)]
+        let b = tao::platform::windows::WindowBuilderExtWindows::with_skip_taskbar(b, true);
+        let window = b.build(target).ok()?;
+        let view = new_view(ext)
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: proxy_port.to_string() }))
+            .with_background_color((20, 20, 28, 255))
+            .with_focused(false)
+            .with_html(GHOST_HTML.replace("__D__", &data.to_string().replace('<', "\\u003c")))
+            .build(&window)
+            .ok()?;
+        Some(Ghost { _view: view, window })
+    }
+
+    fn place(&self, at: (i32, i32)) {
+        self.window.set_outer_position(tao::dpi::PhysicalPosition::new(at.0, at.1));
+    }
+}
+
+/// Linux: a plain GTK pop-up. The window manager leaves it alone, so it can't take the keyboard.
+#[cfg(target_os = "linux")]
+struct Ghost(gtk::Window);
+
+#[cfg(target_os = "linux")]
+impl Ghost {
+    fn new(_target: &EventLoopWindowTarget<(u32, UserEvent)>, data: &Value, at: (i32, i32), _ext: bool, _port: u16, events: Events) -> Option<Ghost> {
+        use gtk::prelude::*;
+        let w = gtk::Window::new(gtk::WindowType::Popup);
+        let n = data["n"].as_u64().unwrap_or(1);
+        let title = data["title"].as_str().unwrap_or("Tab");
+        let label = gtk::Label::new(Some(&if n > 1 { format!("{n} tabs: {title}") } else { title.to_string() }));
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_xalign(0.0);
+        w.add(&label);
+        let color = |k: &str, or: &str| data["look"][k].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())).unwrap_or(or).to_string();
+        let css = format!(
+            "window {{ background: {}; border: 1px solid {a}; border-top-width: 3px; }} label {{ color: {}; padding: 0 12px; font-size: 13px; }}",
+            color("bg3", "#1c1c27"), color("fg", "#e8e8f0"), a = color("accent", "#ff2d55")
+        );
+        let p = gtk::CssProvider::new();
+        p.load_from_data(css.as_bytes()).ok()?;
+        w.style_context().add_provider(&p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        label.style_context().add_provider(&p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        w.set_default_size(220, 38);
+        w.set_size_request(220, 38);
+        let g = Ghost(w);
+        g.place(at);
+        g.0.show_all();
+        // GTK gives a web view no keys while a mouse button is down, so listen for Esc here.
+        g.0.connect_key_press_event(move |_, k| {
+            if k.keyval() == gtk::gdk::keys::constants::Escape {
+                let _ = events.send_event(UserEvent::Ipc(r#"{"cmd":"tab_drag_cancel"}"#.into()));
+            }
+            gtk::glib::Propagation::Stop
+        });
+        if let (Some(win), Some(seat)) = (g.0.window(), gtk::gdk::Display::default().and_then(|d| d.default_seat())) {
+            let _ = seat.grab(&win, gtk::gdk::SeatCapabilities::KEYBOARD, true, None, None, None);
+        }
+        Some(g)
+    }
+
+    fn place(&self, at: (i32, i32)) {
+        use gtk::prelude::*;
+        let s = self.0.scale_factor().max(1);
+        self.0.move_(at.0 / s, at.1 / s);
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Ghost {
+    fn drop(&mut self) {
+        use gtk::prelude::*;
+        if let Some(seat) = gtk::gdk::Display::default().and_then(|d| d.default_seat()) {
+            seat.ungrab();
+        }
+        self.0.close();
+    }
+}
+
+/// A window to open: with these tabs, or these saved tabs, or a start page.
 #[derive(Default)]
 struct WantWindow {
-    tab: Option<Tab>,
+    tabs: Vec<Tab>,
     session: Option<Session>,
     /// Where the mouse let go of the tab.
     at: Option<(i32, i32)>,
+    /// Fill this part of the screen (x, y, width, height).
+    snap: Option<(i32, i32, i32, i32)>,
 }
 
 struct ClosedTab {
@@ -1450,7 +1572,7 @@ impl App {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
             swap!(wid tabs side kept toast_view menu_view shot_view panel_view head_view chrome window events active split mru cyc cycling
-                panel_open panel_name panel_local menu_at toast_act status status_ttl focused hold);
+                panel_open panel_name panel_local menu_at toast_act status status_ttl focused hold place);
         }
         self.others = others;
         ok
@@ -1512,22 +1634,37 @@ impl App {
         Some(t)
     }
 
-    /// Put a tab from another window into this one. The page keeps running where the system allows it.
-    fn put_tab(&mut self, mut t: Tab) {
-        if t.view.as_ref().map_or(false, |v| !move_view(v, &self.window)) {
-            t.view = None; // it loads again when it is shown
+    /// Put tabs from another window into this one. The pages keep running where the system allows it.
+    fn put_tabs(&mut self, tabs: Vec<Tab>) {
+        let Some(last) = tabs.last().map(|t| t.id) else { return };
+        for mut t in tabs {
+            if let Some(v) = &t.view {
+                let _ = v.set_visible(false);
+                if !move_view(v, &self.window) {
+                    t.view = None; // it loads again when it is shown
+                }
+            }
+            self.tabs.push(t);
         }
-        let id = t.id;
-        self.tabs.push(t);
         self.relayout();
-        self.activate(id);
+        self.activate(last);
         self.window.set_focus();
         self.front = self.wid;
     }
 
-    /// A tab was let go outside the tab bar: join the window under the mouse, or open a new one.
-    fn tab_out(&mut self, id: u32) {
-        let Ok(at) = self.window.cursor_position() else { return };
+    /// Take several tabs out, in the order of the tab bar.
+    fn take_tabs(&mut self, ids: &[u32]) -> Vec<Tab> {
+        let order: Vec<u32> = self.tabs.iter().map(|t| t.id).filter(|id| ids.contains(id)).collect();
+        // The one on screen goes last, so that no sleeping neighbour is woken for a moment.
+        let (shown, rest): (Vec<u32>, Vec<u32>) = order.iter().partition(|id| Some(**id) == self.active);
+        let mut out: Vec<Tab> = rest.into_iter().chain(shown).filter_map(|id| self.take_tab(id)).collect();
+        out.sort_by_key(|t| order.iter().position(|id| *id == t.id));
+        out
+    }
+
+    /// The other window whose tab bar is under the mouse.
+    fn join_target(&self) -> Option<u32> {
+        let at = self.window.cursor_position().ok()?;
         let bar = self.top_h();
         // This window is in front: whatever is behind it doesn't count.
         let own = self.window.outer_position().map_or(false, |p| {
@@ -1535,38 +1672,98 @@ impl App {
             let (x, y) = (at.x - p.x as f64, at.y - p.y as f64);
             x >= 0.0 && x < s.width as f64 && y >= 0.0 && y < s.height as f64
         });
-        let over = self.others.iter().filter(|_| !own).find(|w| {
+        if own {
+            return None;
+        }
+        let hit = self.others.iter().find(|w| {
             let (Ok(p), s) = (w.window.inner_position(), w.window.inner_size()) else { return false };
             let (x, y) = (at.x - p.x as f64, at.y - p.y as f64);
             x >= 0.0 && x < s.width as f64 && y >= -40.0 * w.window.scale_factor() && y < bar * w.window.scale_factor() && !w.window.is_minimized()
         });
-        if let Some(to) = over.map(|w| w.wid) {
-            if let Some(t) = self.take_tab(id) {
-                self.enter(to);
-                self.put_tab(t);
+        hit.map(|w| w.wid)
+    }
+
+    /// The window that would get the tab shows it on its bar.
+    fn mark_target(&mut self, to: u32) {
+        if to != self.drop_on {
+            for w in &self.others {
+                if w.wid == to || w.wid == self.drop_on {
+                    let _ = w.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.dropHere({})", w.wid == to));
+                }
             }
-        } else {
-            self.tab_to_window(id, Some((at.x as i32, at.y as i32)));
+            self.drop_on = to;
         }
     }
 
-    fn tab_to_window(&mut self, id: u32, at: Option<(i32, i32)>) {
-        if self.tabs.len() == 1 {
-            // The only tab: the window itself moves.
-            if let Some((x, y)) = at {
-                self.window.set_outer_position(place_for((x, y), self.window.scale_factor()));
+    /// Keep the floating tab at the mouse (beside it, so it never gets the clicks itself).
+    fn ghost_move(&mut self) {
+        let (Some(g), Ok(at)) = (&self.ghost, self.window.cursor_position()) else { return };
+        g.place((at.x as i32 + 14, at.y as i32 + 10));
+        let to = self.join_target().unwrap_or(0);
+        self.mark_target(to);
+    }
+
+    fn ghost_show(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>, what: &Value) {
+        if self.ghost.is_none() {
+            let data = serde_json::json!({ "title": what["title"], "icon": what["icon"], "n": what["n"], "look": self.settings.look });
+            let Ok(at) = self.window.cursor_position() else { return };
+            self.ghost = Ghost::new(target, &data, (at.x as i32 + 14, at.y as i32 + 10), self.ext, self.proxy_port, self.events.clone());
+        }
+        self.ghost_move();
+    }
+
+    /// The drag is over: no floating tab, no marked bar.
+    fn ghost_end(&mut self) {
+        self.mark_target(0);
+        self.ghost = None;
+        self.ghost_want = None;
+    }
+
+    /// Tabs were let go outside the tab bar: join the window under the mouse, or open a new one.
+    fn tab_out(&mut self, ids: &[u32]) {
+        let to = self.join_target();
+        self.ghost_end();
+        if let Some(to) = to {
+            let tabs = self.take_tabs(ids);
+            if !tabs.is_empty() {
+                self.enter(to);
+                self.put_tabs(tabs);
+            }
+        } else if let Ok(at) = self.window.cursor_position() {
+            self.tabs_to_window(ids, Some((at.x as i32, at.y as i32)));
+        }
+    }
+
+    fn tabs_to_window(&mut self, ids: &[u32], at: Option<(i32, i32)>) {
+        let snap = at.and_then(|at| snap_at(at, work_area(at)?));
+        if self.tabs.iter().all(|t| ids.contains(&t.id)) {
+            // All of its tabs: the window itself moves.
+            if let Some(r) = snap {
+                fill(&self.window, r);
+            } else if let Some(at) = at {
+                self.window.set_maximized(false);
+                self.window.set_outer_position(place_for(at, self.window.scale_factor()));
             }
             return;
         }
-        if let Some(tab) = self.take_tab(id) {
-            self.want.push(WantWindow { tab: Some(tab), session: None, at });
+        let tabs = self.take_tabs(ids);
+        if !tabs.is_empty() {
+            self.want.push(WantWindow { tabs, session: None, at, snap });
         }
     }
 
     fn open_window(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>, want: WantWindow) {
-        let size = self.window.inner_size();
+        // As big as this window, unless that one fills the screen.
+        let size = match self.place {
+            Some(p) if self.window.is_maximized() => tao::dpi::PhysicalSize::new(p.w, p.h),
+            _ => self.window.inner_size(),
+        };
+        let screens = screens(target.available_monitors());
+        let place = want.session.as_ref().and_then(|s| s.place).filter(|p| p.on_screen(&screens));
         let mut b = WindowBuilder::new().with_title("Ferrox").with_inner_size(size).with_min_inner_size(LogicalSize::new(640.0, 400.0));
-        if let Some(at) = want.at {
+        if let Some(p) = place {
+            b = at_place(b, p);
+        } else if let Some(at) = want.at {
             b = b.with_position(place_for(at, self.window.scale_factor()));
         } else if let Ok(p) = self.window.outer_position() {
             b = b.with_position(tao::dpi::PhysicalPosition::new(p.x + 40, p.y + 40));
@@ -1576,9 +1773,7 @@ impl App {
         let made = b.build(target).ok().and_then(|w| build_chrome(&w, self.ext, self.proxy_port, events.clone()).ok().map(|c| (w, c)));
         let Some((window, chrome)) = made else {
             self.set_status("Couldn't open a new window");
-            if let Some(t) = want.tab {
-                self.put_tab(t);
-            }
+            self.put_tabs(want.tabs);
             self.push_state();
             return;
         };
@@ -1611,12 +1806,16 @@ impl App {
             status_ttl: 0,
             focused: String::new(),
             hold: self.hold,
+            place,
         });
         self.enter(wid);
-        match (want.tab, want.session) {
-            (Some(t), _) => self.put_tab(t),
-            (None, Some(s)) => self.restore(&s),
-            _ => self.new_tab(""),
+        if let Some(r) = want.snap {
+            fill(&self.window, r);
+        }
+        match want.session {
+            Some(s) => self.restore(&s),
+            None if want.tabs.is_empty() => self.new_tab(""),
+            None => self.put_tabs(want.tabs),
         }
         self.front = wid;
         self.window.set_focus();
@@ -1648,6 +1847,9 @@ impl App {
 
     /// After every event: open and close windows, and show changes everywhere.
     fn settle(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>) {
+        if let Some(what) = self.ghost_want.take() {
+            self.ghost_show(target, &what);
+        }
         if !self.locked {
             for w in std::mem::take(&mut self.want) {
                 self.open_window(target, w);
@@ -3625,6 +3827,7 @@ impl App {
                 .and_then(|id| kept.iter().position(|t| t.id == id))
                 .unwrap_or(0),
             more: Vec::new(),
+            place: self.place,
         }
     }
 
@@ -4525,14 +4728,24 @@ impl App {
                     }
                 }
             }
-            "tab_out" => {
-                if let Some(id) = id {
-                    self.tab_out(id);
-                }
+            "tab_drag" => {
+                self.ghost_want = Some(msg.clone());
+                // Esc must reach the toolbar, which runs the drag.
+                self.focused.clear();
+                self.focus_view("chrome");
+                let _ = self.chrome.focus();
             }
-            "tab_window" => {
-                if let Some(id) = id {
-                    self.tab_to_window(id, None);
+            "tab_drag_move" => self.ghost_move(),
+            "tab_drag_end" => self.ghost_end(),
+            "tab_drag_cancel" => {
+                let _ = self.chrome.evaluate_script("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+            }
+            "tab_out" | "tab_window" => {
+                let ids: Vec<u32> = msg["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(|v| v as u32).collect();
+                if cmd == "tab_out" {
+                    self.tab_out(&ids);
+                } else {
+                    self.tabs_to_window(&ids, None);
                 }
             }
             "tab_move" => {
@@ -4585,7 +4798,7 @@ impl App {
                         self.active = None;
                         self.split = None;
                     }
-                    self.restore(&Session { tabs: w.tabs, active: 0, more: Vec::new() });
+                    self.restore(&Session { tabs: w.tabs, active: 0, ..Default::default() });
                     self.relayout();
                 }
             }
@@ -5456,6 +5669,13 @@ impl App {
     /// The part of the tick that each window has for itself. True when something changed.
     fn tick_window(&mut self) -> bool {
         self.update_hold();
+        if self.window.is_minimized() {
+        } else if self.window.is_maximized() {
+            self.place = Some(store::Place { max: true, ..self.place.unwrap_or(store::Place { x: 60, y: 60, w: 1280, h: 820, max: true }) });
+        } else if let Ok(p) = self.window.outer_position() {
+            let s = self.window.inner_size();
+            self.place = Some(store::Place { x: p.x, y: p.y, w: s.width, h: s.height, max: false });
+        }
         let mut changed = false;
         if self.cyc.as_ref().map_or(false, |c| c.last.elapsed() >= Duration::from_millis(1400)) {
             self.cyc = None;
@@ -6158,6 +6378,73 @@ fn place_for(at: (i32, i32), scale: f64) -> tao::dpi::PhysicalPosition<i32> {
     tao::dpi::PhysicalPosition::new(at.0 - (130.0 * scale) as i32, (at.1 - (45.0 * scale) as i32).max(0))
 }
 
+/// All screens as (x, y, width, height).
+fn screens(list: impl Iterator<Item = tao::monitor::MonitorHandle>) -> Vec<(i32, i32, i32, i32)> {
+    list.map(|m| (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32)).collect()
+}
+
+/// A window that opens where it was last time.
+fn at_place(b: WindowBuilder, p: store::Place) -> WindowBuilder {
+    b.with_position(tao::dpi::PhysicalPosition::new(p.x, p.y)).with_inner_size(tao::dpi::PhysicalSize::new(p.w, p.h)).with_maximized(p.max)
+}
+
+/// The half of the screen to fill when tabs are dropped at its left or right edge.
+fn snap_at(at: (i32, i32), (x, y, w, h): (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    if at.0 <= x + 6 {
+        Some((x, y, w / 2, h))
+    } else if at.0 >= x + w - 7 {
+        Some((x + w / 2, y, w - w / 2, h))
+    } else {
+        None
+    }
+}
+
+/// Make a window, frame included, fill a part of the screen.
+fn fill(window: &Window, (x, y, w, h): (i32, i32, i32, i32)) {
+    window.set_maximized(false);
+    let (o, i) = (window.outer_size(), window.inner_size());
+    let (fw, fh) = (o.width.saturating_sub(i.width), o.height.saturating_sub(i.height));
+    window.set_inner_size(tao::dpi::PhysicalSize::new((w as u32).saturating_sub(fw).max(300), (h as u32).saturating_sub(fh).max(200)));
+    window.set_outer_position(tao::dpi::PhysicalPosition::new(x, y));
+}
+
+/// The screen at this point without the taskbar (x, y, width, height).
+#[cfg(windows)]
+fn work_area(at: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Point(i32, i32);
+    #[repr(C)]
+    struct Info {
+        size: u32,
+        monitor: [i32; 4],
+        work: [i32; 4],
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn MonitorFromPoint(p: Point, flags: u32) -> isize;
+        fn GetMonitorInfoW(m: isize, i: *mut Info) -> i32;
+    }
+    let mut i = Info { size: 40, monitor: [0; 4], work: [0; 4], flags: 0 };
+    let ok = unsafe { GetMonitorInfoW(MonitorFromPoint(Point(at.0, at.1), 2), &mut i) != 0 };
+    ok.then(|| (i.work[0], i.work[1], i.work[2] - i.work[0], i.work[3] - i.work[1]))
+}
+
+#[cfg(target_os = "linux")]
+fn work_area(at: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    use gtk::prelude::*;
+    let d = gtk::gdk::Display::default()?;
+    let s = d.primary_monitor().map_or(1, |m| m.scale_factor()).max(1);
+    let r = d.monitor_at_point(at.0 / s, at.1 / s)?.workarea();
+    Some((r.x() * s, r.y() * s, r.width() * s, r.height() * s))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn work_area(_at: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
 /// Move a live page to another window. False: it has to be loaded again there.
 #[cfg(windows)]
 fn move_view(v: &WebView, to: &Window) -> bool {
@@ -6224,12 +6511,12 @@ fn main() -> wry::Result<()> {
     let proxy_port = proxy::start(proxy_state.clone()).expect("failed to start local proxy");
 
     let event_loop = EventLoopBuilder::<(u32, UserEvent)>::with_user_event().build();
+    let placed = store::load_json::<Session>("session.json").place.filter(|p| p.on_screen(&screens(event_loop.available_monitors())));
     let window = WindowBuilder::new()
         .with_title("Ferrox")
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
-        .with_min_inner_size(LogicalSize::new(640.0, 400.0))
-        .build(&event_loop)
-        .expect("failed to create window");
+        .with_min_inner_size(LogicalSize::new(640.0, 400.0));
+    let window = placed.map_or(window.clone(), |p| at_place(window, p)).build(&event_loop).expect("failed to create window");
 
     set_icon(&window, settings.look.as_ref());
     #[cfg(target_os = "linux")]
@@ -6325,6 +6612,7 @@ fn main() -> wry::Result<()> {
         corner_token: vault::random_token(),
         away: false,
         hold: false,
+        place: placed,
         upd: update::ready(&full_version()).map(|r| update::Status::new("ready", &r.version, "")).unwrap_or_default(),
         upd_restart: false,
         toast_view: None,
@@ -6381,6 +6669,9 @@ fn main() -> wry::Result<()> {
         next_wid: 2,
         front: 1,
         want: Vec::new(),
+        ghost: None,
+        ghost_want: None,
+        drop_on: 0,
         closing: Vec::new(),
         stale: std::cell::Cell::new(false),
     };
@@ -6859,6 +7150,20 @@ mod tests {
         assert!(UserEvent::Tick.page().is_none() && !UserEvent::Tick.from_ui() && UserEvent::Ipc(String::new()).from_ui());
         let p = place_for((500, 20), 1.0);
         assert!(p.x == 370 && p.y == 0, "never above the screen, or the window can't be grabbed");
+    }
+
+    #[test]
+    fn floating_tab_data_is_not_markup() {
+        let d = serde_json::json!({ "title": "</script><b>x" }).to_string().replace('<', "\\u003c");
+        assert!(!d.contains('<') && d.contains("\\u003c/script>"));
+    }
+
+    #[test]
+    fn snaps_only_at_the_edges() {
+        let wa = (1920, 0, 1000, 700);
+        assert_eq!(snap_at((1921, 300), wa), Some((1920, 0, 500, 700)));
+        assert_eq!(snap_at((2919, 300), wa), Some((2420, 0, 500, 700)));
+        assert_eq!(snap_at((2400, 300), wa), None);
     }
 
     #[test]

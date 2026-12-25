@@ -15,6 +15,16 @@ function Hits { Invoke-RestMethod "http://127.0.0.1:8098/hits" }
 function Tabs { $s = Get-Content "$cfg\session.json" -Raw | ConvertFrom-Json; (@($s) + @($s.more | Where-Object { $_ }) | ForEach-Object { @($_.tabs).Count }) -join "+" }
 $log = @()
 $one = [W]::Windows($p.Id); $log += "Start: $($one.Count) window(s), tabs $(Tabs)"
+# The floating tab: beside the mouse, drawn, and gone after Esc (which also cancels the drag).
+[W]::Pull($one[0], 340, 18, 420, 330); Start-Sleep 2
+$at = [System.Windows.Forms.Cursor]::Position
+$pic = Look ($at.X + 14) ($at.Y + 10) 220 38
+[W]::MoveTo($at.X + 90, $at.Y + 60); Start-Sleep -Milliseconds 700
+$pic2 = Look ($at.X + 104) ($at.Y + 70) 220 38
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1; [W]::LetGo(); Start-Sleep 3
+$log += "Floating tab:"; $log += $pic; $log += "after moving on:"; $log += $pic2
+$log += "After Esc: $([W]::Windows($p.Id).Count) window(s), tabs $(Tabs)"
+$esc = [W]::Windows($p.Id).Count -eq 1 -and (Tabs) -eq "2"
 # The second tab, down into the page.
 [W]::Drag($one[0], 340, 18, $one[0], 420, 330); Start-Sleep 6
 $two = [W]::Windows($p.Id); $log += "Dragged out: $($two.Count) window(s), tabs $(Tabs)"
@@ -35,6 +45,8 @@ $t = Tabs
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 $log
 if (-not $alive) { throw "Ferrox stopped" }
+foreach ($x in @(, $pic) + @(, $pic2)) { if (($x[0].ToCharArray() | Where-Object { $_ -in '#', '%', '@' }).Count -lt 40) { throw "No floating tab at the mouse" }; if (-not (($x[2..7] -join "") -match "[#%@]")) { throw "The floating tab is empty" } }
+if (-not $esc) { throw "Esc did not cancel the drag" }
 if ($one.Count -ne 1 -or $two.Count -ne 2) { throw "The tab did not get its own window" }
 if ($back.Count -ne 1 -or $t -ne "2") { throw "The tab did not join the other window" }
 if ($h.'/live' -ne 1) { throw "The page was loaded again" }

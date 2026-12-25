@@ -160,6 +160,27 @@ impl Default for SessionTab {
     }
 }
 
+/// Where a window was, in screen pixels: the outer corner, and the size inside the frame.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub max: bool,
+}
+
+impl Place {
+    /// Can the window still be grabbed there? Its screen may be gone. Screens are (x, y, width, height).
+    pub fn on_screen(&self, screens: &[(i32, i32, i32, i32)]) -> bool {
+        self.w >= 200 && self.h >= 200 && screens.iter().any(|&(x, y, w, h)| {
+            let seen = (self.x + self.w as i32).min(x + w) - self.x.max(x);
+            seen >= 120 && self.y >= y - 12 && self.y < y + h - 60
+        })
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Session {
@@ -168,6 +189,8 @@ pub struct Session {
     /// More windows, when there were several.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<Session>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
 }
 
 pub fn now_secs() -> u64 {
@@ -535,6 +558,15 @@ pub fn is_risky_ext(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_stay_reachable() {
+        let screens = [(0, 0, 1920, 1080), (1920, 200, 1280, 720)];
+        let at = |x, y| super::Place { x, y, w: 1000, h: 700, max: false }.on_screen(&screens);
+        assert!(at(100, 50) && at(-8, -8) && at(2000, 300) && at(-800, 0), "on a screen, or a good part of it");
+        assert!(!at(-950, 0) && !at(5000, 100) && !at(100, 1070) && !at(100, -400) && !at(2000, 950), "gone, or only a sliver");
+        assert!(!super::Place::default().on_screen(&screens));
+    }
+
     #[test]
     fn download_folders() {
         let d = std::env::temp_dir().join(format!("ferrox-dir-{}", std::process::id()));

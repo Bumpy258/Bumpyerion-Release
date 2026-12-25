@@ -303,6 +303,13 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - `session.json` keeps extra windows in `more`; older versions only see the first window.
 - `tests/windows/tab_windows.ps1` drags tabs with a real mouse on GitHub.
 
+## v0.2.0.24: the floating tab
+
+- `Ghost` is a tiny window beside the mouse that never takes the keyboard (GTK pop-up on Linux, a web view on Windows). The toolbar runs the drag and tells Rust with `tab_drag`, `tab_drag_move`, `tab_drag_end` and `tab_out`; Rust reads the mouse position itself.
+- `join_target` finds the window under the mouse, `mark_target` lights up its tab bar.
+- `snap_at` and `fill`: half a screen, without the taskbar (`work_area`).
+- `session.json` keeps the place of every window; `Place::on_screen` ignores it when that screen is gone.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

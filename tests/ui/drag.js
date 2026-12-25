@@ -12,6 +12,12 @@ function drag(src,from,to,target){
   d.dispatchEvent(new w.MouseEvent("pointermove",{clientX:to[0],clientY:to[1],bubbles:true}));
   d.dispatchEvent(new w.MouseEvent("pointerup",{clientX:to[0],clientY:to[1],bubbles:true}));
 }
+const live=()=>{const l=[...d.querySelectorAll("#tabs .tab")];l.forEach((t,i)=>t.getBoundingClientRect=()=>rect(i*100,0,100,30));return l;};
+// several tabs, picked with Ctrl+click
+{const ck=(e,o)=>e.dispatchEvent(new w.MouseEvent("click",{bubbles:true,...o})),l=live();ck(l[2],{ctrlKey:true});
+ ok(l[0].classList.contains("sel")&&l[2].classList.contains("sel")&&!sent.some(m=>m.cmd==="activate"),"Ctrl+click picks tabs, with the one on screen");
+ drag(l[2],[210,10],[250,300],d.body);ok(sent.some(m=>m.cmd==="tab_out"&&m.ids.join()==="1,3")&&sent.some(m=>m.cmd==="tab_drag"&&m.n===2),"both go together");
+ w.ferrox.dropHere(true);ok(d.querySelector("#tabs").classList.contains("drophere"),"the bar lights up");w.ferrox.dropHere(false);sent.length=0;}
 // tabs: drag A to before C (left half of C)
 let tabs=[...d.querySelectorAll("#tabs .tab")];tabs.forEach((t,i)=>t.getBoundingClientRect=()=>rect(i*100,0,100,30));
 drag(tabs[0],[10,10],[210,10],tabs[2]);ok(sent.some(m=>m.cmd==="tab_move"&&m.id===1&&m.before===3),"tab dropped on left half -> before C");
@@ -20,10 +26,10 @@ drag(tabs[0],[10,10],[290,10],tabs[2]);ok(sent.some(m=>m.cmd==="tab_move"&&m.id=
 ok(!sent.some(m=>m.cmd==="activate"),"drag doesn't activate/click");
 sent.length=0;drag(tabs[0],[10,10],[12,11],tabs[0]);ok(!sent.some(m=>m.cmd==="tab_move"),"tiny move is not a drag");
 // out of the bar: its own window
-const live=()=>{const l=[...d.querySelectorAll("#tabs .tab")];l.forEach((t,i)=>t.getBoundingClientRect=()=>rect(i*100,0,100,30));return l;};
 sent.length=0;drag(live()[0],[10,10],[150,60],d.body);ok(!sent.some(m=>m.cmd==="tab_out"),"a little below the bar does nothing");
-sent.length=0;drag(live()[1],[110,10],[150,300],d.body);ok(sent.some(m=>m.cmd==="tab_out"&&m.id===2)&&!sent.some(m=>m.cmd==="tab_move"),"dragged down into the page -> own window");
+sent.length=0;drag(live()[1],[110,10],[150,300],d.body);ok(sent.some(m=>m.cmd==="tab_out"&&m.ids.join()==="2")&&!sent.some(m=>m.cmd==="tab_move"),"dragged down into the page -> own window");
 sent.length=0;drag(live()[1],[110,10],[-80,10],null);ok(sent.some(m=>m.cmd==="tab_out"),"dragged out of the side of the window too");
+ok(sent.some(m=>m.cmd==="tab_drag"&&m.title==="B"&&m.n===1),"a floating tab is asked for");
 d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"n",ctrlKey:true,bubbles:true}));ok(sent.some(m=>m.k==="new_window"),"Ctrl+N");
 // sidebar
 let sb=[...d.querySelectorAll("#sites .sbtn")];sb.forEach((b,i)=>b.getBoundingClientRect=()=>rect(0,i*50,48,48));
