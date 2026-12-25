@@ -16,6 +16,7 @@
 mod alerts;
 mod control;
 mod habits;
+mod hello;
 mod privacy;
 mod problems;
 mod proxy;
@@ -1114,6 +1115,8 @@ enum UserEvent {
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
     Load(u32, String),
+    /// Windows Hello answered.
+    Hello(hello::Reply),
     /// Windows: a box inside a page did not load ("refused" or "down").
     #[cfg_attr(not(windows), allow(dead_code))]
     BoxFailed(u32, String, String, &'static str),
@@ -1553,6 +1556,10 @@ struct App {
     page_clicked: Option<Instant>,
     /// Boxes in pages the ad blocker stopped: the tab and the address.
     dead_boxes: Vec<(u32, String)>,
+    /// Unlock with Windows Hello: switched on, possible here, and is its box open now?
+    hello_on: bool,
+    hello_can: bool,
+    hello_busy: bool,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -4129,6 +4136,65 @@ impl App {
         self.focus_view("chrome");
     }
 
+    /// Show the box of Windows. It answers with `UserEvent::Hello`.
+    fn hello_ask(&mut self, text: [u8; 32], setup: bool, save: bool) {
+        if std::mem::replace(&mut self.hello_busy, true) {
+            return;
+        }
+        let ev = self.events.clone();
+        std::thread::spawn(move || {
+            let r = hello::sign(&text, setup);
+            let _ = ev.send_event(UserEvent::Hello(if setup { hello::Reply::Setup(text, r) } else { hello::Reply::Unlock(save, r) }));
+        });
+    }
+
+    fn hello_reply(&mut self, r: hello::Reply) {
+        match r {
+            hello::Reply::Can(can) => {
+                self.hello_can = can;
+                step(if can { "hello: yes" } else { "hello: no" });
+                self.push_state();
+                return;
+            }
+            hello::Reply::Setup(text, r) => {
+                let done = r.and_then(|a| self.vault.hello_wrap(&text, &a.0)).and_then(|f| store::write_atomic(&hello::file(), f.as_bytes()).map_err(|e| e.to_string()));
+                self.hello_on = done.is_ok();
+                if self.hello_on {
+                    self.set_status("Done. Windows can unlock your passwords now");
+                } else if let Err(e) = done {
+                    hello::off(); // the key in Windows was replaced, so an older file no longer fits
+                    self.set_status(e);
+                }
+                self.push_state();
+            }
+            hello::Reply::Unlock(save, r) => {
+                let done = r.and_then(|a| {
+                    let f = std::fs::read_to_string(hello::file()).map_err(|e| e.to_string())?;
+                    self.vault.hello_unlock(&f, &a.0)
+                });
+                match done {
+                    Ok(()) => self.set_status("Unlocked"),
+                    Err(e) => self.set_status(e),
+                }
+                self.after_unlock(save);
+            }
+        }
+        self.hello_busy = false;
+    }
+
+    /// The vault may be open now: save what waits, and open the locked app.
+    fn after_unlock(&mut self, save: bool) {
+        if self.vault.unlocked() {
+            if save {
+                self.save_pending();
+            }
+            if self.locked {
+                self.unlock_app();
+            }
+        }
+        self.push_state();
+    }
+
     fn unlock_app(&mut self) {
         self.locked = false;
         if self.tabs.is_empty() {
@@ -4455,6 +4521,8 @@ impl App {
             "vault": {
                 "exists": self.vault.exists(),
                 "unlocked": self.vault.unlocked(),
+                "hello": self.hello_on,
+                "hello_can": self.hello_can,
                 "site_origin": self.active_tab().and_then(|t| vault::origin_of(&t.url)),
             },
             "logins": logins,
@@ -5243,13 +5311,33 @@ impl App {
                     Ok(()) => self.set_status("Password vault unlocked"),
                     Err(e) => self.set_status(e),
                 }
-                if msg["save"] == true && self.vault.unlocked() {
-                    self.save_pending();
+                self.after_unlock(msg["save"] == true);
+            }
+            "hello_unlock" => {
+                let text = std::fs::read_to_string(hello::file()).ok().and_then(|f| vault::hello_text(&f));
+                match text {
+                    Some(t) if self.hello_on => self.hello_ask(t, false, msg["save"] == true),
+                    _ => {
+                        self.hello_on = false;
+                        self.set_status("Use your master password, then turn on the Windows PIN again");
+                        self.push_state();
+                    }
                 }
-                if self.locked && self.vault.unlocked() {
-                    self.unlock_app();
+            }
+            "hello_set" => {
+                if msg["on"] == true {
+                    if self.vault.unlocked() {
+                        self.hello_ask(vault::random_bytes(), true, false);
+                    } else {
+                        self.set_status("Unlock your passwords first, then turn this on");
+                        self.push_state();
+                    }
+                } else {
+                    hello::off();
+                    self.hello_on = false;
+                    self.set_status("Off. Your master password opens your passwords");
+                    self.push_state();
                 }
-                self.push_state();
             }
             "vault_lock" => {
                 self.vault.lock();
@@ -5325,6 +5413,8 @@ impl App {
             }
             "vault_reset" => {
                 self.vault.reset();
+                hello::off();
+                self.hello_on = false;
                 self.pending = None;
                 self.set_status("Password vault deleted");
                 self.push_state();
@@ -7416,6 +7506,15 @@ fn main() -> wry::Result<()> {
         });
     }
 
+    // Can Windows Hello unlock the passwords? Asked once, later: nobody waits for it.
+    if cfg!(windows) {
+        let ev = events.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = ev.send_event(UserEvent::Hello(hello::Reply::Can(hello::supported())));
+        });
+    }
+
     // Watch for Steam games, only on computers that have Steam.
     if steam::root().is_some() {
         let ev = events.clone();
@@ -7483,6 +7582,9 @@ fn main() -> wry::Result<()> {
         tab_opened: None,
         page_clicked: None,
         dead_boxes: Vec::new(),
+        hello_on: cfg!(windows) && hello::file().exists(),
+        hello_can: false,
+        hello_busy: false,
         corner_token: vault::random_token(),
         away: false,
         hold: false,
@@ -7823,6 +7925,7 @@ fn main() -> wry::Result<()> {
                         app.history_dirty = true;
                     }
                 }
+                UserEvent::Hello(r) => app.hello_reply(r),
                 UserEvent::BoxFailed(id, url, last, kind) => app.box_failed(id, &url, &last, kind),
                 UserEvent::OpenUrl(id, url) => {
                     if app.is_junk_tab(id, &url) {

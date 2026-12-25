@@ -380,7 +380,7 @@
 <div id="sphandle" title="Drag to resize"></div>
 <div id="lockscr"><div class="logo" style="font-size:42px">&#128274;</div><h2>Bumpyerion is locked</h2>
   <input id="lkpw" type="password" placeholder="Master password" autocomplete="off">
-  <button class="act primary" id="lkgo">Unlock</button><small class="dim" id="lkmsg"></small></div>
+  <button class="act primary" id="lkgo">Unlock</button> <button class="act" id="lkhello" style="display:none">Use Windows PIN</button><small class="dim" id="lkmsg"></small></div>
 <div id="pal"><div id="palbox"><input id="palq" placeholder="Type a command, site or open tab..." autocomplete="off" spellcheck="false"><div id="pallist"></div></div></div>
 <div id="sug"></div>
 <div id="panel"></div>
@@ -615,7 +615,7 @@
     window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
   };
   const doUnlock = () => { post({ cmd: "vault_unlock", master: $("#lkpw").value }); $("#lkpw").value = ""; };
-  $("#lkgo").onclick = doUnlock;
+  $("#lkgo").onclick = doUnlock; $("#lkhello").onclick = () => post({ cmd: "hello_unlock" });
   $("#lkpw").onkeydown = (e) => { if (e.key === "Enter") doUnlock(); };
 
   function panelEffects(name) {
@@ -1343,7 +1343,7 @@
       } else if (!v.unlocked) {
         body += `<div class="card"><h3>Vault is locked</h3>
           <input class="txt" id="pwm" type="password" placeholder="Master password" autocomplete="off">
-          <div class="row"><span></span><button class="act primary" id="pwunlock">Unlock</button></div></div>`;
+          <div class="row">${v.hello ? `<button class="act" data-hello="">Use Windows PIN</button>` : `<span></span>`}<button class="act primary" id="pwunlock">Unlock</button></div></div>`;
       } else {
         const here = logins.filter(l => l.origin === v.site_origin);
         const edit = (l) => `<div class="pwd">${l ? "" : `<input id="pesite" placeholder="Website, like discord.com" autocomplete="off">`}<input id="peuser" placeholder="Name or email" value="${esc(l ? l.username : "")}" autocomplete="off" maxlength="256">
@@ -1422,6 +1422,7 @@
         <input id="pbu" placeholder="Name or email" value="${esc(p.username)}" autocomplete="off" maxlength="256" style="width:100%;margin-bottom:6px">
         ${v.unlocked ? "" : v.exists ? `<input id="pbm" type="password" placeholder="Master password, to unlock your vault" autocomplete="off" style="width:100%;margin-bottom:6px">`
           : `<small class="dim">Choose a master password. It protects all your saved passwords, and it can't be recovered if you forget it.</small><input id="pbm" type="password" placeholder="Master password (8+ characters)" autocomplete="off" style="width:100%;margin:6px 0"><input id="pbm2" type="password" placeholder="Type it again" autocomplete="off" style="width:100%;margin-bottom:6px">`}
+        ${v.exists && !v.unlocked && v.hello ? `<button class="act" data-hello="1" style="margin-bottom:6px">Use Windows PIN and save</button>` : ""}
         <small class="dim" id="pbmsg">${v.unlocked ? "" : esc(/password|vault|characters/i.test(S.status || "") ? S.status : "")}</small>
         <div class="row"><button class="act" id="pwnever">Never here</button><span><button class="act" id="pwnot">Not now</button> <button class="act primary" id="pbsave">${p.update ? "Update" : "Save"}</button></span></div></div>`;
     } else if (panel === "google") {
@@ -1570,7 +1571,10 @@
           <div class="row"><span>Offer to save passwords</span>${flagSw("pw_offer")}</div>
           <div class="row"><span>Lock vault when idle</span>
             <select id="pwauto">${[0, 5, 15, 30, 60].map(v => opt(v, se.vault_autolock_min, v ? v + " min" : "Never")).join("")}</select></div>
-          <small class="dim">Passwords are kept in an encrypted vault opened with your master password.</small></div>
+          <small class="dim">Passwords are kept in an encrypted vault opened with your master password.</small>
+          ${S.platform !== "windows" ? "" : `<div class="row"><span>Unlock with Windows PIN, fingerprint or face</span>${(S.vault || {}).hello || (S.vault || {}).hello_can ? `<div class="switch ${(S.vault || {}).hello ? "on" : ""}" id="hellosw"></div>` : `<small class="dim">Not set up</small>`}</div>
+          <small class="dim keep">${(S.vault || {}).hello || (S.vault || {}).hello_can ? "Windows asks for your PIN, fingerprint or face, and Bumpyerion never sees it. Your master password keeps working, so don't forget it." : "Make a PIN first in Windows: Settings, Accounts, Sign-in options. Then restart Bumpyerion."}</small>
+          ${/PIN|Windows|master|first/.test(S.status || "") ? `<div class="warn">${esc(S.status)}</div>` : ""}`}</div>
         <div class="card"><h3>Import</h3>
           <div class="row"><span>Bookmarks (HTML file)</span><button class="act" id="impbm">Choose file</button></div>
           <div class="row"><span>Passwords (CSV file)</span><button class="act" id="imppw">Choose file</button></div>
@@ -1878,6 +1882,8 @@
       q("#pwcreate").onclick = go;
       q("#pwm2").onkeydown = (e) => { if (e.key === "Enter") go(); };
     }
+    el.querySelectorAll("[data-hello]").forEach(b => b.onclick = () => { b.textContent = "Look for the Windows box..."; post({ cmd: "hello_unlock", save: !!b.dataset.hello }); });
+    if (q("#hellosw")) q("#hellosw").onclick = () => post({ cmd: "hello_set", on: !(S.vault || {}).hello });
     if (q("#pwunlock")) {
       const go = () => { post({ cmd: "vault_unlock", master: q("#pwm").value }); unfocus(); };
       q("#pwunlock").onclick = go;
@@ -2213,6 +2219,7 @@
   function renderLock() {
     const on = !!S.locked;
     $("#lockscr").classList.toggle("on", on);
+    $("#lkhello").style.display = on && (S.vault || {}).hello ? "" : "none";
     if (on) { $("#lkmsg").textContent = S.status || ""; if (document.activeElement !== $("#lkpw")) $("#lkpw").focus(); }
   }
 

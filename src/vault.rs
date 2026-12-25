@@ -74,6 +74,30 @@ fn derive_key(master: &str, salt: &[u8; 16]) -> Result<Zeroizing<[u8; 32]>, Stri
     Ok(key)
 }
 
+const HELLO: &[u8] = b"bumpyerion-hello-v1";
+
+enum How<'a> {
+    Master(&'a str),
+    Key(Zeroizing<[u8; 32]>),
+}
+
+fn hello_cipher(answer: &[u8]) -> Aes256Gcm {
+    use sha2::{Digest, Sha256};
+    let k = Zeroizing::new(<[u8; 32]>::from(Sha256::new().chain_update(HELLO).chain_update(answer).finalize()));
+    Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&*k))
+}
+
+/// The text Windows Hello signs, from `hello.json`.
+pub fn hello_text(file: &str) -> Option<[u8; 32]> {
+    unhex(&serde_json::from_str::<FileFormat>(file).ok()?.salt)?.try_into().ok()
+}
+
+pub fn random_bytes() -> [u8; 32] {
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    b
+}
+
 /// 32 random hex digits.
 pub fn random_token() -> String {
     let mut b = [0u8; 16];
@@ -122,6 +146,10 @@ impl Vault {
     }
 
     pub fn unlock(&mut self, master: &str) -> Result<(), String> {
+        self.unlock_with(How::Master(master))
+    }
+
+    fn unlock_with(&mut self, how: How) -> Result<(), String> {
         if !self.exists {
             return Err("No vault yet".into());
         }
@@ -131,7 +159,10 @@ impl Vault {
         let salt: [u8; 16] = unhex(&f.salt).and_then(|s| s.try_into().ok()).ok_or_else(damaged)?;
         let nonce = unhex(&f.nonce).filter(|n| n.len() == 12).ok_or_else(damaged)?;
         let ct = unhex(&f.ct).ok_or_else(damaged)?;
-        let key = derive_key(master, &salt)?;
+        let key = match how {
+            How::Master(m) => derive_key(m, &salt)?,
+            How::Key(k) => k,
+        };
         let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&*key));
         let plain = cipher
             .decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: AAD })
@@ -141,6 +172,30 @@ impl Vault {
         self.key = Some(key);
         self.touch();
         Ok(())
+    }
+
+    /// A copy of the key, locked with what Windows Hello answered to `text`. For `hello.json`.
+    pub fn hello_wrap(&self, text: &[u8; 32], answer: &[u8]) -> Result<String, String> {
+        let key = self.key.as_ref().ok_or("Vault is locked")?;
+        let mut nonce = [0u8; 12];
+        OsRng.fill_bytes(&mut nonce);
+        let ct = hello_cipher(answer).encrypt(Nonce::from_slice(&nonce), Payload { msg: &**key, aad: HELLO }).map_err(|_| "Encryption failed")?;
+        serde_json::to_string(&FileFormat { v: 1, salt: hex(text), nonce: hex(&nonce), ct: hex(&ct) }).map_err(|e| e.to_string())
+    }
+
+    /// Open the vault with that copy.
+    pub fn hello_unlock(&mut self, file: &str, answer: &[u8]) -> Result<(), String> {
+        let old = || "This no longer fits your passwords. Use your master password, then turn it on again".to_string();
+        let f: FileFormat = serde_json::from_str(file).map_err(|_| old())?;
+        let nonce = unhex(&f.nonce).filter(|n| n.len() == 12).ok_or_else(old)?;
+        let ct = unhex(&f.ct).ok_or_else(old)?;
+        let plain = Zeroizing::new(hello_cipher(answer).decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: HELLO }).map_err(|_| old())?);
+        let mut key = Zeroizing::new([0u8; 32]);
+        if plain.len() != 32 {
+            return Err(old());
+        }
+        key.copy_from_slice(&plain);
+        self.unlock_with(How::Key(key)).map_err(|e| if e == "Wrong master password" { old() } else { e })
     }
 
     /// Forget the key and the decrypted data.
@@ -340,6 +395,36 @@ pub fn is_secure_origin(origin: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn opens_with_the_answer_of_windows() {
+        let p = std::env::temp_dir().join(format!("ferrox-vault-hello-{}.json", random_token()));
+        let mut v = Vault::open(p.clone());
+        assert!(v.hello_wrap(&[1; 32], b"x").is_err(), "locked");
+        v.create("master-password-1").unwrap();
+        v.upsert("https://a.com", "bob", "one").unwrap();
+        let (text, answer) = (random_bytes(), [7u8; 256]);
+        let file = v.hello_wrap(&text, &answer).unwrap();
+        assert_eq!(hello_text(&file), Some(text));
+        let key = hex(&**v.key.as_ref().unwrap());
+        assert!(!file.contains(&key) && !file.contains(&hex(&answer)));
+        v.lock();
+        assert!(v.hello_unlock(&file, &[8u8; 256]).is_err() && !v.unlocked(), "someone else");
+        assert!(v.hello_unlock("{}", &answer).is_err() && !v.unlocked());
+        v.hello_unlock(&file, &answer).unwrap();
+        v.upsert("https://a.com", "bob", "two").unwrap(); // still fits after a change
+        v.lock();
+        v.hello_unlock(&file, &answer).unwrap();
+        assert_eq!(v.find("https://a.com", "bob").unwrap().password, "two");
+        v.lock();
+        v.unlock("master-password-1").unwrap(); // the master password still works
+        // Another vault (a backup, or a new one): it says so and stays locked.
+        v.reset();
+        v.create("master-password-2").unwrap();
+        v.lock();
+        assert!(v.hello_unlock(&file, &answer).unwrap_err().contains("turn it on again") && !v.unlocked());
+        let _ = std::fs::remove_file(p);
+    }
+
     /// A save that fails must not look saved: the next try has to write it again.
     #[test]
     fn failed_save_changes_nothing() {

@@ -41,4 +41,15 @@ const base = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }
   ok(run("https://a.com", "__P__", "s$&'\"x") === "__P__||s$&'\"x", "fills the visible boxes, any characters");
   ok(run("https://b.com", "bob", "secret") === "||" && run("http://a.com", "bob", "secret") === "||", "another site gets nothing");
 }
+{
+  // Unlock with Windows Hello: only offered when it is on, and it only asks the app.
+  const V = (x, extra) => ({ ...base, vault: { exists: true, unlocked: false, ...x }, ...extra });
+  ok(!mk("passwords", V({})).p.querySelector("[data-hello]"), "no Windows button while it is off");
+  let b = mk("passwords", V({ hello: true })); b.p.querySelector("[data-hello]").click(); ok(b.last().cmd === "hello_unlock" && b.last().save === false && b.p.querySelector("#pwm"), "Windows button, the master password stays");
+  b = mk("pwbox", V({ hello: true }, { pending: { origin: "https://a.com", username: "me", update: false } })); b.p.querySelector("[data-hello]").click(); ok(b.last().cmd === "hello_unlock" && b.last().save === true, "unlocks and saves");
+  const st = (x, platform = "windows") => mk("settings", { ...V(x), platform, settings: { sidebar_sites: [], set_cat: "Passwords and privacy" } });
+  b = st({ hello_can: true }); b.p.querySelector("#hellosw").click(); ok(b.last().cmd === "hello_set" && b.last().on === true, "switch it on"); b = st({ hello: true }); b.p.querySelector("#hellosw").click(); ok(b.last().on === false, "and off");
+  ok(!st({}).p.querySelector("#hellosw") && /Make a PIN first/.test(st({}).p.textContent) && !/Windows PIN/.test(st({}, "linux").p.textContent), "no PIN in Windows: says what to do; not on Linux");
+  const l = mk(null, V({ hello: true }, { locked: true })), k = l.d.querySelector("#lkhello"); ok(k.style.display === "", "on the lock screen too"); k.click(); ok(l.last().cmd === "hello_unlock", "asks the app");
+}
 process.exit(0);

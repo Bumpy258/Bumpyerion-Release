@@ -377,6 +377,13 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - Start: holding `IPC_PORT` tells that no other Bumpyerion runs (asking a closed port takes 300 ms on Windows). `Monitor` reads nothing until its first sample. `step` keeps the times.
 - `tests/windows/video.ps1` clicks videos under eleven kinds of layers and prints the start times.
 
+## v0.2.0.34: Settings pages, Windows Hello
+
+- Settings: `SET_GROUPS` lists groups, pages and the titles of their cards. `set_cat` is the open page, empty is the first page; it is cleared when Settings closes. `tidyCards` puts the rows in a rounded box and moves help longer than 45 letters behind "?". Texts with class `keep` (warnings) always show.
+- `ICONS` (main.rs) is shared by the menu and ui.html.
+- Closed tabs carry `win`, the number of the window they were closed with.
+- **Windows Hello** (`hello.rs`): a `KeyCredentialManager` key signs a fixed random text. RSA PKCS#1 gives the same answer each time; its SHA-256 locks a copy of the vault key in `hello.json` (not in backups). Turning it off or deleting the vault removes the file and the key. The GitHub computers have no PIN, so signing itself is only tested by hand.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

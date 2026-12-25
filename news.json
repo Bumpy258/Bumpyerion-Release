@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.0.34", "date": "December 25, 2026", "items": [
+    ["new", "⚙️", "New Settings", "One clear first page with groups and icons, like the menu. Click a row to open it, use the arrow to go back. Long texts are behind a small ?.", "settings"],
+    ["new", "🔓", "Unlock passwords with Windows", "Use your Windows PIN, fingerprint or face in place of the master password. Turn it on in Settings, Passwords and privacy. The master password keeps working.", "settings:Passwords and privacy"],
+    ["better", "🕘", "Recent tabs in the menu", "Menu, History shows a closed window as one row, like 2 tabs. Open it to see them, or open all at once."],
+    ["better", "✨", "Same look everywhere", "Bumpy Control, Bumpy Cleaner and Privacy match the new Settings.", "control"]
+  ] },
   { "v": "0.2.0.33", "date": "December 25, 2026", "items": [
     ["fixed", "🎬", "Clicks on videos work again", "Some pages keep a see-through ad layer over the video. Bumpyerion stopped the ad, but the layer stayed and took every click. Now the layer goes too, so play, pause and full screen work."],
     ["better", "🛑", "Junk tabs stopped inside video boxes too", "Ads that come from a video player in a box on the page are now stopped as well."],
