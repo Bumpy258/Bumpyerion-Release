@@ -587,11 +587,8 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn new() -> Self {
-        let mut sys = System::new();
-        sys.refresh_memory();
-        sys.refresh_cpu_all();
         Self {
-            sys,
+            sys: System::new(), // nothing is read yet: that is slow, and the first sample does it
             me: sysinfo::get_current_pid().expect("current pid"),
         }
     }
@@ -623,7 +620,7 @@ impl Monitor {
                 stack.extend(kids.iter().copied());
             }
         }
-        let cores = self.sys.cpus().len().max(1) as f32;
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
         Stats {
             mem_mb: mem / (1024 * 1024),
             cpu_pct: (cpu / cores).min(100.0),

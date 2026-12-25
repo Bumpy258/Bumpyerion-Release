@@ -1058,6 +1058,7 @@
           <div class="row"><span>CPU</span><b>${(st.cpu_pct ?? 0).toFixed(1)}%</b></div>
           <div class="meter"><i style="width:${Math.min(100, st.cpu_pct ?? 0)}%"></i></div>
           <div class="row"><small>Tabs awake</small><small>${S.awake} / ${S.tabs.length}</small></div>
+          ${S.started_ms ? `<div class="row"><small>Last start</small><small>${(S.started_ms / 1000).toFixed(1)} seconds</small></div>` : ""}
           ${(S.kept || []).length ? `<div class="row"><small>Side panels kept loaded: ${S.kept.length}</small><button class="act" id="keepclear">Unload</button></div>` : ""}
         </div>
         ${S.tabs.some(t => t.mem) ? `<div class="card"><h3>Heaviest tabs</h3>${S.tabs.filter(t => t.mem).sort((a, b) => b.mem - a.mem).slice(0, 6).map(t =>

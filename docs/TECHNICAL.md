@@ -370,6 +370,13 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - `__ferBox` puts a dark box (closed shadow root) in place of a player. Other blocked iframes are made invisible. Limit: boxes inside another site's box are not covered, and Linux only knows about the ad list.
 - `box_allow` needs a real click, on a box that was really stopped in that tab. It adds the address to `allow_hosts` (Bumpy Cleaner removes it).
 
+## v0.2.0.33: clicks on videos, start time
+
+- `JUNK_SCRIPT` is its own script now and runs in every frame (`TAB_SCRIPT` only in the page itself). Frames can't reach the app, so they send `__ferJunkTab` to the page around them.
+- A stopped `window.open` gives back a dummy window, and a stopped link click still reaches the page: pages keep their layer until they think the ad opened. See-through layers over a box (or links over a video) lose their clicks. A see-through layer over a plain video is left alone, because it can be the player's own.
+- Start: holding `IPC_PORT` tells that no other Bumpyerion runs (asking a closed port takes 300 ms on Windows). `Monitor` reads nothing until its first sample. `step` keeps the times.
+- `tests/windows/video.ps1` clicks videos under eleven kinds of layers and prints the start times.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

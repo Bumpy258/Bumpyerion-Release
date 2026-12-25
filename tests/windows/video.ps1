@@ -20,12 +20,13 @@ $p = Start-Process $exe -PassThru
 Start-Sleep 15
 $h = [W]::Windows($p.Id)[0]
 $bad = @()
-foreach ($t in "page-plain", "in-plain", "page-link", "page-layer", "page-hold", "in-link", "in-layer", "in-hold", "over-link", "over-layer", "over-stay") {
+foreach ($t in "page-plain", "in-plain", "page-link", "page-layer", "page-hold", "in-link", "in-layer", "in-hold", "over-link", "over-layer", "over-stay", "in-full") {
   Start-Process $exe -ArgumentList "http://127.0.0.1:8098/video?$t" -Wait; Start-Sleep 5
   foreach ($i in 1..3) { [W]::Click($h, 300, 260); Start-Sleep 1.5 }
   $k = Invoke-RestMethod "http://127.0.0.1:8098/hits"
   $c = [int]$k."/click-$t"; $a = [int]$k."/ad-$t"; $pl = [int]$k."/playing-$t"
   "Video ${t}: clicks that arrived $c of 3, played $pl, ads $a"
+  if ($t -eq "in-full") { "Full screen: $([int]$k."/full-$t")"; if ([int]$k."/full-$t" -eq 0) { $bad += "full screen" } }
   if ($c -lt 2 -or $pl -lt 1 -or $a -gt 0) { $bad += $t }
 }
 $alive = -not $p.HasExited

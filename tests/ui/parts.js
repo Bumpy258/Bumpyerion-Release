@@ -6,9 +6,10 @@ const src = (f) => fs.readFileSync(path.join(__dirname, "../../src", f), "utf8")
 const main = src("main.rs");
 const embedded = (name) => main.split(`const ${name}: &str = r#"`)[1].split('"#;')[0];
 const fill = (s, v) => s.replace(/__([A-Z]+)__/g, (m, k) => (k in v ? v[k] : m));
-const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, POPOK: "[]", COOKIES: true, KEYS: "[]", ...o });
+const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, COOKIES: true, KEYS: "[]", ...o });
 const parts = {
   "tab_script.js": () => tab(),
+  "junk_script.js": () => fill(embedded("JUNK_SCRIPT"), { POPOK: "[]" }),
   "tab_script_nocookie.js": () => tab({ COOKIES: false }),
   "pip_script.js": () => fill(embedded("PIP_SCRIPT"), { T: "42.0", PAUSED: false }),
   "head.html": () => embedded("HEAD_HTML"),

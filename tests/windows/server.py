@@ -22,7 +22,7 @@ class H(http.server.BaseHTTPRequestHandler):
             traps = {"plain": "", "link": "var a=lay('a');a.target='_blank';a.href=ad;a.onclick=function(){a.remove()}",
                      "layer": "var d=lay('div');d.onclick=function(){if(window.open(ad))d.remove()}",
                      "hold": "var done=0;document.addEventListener('click',function(e){if(!done){e.preventDefault();e.stopPropagation();if(window.open(ad))done=1}},true)",
-                     "stay": "var d=lay('div');d.onclick=function(){window.open(ad)}"}
+                     "full": "addEventListener('click',function(){v.requestFullscreen().then(function(){fetch('/full-T')})})", "stay": "var d=lay('div');d.onclick=function(){window.open(ad)}"}
             js = "<script>var ad='http://127.0.0.3:8098/ad-T';function lay(t){var e=document.createElement(t);e.style='position:fixed;inset:0;z-index:99';document.body.append(e);return e};" + traps[trap] + "</script>"
             player = "<canvas id=c width=64 height=36 hidden></canvas><video id=v muted style='position:fixed;inset:0;width:100%;height:100%;background:#050'></video><script>var x=c.getContext('2d'),n=0;setInterval(function(){x.fillStyle='hsl('+(n+=9)+',80%,40%)';x.fillRect(0,0,64,36)},50);v.srcObject=c.captureStream();v.onclick=function(){fetch('/click-T');if(v.paused)v.play();else v.pause()};v.onplaying=function(){fetch('/playing-T')}</script>"
             box = "<iframe allowfullscreen allow='autoplay; fullscreen' src='http://127.0.0.2:8098/vid?" + t + "' style='position:fixed;left:0;top:0;width:560px;height:320px;border:0'></iframe>"

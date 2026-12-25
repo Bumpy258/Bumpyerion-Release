@@ -326,6 +326,95 @@ button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--o
 })();
 </script>"#;
 
+/// Junk tabs: a page may open its own site, the link you clicked, or a sign-in. Any other site is stopped
+/// and asked about. The page must not notice: many keep a layer over the video until their ad has opened.
+const JUNK_SCRIPT: &str = r#"
+(function () {
+  if (window.__ferJunk) return;
+  try { Object.defineProperty(window, '__ferJunk', { value: true }); } catch (e) { return; }
+  var POPOK = __POPOK__, realOpen = window.open, clicked = null, last = null;
+  var tell = function (m) { try { if (window.ipc) window.ipc.postMessage(JSON.stringify(m)); } catch (e) {} };
+  // Boxes can't talk to the app: they pass it on to the page around them.
+  var ask = function (u) { if (window.top === window) tell({ k: 'junk_tab', url: u }); else window.top.postMessage({ __ferJunkTab: u }, '*'); };
+  if (window.top === window) window.addEventListener('message', function (e) {
+    var u = e.data && typeof e.data === 'object' && e.data.__ferJunkTab;
+    if (typeof u === 'string') { e.stopImmediatePropagation(); if (/^https?:/.test(u) && u.length < 4000) tell({ k: 'junk_tab', url: u }); }
+  });
+  var siteOf = function (h) { var p = h.replace(/\.$/, '').split('.'), n = p.length; return p.slice(n > 2 && p[n - 1].length === 2 && p[n - 2].length < 4 ? -3 : -2).join('.'); };
+  // The site in the address bar.
+  var own = function () {
+    try { return window.top.location.hostname; } catch (e) {}
+    try { var a = location.ancestorOrigins; return new URL(a[a.length - 1]).hostname; } catch (e) { return location.hostname; }
+  };
+  // The address when it is junk, else null.
+  var junk = function (u) {
+    try { u = new URL(u, document.baseURI); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    var from = own();
+    if (POPOK.indexOf(from.replace(/^www\./, '')) >= 0) return null;
+    if ([siteOf(from), siteOf(location.hostname)].indexOf(siteOf(u.hostname)) >= 0) return null;
+    if (clicked && Date.now() - clicked.t < 3000 && siteOf(clicked.h) === siteOf(u.hostname)) return null;
+    if (/(^|[.\/_-])(log-?in|sign-?in|sso|openid|oauth2?|authorize|auth|accounts?|paypal|checkout)([.\/_]|$)/i.test(u.hostname + u.pathname)) return null;
+    return u.href;
+  };
+  var newTab = function (a) { return a && a.href && a.target && !/^_(self|top|parent)$/i.test(a.target) && !a.hasAttribute('download'); };
+  // Nothing to see in it: a layer that is only there to catch clicks.
+  var seeThrough = function (el) {
+    if (!el || !el.isConnected || /^(HTML|BODY|VIDEO|CANVAS|IFRAME|BUTTON|INPUT)$/.test(el.tagName) || el.textContent.trim() || el.querySelector('img,svg,video,canvas,iframe,button,input')) return false;
+    var c = getComputedStyle(el);
+    return +c.opacity < 0.1 || c.backgroundImage === 'none' && /^(transparent|rgba\(.*, 0(\.0\d*)?\))$/.test(c.backgroundColor);
+  };
+  var over = function (x, y, what) { return document.elementsFromPoint(x, y).some(function (e) { return what.test(e.tagName); }); };
+  var away = function (el) { el.style.setProperty('pointer-events', 'none', 'important'); };
+  // An ad was stopped: take away the layer it came from when a box is under it. Over a plain video it can be the player's own.
+  var clear = function () { if (last && Date.now() - last.t < 1000 && seeThrough(last.el) && over(last.x, last.y, /^IFRAME$/)) away(last.el); };
+  ['pointerdown', 'click'].forEach(function (k) {
+    window.addEventListener(k, function (e) { if (e.isTrusted) last = { el: e.target, x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
+  });
+  // Looks like a window that opened, so the page is happy and lets go of the clicks.
+  var fake = function () {
+    var no = function () {}, w = { closed: false, opener: null, name: '', focus: no, blur: no, postMessage: no, moveTo: no, resizeTo: no, addEventListener: no, removeEventListener: no };
+    w.close = function () { w.closed = true; };
+    w.location = { href: 'about:blank', replace: no, assign: no, reload: no };
+    w.document = { write: no, writeln: no, open: no, close: no };
+    w.window = w.self = w;
+    return w;
+  };
+  window.open = function (u) {
+    if (navigator.userActivation && !navigator.userActivation.isActive) { tell({ k: 'popup_blocked' }); return null; }
+    var bad = u && junk(String(u));
+    if (bad) { ask(bad); clear(); return fake(); }
+    return realOpen.apply(this, arguments);
+  };
+  // A new frame has a window.open of its own: give it this one.
+  ['contentWindow', 'contentDocument'].forEach(function (k) {
+    var d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, k);
+    if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, k, { configurable: true, enumerable: d.enumerable, get: function () {
+      var v = d.get.call(this);
+      try { var w = v && (v.defaultView || v); if (w && !w.__ferJunk && w.open !== window.open) w.open = window.open; } catch (e) {} // another site's frame
+      return v;
+    } });
+  });
+  // A link that is not on the page can be "clicked" by a script too.
+  var realClick = HTMLElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    var bad = !this.isConnected && newTab(this) && junk(this.href);
+    if (bad) { ask(bad); clear(); return; }
+    return realClick.call(this);
+  };
+  window.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var r = a.getBoundingClientRect();
+    var cover = r.width * r.height > innerWidth * innerHeight * 0.6 || e.isTrusted && seeThrough(a) && over(e.clientX, e.clientY, /^(IFRAME|VIDEO)$/);
+    if (e.isTrusted && !cover) { clicked = { t: Date.now(), h: a.hostname }; return; } // you picked this link
+    var bad = newTab(a) && junk(a.href);
+    // The page still gets the click, so it can take the layer away itself.
+    if (bad) { e.preventDefault(); ask(bad); if (cover) away(a); }
+  }, true);
+})();
+"#;
+
 /// Runs inside Bumpyerion's mini player window: shows only the video (or the whole YouTube/Twitch
 /// player, so captions and controls stay), resumes at the same time, and adds an opacity bar.
 const PIP_SCRIPT: &str = r#"
@@ -389,7 +478,7 @@ const TAB_SCRIPT: &str = r#"
 (function () {
   if (window.top !== window) return;
   var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
-  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__, popok: __POPOK__ };
+  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__ };
   window.__ferKeys = __KEYS__;
   // Dark look for this page (invert, keeping pictures and video natural).
   window.__ferDark = function (on) {
@@ -506,55 +595,6 @@ const TAB_SCRIPT: &str = r#"
       Object.defineProperty(navigator, 'globalPrivacyControl', { value: true });
       Object.defineProperty(navigator, 'doNotTrack', { value: '1' });
     } catch (e) {}
-  }
-  // Junk tabs: a page may open its own site, the link you clicked, or a sign-in. Any other site is stopped and asked about.
-  if (CFG.popups && !CFG.side) {
-    var realOpen = window.open, clicked = null;
-    var siteOf = function (h) { var p = h.replace(/\.$/, '').split('.'), n = p.length; return p.slice(n > 2 && p[n - 1].length === 2 && p[n - 2].length < 4 ? -3 : -2).join('.'); };
-    var own = function () { try { return top.location.hostname; } catch (e) { return location.hostname; } };
-    // The address when it is junk, else null.
-    var junk = function (u) {
-      try { u = new URL(u, document.baseURI); } catch (e) { return null; }
-      if (!/^https?:$/.test(u.protocol)) return null;
-      var from = own();
-      if (CFG.popok.indexOf(from.replace(/^www\./, '')) >= 0) return null;
-      if ([siteOf(from), siteOf(location.hostname)].indexOf(siteOf(u.hostname)) >= 0) return null;
-      if (clicked && Date.now() - clicked.t < 3000 && siteOf(clicked.h) === siteOf(u.hostname)) return null;
-      if (/(^|[.\/_-])(log-?in|sign-?in|sso|openid|oauth2?|authorize|auth|accounts?|paypal|checkout)([.\/_]|$)/i.test(u.hostname + u.pathname)) return null;
-      return u.href;
-    };
-    var ask = function (u) { var m = { k: 'junk_tab', url: u }; try { top.ipc.postMessage(JSON.stringify(m)); } catch (e) { send(m); } };
-    var newTab = function (a) { return a && a.href && a.target && !/^_(self|top|parent)$/i.test(a.target) && !a.hasAttribute('download'); };
-    window.open = function (u) {
-      if (navigator.userActivation && !navigator.userActivation.isActive) { send({ k: 'popup_blocked' }); return null; }
-      var bad = u && junk(String(u));
-      if (bad) { ask(bad); return null; }
-      return realOpen.apply(this, arguments);
-    };
-    // A new frame has a window.open of its own: give it this one.
-    ['contentWindow', 'contentDocument'].forEach(function (k) {
-      var d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, k);
-      if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, k, { configurable: true, enumerable: d.enumerable, get: function () {
-        var v = d.get.call(this);
-        try { var w = v && (v.defaultView || v); if (w && w.open !== window.open) w.open = window.open; } catch (e) {} // another site's frame
-        return v;
-      } });
-    });
-    // A link that is not on the page can be "clicked" by a script too.
-    var realClick = HTMLElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function () {
-      var bad = !this.isConnected && newTab(this) && junk(this.href);
-      if (bad) { ask(bad); return; }
-      return realClick.call(this);
-    };
-    window.addEventListener('click', function (e) {
-      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-      if (!a) return;
-      var r = a.getBoundingClientRect(), cover = r.width * r.height > innerWidth * innerHeight * 0.6;
-      if (e.isTrusted && !cover) { clicked = { t: Date.now(), h: a.hostname }; return; } // you picked this link
-      var bad = newTab(a) && junk(a.href);
-      if (bad) { e.preventDefault(); e.stopImmediatePropagation(); ask(bad); }
-    }, true);
   }
   // Boxes inside the page (video players, ads) that could not load. The app knows why.
   var boxCovers = [];
@@ -2445,7 +2485,6 @@ impl App {
             .replace("__STEAM__", b(self.settings.steam_tools))
             .replace("__PWGEN__", b(self.settings.pw_offer))
             .replace("__COOKIES__", b(self.settings.cookie_banners))
-            .replace("__POPOK__", &serde_json::to_string(&self.may_open_tabs()).unwrap_or_else(|_| "[]".into()))
             .replace("__KEYS__", &self.keys_json())
     }
 
@@ -2481,6 +2520,11 @@ impl App {
         self.show_toast(alerts::Note { title: "Blocked a new tab".into(), text: host, go: "Open it", no: "Close", act: alerts::Go::Page(url.into()), kind: "popup" });
     }
 
+    /// The part that stops junk tabs. It also runs inside boxes from other sites, where video players live.
+    fn junk_script(&self) -> String {
+        JUNK_SCRIPT.replace("__POPOK__", &serde_json::to_string(&self.may_open_tabs()).unwrap_or_else(|_| "[]".into()))
+    }
+
     fn keys_json(&self) -> String {
         serde_json::to_string(&self.settings.custom_keys).unwrap_or_else(|_| "[]".into())
     }
@@ -2509,6 +2553,7 @@ impl App {
             }))
             .with_incognito(private)
             .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
+            .with_initialization_script_for_main_only(if self.settings.block_popups && !is_side(id) { self.junk_script() } else { String::new() }, false)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
             .with_navigation_handler(move |u: String| {
@@ -4390,6 +4435,7 @@ impl App {
             "tabs": tabs,
             "settings": self.settings,
             "stats": self.stats,
+            "started_ms": STEPS.lock().ok().and_then(|s| s.iter().find(|x| x.0 == "toolbar ready").map(|x| x.1 as u64)),
             "blocklist_n": self.proxy.extra_len(),
             "blocked": self.proxy.blocked.load(Ordering::Relaxed),
             "awake": self.tabs.iter().filter(|t| !t.hibernated()).count(),
@@ -7049,8 +7095,12 @@ fn arg_to_url(a: &str) -> Option<String> {
 const IPC_PORT: u16 = 47931;
 
 /// If Bumpyerion is already running, hand it the link and return true (this launch then exits).
-fn forward_to_running(url: &str) -> bool {
+/// Holding the port means nobody else runs. Asking it first is quick; Windows takes long to say that nobody answers.
+fn forward_to_running(url: &str, alone: bool) -> bool {
     use std::io::{BufRead, BufReader, Write};
+    if alone {
+        return false;
+    }
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], IPC_PORT));
     let Ok(mut c) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else { return false };
     let _ = c.set_read_timeout(Some(Duration::from_millis(1500)));
@@ -7063,9 +7113,8 @@ fn forward_to_running(url: &str) -> bool {
 }
 
 /// Listen for links from later launches (loopback only; one line, web addresses only).
-fn listen_for_links(events: Events) {
+fn listen_for_links(l: std::net::TcpListener, events: Events) {
     use std::io::{BufRead, BufReader, Read, Write};
-    let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", IPC_PORT)) else { return };
     std::thread::spawn(move || {
         for conn in l.incoming().flatten() {
             let mut conn = conn;
@@ -7275,7 +7324,8 @@ fn main() -> wry::Result<()> {
     }
     // Opened from another program (default browser) or double-clicked while already running?
     let launch_url = std::env::args().skip(1).find_map(|a| arg_to_url(&a)).unwrap_or_default();
-    if forward_to_running(&launch_url) {
+    let port = std::net::TcpListener::bind(("127.0.0.1", IPC_PORT)).ok();
+    if forward_to_running(&launch_url, port.is_some()) {
         return Ok(());
     }
     step("alone");
@@ -7327,7 +7377,10 @@ fn main() -> wry::Result<()> {
     survive_x_errors();
 
     let events = Events { proxy: event_loop.create_proxy(), win: 0 };
-    listen_for_links(events.clone());
+    // The older one may have closed only just now (after an update).
+    if let Some(l) = port.or_else(|| std::net::TcpListener::bind(("127.0.0.1", IPC_PORT)).ok()) {
+        listen_for_links(l, events.clone());
+    }
 
     step("window");
     let own = Events { win: 1, ..events.clone() };

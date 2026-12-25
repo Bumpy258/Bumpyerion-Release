@@ -3,7 +3,7 @@ const { part } = require("./parts"), { JSDOM } = require("jsdom"), ok = (c, m) =
 const page = (popok, url = "https://www.books.co.uk/a") => {
   const sent = [], opened = [], w = new JSDOM('<a id="ad" target="_blank" href="https://ads.example/x"></a><a id="own" target="_blank" href="https://cdn.books.co.uk/b"></a>', { runScripts: "outside-only", url }).window;
   w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; w.open = (u) => { opened.push(u); return {}; };
-  let s = part("tab_script.js"); if (popok) s = s.replace("popok: []", `popok: ${JSON.stringify(popok)}`);
+  let s = part("junk_script.js"); if (popok) s = s.replace("POPOK = []", `POPOK = ${JSON.stringify(popok)}`);
   w.eval(s); return { w, opened, junk: () => sent.filter((m) => m.k === "junk_tab").map((m) => m.url) };
 };
 {
@@ -19,6 +19,10 @@ const page = (popok, url = "https://www.books.co.uk/a") => {
 {
   const p = page(), f = p.w.document.createElement("iframe"); p.w.document.body.append(f); f.contentWindow.open("https://ads.example/"); f.contentDocument.defaultView.open("https://ads.example/");
   ok(p.junk().length === 2 && !p.opened.length, "a new frame is no way around it");
+}
+{
+  const p = page(), w = p.w.open("https://ads.example/z"); ok(w && !w.closed && !p.opened.length, "the page thinks it opened"); w.close(); ok(w.closed, "and can close it");
+  let seen = 0; p.w.document.getElementById("ad").addEventListener("click", () => seen++); p.w.document.getElementById("ad").dispatchEvent(new p.w.MouseEvent("click", { bubbles: true, cancelable: true })); ok(seen === 1, "a stopped click still reaches the page");
 }
 {
   const p = page(["books.co.uk"]); p.w.open("https://ads.example/"); ok(p.opened.length === 1 && !p.junk().length, "allowed on this site");
