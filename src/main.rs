@@ -576,7 +576,8 @@ const TAB_SCRIPT: &str = r#"
     };
     var me = { f: f, url: url, again: function () {
       c.remove(); f.style.removeProperty('display'); if (old[0]) f.style.setProperty('display', old[0], old[1]);
-      boxCovers.splice(boxCovers.indexOf(me), 1); boxAsked.delete(f); f.src = url;
+      boxCovers.splice(boxCovers.indexOf(me), 1); boxAsked.delete(f);
+      try { f.contentWindow.location.replace(url); } catch (e) { f.src = url; } // no extra step for the back button
     } };
     if (kind === 'ads') btn('Allow ' + host, true, function () { send({ k: 'box_allow', url: url }); });
     btn('Try again', kind !== 'ads', me.again);
@@ -6568,6 +6569,7 @@ fn watch_boxes(v: &WebView, id: u32, ev: Events) {
     use std::cell::RefCell;
     use std::rc::Rc;
     use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, NavigationStartingEventHandler};
+    use windows_core::Interface;
     use wry::WebViewExtWindows;
     let going: Rc<RefCell<Vec<(u64, String)>>> = Rc::default();
     let (start, w) = (going.clone(), v.webview());
@@ -6597,14 +6599,19 @@ fn watch_boxes(v: &WebView, id: u32, ev: Events) {
                 a.IsSuccess(&mut ok)?;
                 a.WebErrorStatus(&mut why)?;
             }
+            // The site's own error page (a sign-in, "video removed") is an answer: leave it alone.
+            let mut code = 0;
+            if let Ok(a) = a.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {
+                let _ = unsafe { a.HttpStatusCode(&mut code) };
+            }
             let mut g = going.borrow_mut();
             let Some(i) = g.iter().position(|x| x.0 == n) else { return Ok(()) };
             let (_, url) = g.remove(i);
             if !ok.as_bool() {
-                eprintln!("box {} {url}", why.0);
+                eprintln!("box {} {code} {url}", why.0);
             }
             // Cancelled: the page moved on by itself.
-            if !ok.as_bool() && why != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+            if !ok.as_bool() && code < 400 && why != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
                 let refused = why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR;
                 let _ = ev.send_event(UserEvent::BoxFailed(id, url, if refused { "refused" } else { "down" }));
             }
