@@ -120,7 +120,7 @@
   body.dragging, body.dragging * { cursor: grabbing !important; user-select: none !important; }
   .dragghost { position: fixed; pointer-events: none; z-index: 99999; opacity: .85; max-width: 220px; box-shadow: 0 6px 18px #0008; }
   .dsrc { opacity: .4; } .dsrc.dgone { opacity: .12; }
-  #tabs.drophere { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  #tabs.drophere { background: color-mix(in srgb, var(--accent) 28%, transparent); }
   .tab.sel { outline: 1px solid var(--accent); outline-offset: -2px; }
   .dropL { box-shadow: inset 3px 0 0 var(--accent); } .dropR { box-shadow: inset -3px 0 0 var(--accent); }
   .dropT { box-shadow: inset 0 3px 0 var(--accent); } .dropB { box-shadow: inset 0 -3px 0 var(--accent); }
@@ -2200,7 +2200,7 @@
     },
     // Rust tells both copies which panel is open (null = closed).
     hold: (on) => document.body.classList.toggle("hold", !!on),
-    dropHere: (on) => $("#tabs").classList.toggle("drophere", on),
+    dropHere: (on) => { const t = $("#tabs"); t.classList.toggle("drophere", on); t.style.transform = "translateZ(0)"; setTimeout(() => { t.style.transform = ""; }, 60); },
     panelSet: (name, ask) => {
       if (OV && name && panel !== name) { const p = $("#panel"); p.classList.remove("glide"); void p.offsetWidth; p.classList.add("glide"); }
       // A focused search box stops redraws, so let go of it when another panel opens.

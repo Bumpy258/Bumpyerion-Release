@@ -1455,9 +1455,24 @@ impl Ghost {
     }
 }
 
+/// Is Esc held down right now?
+#[cfg(target_os = "linux")]
+fn escape_down() -> bool {
+    use gtk::prelude::*;
+    let Some(d) = gtk::gdk::Display::default().and_then(|d| d.downcast::<gdkx11::X11Display>().ok()) else { return false };
+    let Ok(x) = x11_dl::xlib::Xlib::open() else { return false };
+    let mut keys = [0 as std::os::raw::c_char; 32];
+    unsafe {
+        let d = d.xdisplay() as *mut x11_dl::xlib::Display;
+        let code = (x.XKeysymToKeycode)(d, 0xff1b) as usize;
+        (x.XQueryKeymap)(d, keys.as_mut_ptr());
+        code > 0 && keys[code / 8] as u8 & (1 << (code % 8)) != 0
+    }
+}
+
 /// Linux: a plain GTK pop-up. The window manager leaves it alone, so it can't take the keyboard.
 #[cfg(target_os = "linux")]
-struct Ghost(gtk::Window);
+struct Ghost(gtk::Window, Option<gtk::glib::SourceId>);
 
 #[cfg(target_os = "linux")]
 impl Ghost {
@@ -1481,19 +1496,17 @@ impl Ghost {
         label.style_context().add_provider(&p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         w.set_default_size(220, 38);
         w.set_size_request(220, 38);
-        let g = Ghost(w);
+        let mut g = Ghost(w, None);
         g.place(at);
         g.0.show_all();
-        // GTK gives a web view no keys while a mouse button is down, so listen for Esc here.
-        g.0.connect_key_press_event(move |_, k| {
-            if k.keyval() == gtk::gdk::keys::constants::Escape {
+        // GTK gives a web view no keys while a mouse button is down, so look at the Esc key itself.
+        // (Grabbing the keyboard instead froze the screen for seconds after the drag.)
+        g.1 = Some(gtk::glib::timeout_add_local(Duration::from_millis(40), move || {
+            if escape_down() {
                 let _ = events.send_event(UserEvent::Ipc(r#"{"cmd":"tab_drag_cancel"}"#.into()));
             }
-            gtk::glib::Propagation::Stop
-        });
-        if let (Some(win), Some(seat)) = (g.0.window(), gtk::gdk::Display::default().and_then(|d| d.default_seat())) {
-            let _ = seat.grab(&win, gtk::gdk::SeatCapabilities::KEYBOARD, true, None, None, None);
-        }
+            gtk::glib::ControlFlow::Continue
+        }));
         Some(g)
     }
 
@@ -1508,8 +1521,8 @@ impl Ghost {
 impl Drop for Ghost {
     fn drop(&mut self) {
         use gtk::prelude::*;
-        if let Some(seat) = gtk::gdk::Display::default().and_then(|d| d.default_seat()) {
-            seat.ungrab();
+        if let Some(s) = self.1.take() {
+            s.remove();
         }
         self.0.close();
     }
@@ -6403,7 +6416,9 @@ fn snap_at(at: (i32, i32), (x, y, w, h): (i32, i32, i32, i32)) -> Option<(i32, i
 fn fill(window: &Window, (x, y, w, h): (i32, i32, i32, i32)) {
     window.set_maximized(false);
     let (o, i) = (window.outer_size(), window.inner_size());
+    // A window that was just made can still report sizes that don't belong together.
     let (fw, fh) = (o.width.saturating_sub(i.width), o.height.saturating_sub(i.height));
+    let (fw, fh) = if fw > 60 || fh > 120 { (0, 0) } else { (fw, fh) };
     window.set_inner_size(tao::dpi::PhysicalSize::new((w as u32).saturating_sub(fw).max(300), (h as u32).saturating_sub(fh).max(200)));
     window.set_outer_position(tao::dpi::PhysicalPosition::new(x, y));
 }

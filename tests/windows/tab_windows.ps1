@@ -40,8 +40,20 @@ if ($two.Count -eq 2) {
   $back = [W]::Windows($p.Id); $log += "Dragged back: $($back.Count) window(s), tabs $(Tabs)"
   $b2 = (Hits).'/beat'; Start-Sleep 3; $h = Hits; $log += "Page loaded $($h.'/live') time(s), still running: $($h.'/beat' -gt $b2)"
 }
-$alive = -not $p.HasExited
 $t = Tabs
+# Let go at the left edge of the screen: the new window goes to that corner and fills the height.
+$snap = "no window"; $snapped = $false
+if ($back.Count -eq 1) {
+  [W]::Pull($back[0], 340, 18, 420, 330); Start-Sleep 1; [W]::MoveTo(300, 500); Start-Sleep -Milliseconds 400; [W]::MoveTo(0, 520); Start-Sleep 1; [W]::LetGo(); Start-Sleep 6
+  $n = [W]::Windows($p.Id) | Where-Object { $_ -ne $back[0] } | Select-Object -First 1
+  if ($n) {
+    $r = New-Object W+R; [W]::GetWindowRect($n, [ref]$r) | Out-Null; $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $snap = "$($r.L),$($r.T) $($r.Rt - $r.L)x$($r.B - $r.T) on a work area of $($wa.Width)x$($wa.Height)"
+    $snapped = [Math]::Abs($r.L) -le 10 -and [Math]::Abs($r.T) -le 10 -and [Math]::Abs($r.B - $r.T - $wa.Height) -le 20
+  }
+}
+$log += "Dropped at the edge: $snap"
+$alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 $log
 if (-not $alive) { throw "Ferrox stopped" }
@@ -50,3 +62,4 @@ if (-not $esc) { throw "Esc did not cancel the drag" }
 if ($one.Count -ne 1 -or $two.Count -ne 2) { throw "The tab did not get its own window" }
 if ($back.Count -ne 1 -or $t -ne "2") { throw "The tab did not join the other window" }
 if ($h.'/live' -ne 1) { throw "The page was loaded again" }
+if (-not $snapped) { throw "The window did not fill its side of the screen" }
