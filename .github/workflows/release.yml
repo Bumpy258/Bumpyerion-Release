@@ -58,7 +58,10 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe"
           function Install($f) { Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS' -Wait; (Get-FileHash $app).Hash }
           function Links { (Get-ChildItem ([Environment]::GetFolderPath("Desktop")), ([Environment]::GetFolderPath("Programs")) -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Ferrox|Bumpyerion" } | ForEach-Object Name) -join ", " }
-          $a = Install .\old.exe; "Shortcuts before: $(Links)"
+          # Like most people: a Ferrox first (the last one with that name), then every version since. Its folder stays.
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v0.2.0.25/Ferrox-Setup.exe" -OutFile ferrox25.exe
+          Install .\ferrox25.exe | Out-Null; "Shortcuts before: $(Links)"
+          $a = Install .\old.exe
           New-Item -ItemType Directory -Force "$app.WebView2" | Out-Null; Set-Content "$app.WebView2\logins" "kept"
           $b = Install .\installer\Ferrox-Setup.exe; $links = Links; "Shortcuts after: $links"
           "Installed apps: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object { $_.DisplayName -match "Ferrox|Bumpyerion" }).DisplayName -join ", ")"
