@@ -79,7 +79,7 @@
   ] },
   { "v": "0.2.0.18", "date": "December 24, 2026", "items": [
     ["new", "🔔", "Sale alerts", "Press \"Tell me when on sale\" on a game's Steam page and get a pop-up when the price drops."],
-    ["new", "🎁", "Free game alerts", "A pop-up when a new game is free to keep. Pick your stores.", "settings:Browsing"],
+    ["new", "🎁", "Free game alerts", "A pop-up when a new game is free to keep. Pick your stores.", "settings:Alerts"],
     ["better", "🙏", "Pray to Gabe", "Bigger messages on the start page. Click for the next one, or add your own in Customize."],
     ["new", "⏪", "Go back one version", "If an update is bad, this puts the last version back.", "settings:Updates"],
     ["new", "🩹", "Problem report", "If Ferrox crashes, it can save a report for you to send. Nothing is sent by itself.", "settings:Updates"],
@@ -95,7 +95,7 @@
   ] },
   { "v": "0.2.0.15", "date": "December 24, 2026", "items": [
     ["new", "🎮", "Game mode", "When a Steam game starts, tabs sleep and Ferrox uses less internet.", "control"],
-    ["new", "🛠️", "Steam page helpers", "Price history, best price, reviews, Deck and Linux support on game pages.", "settings:Browsing"]
+    ["new", "🛠️", "Steam page helpers", "Price history, best price, reviews, Deck and Linux support on game pages.", "settings:Steam"]
   ] },
   { "v": "0.2.0.14", "date": "December 24, 2026", "items": [
     ["better", "🧭", "Shorter Menu and Settings", "The everyday things first, groups in Settings, and a search box.", "settings:Look"],

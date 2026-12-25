@@ -12,8 +12,8 @@ const num = (v) => v.split(".").map(Number).reduce((a, n) => a * 1000 + n, 0);
   ok(news[0].v === cargo + "." + top("revision.txt").trim(), "news.json starts with this version");
   ok(news.every((v, i) => !i || num(v.v) < num(news[i - 1].v)), "newest first");
   ok(news.every((v) => v.date && v.items.length && v.items.every((x) => ["new", "better", "fixed"].includes(x[0]) && x[1] && x[2] && x[3])), "every line has a label, an icon, a title and a text");
-  const cats = src("ui.html").match(/const SET_CATS = \{([^]+?)\n  \};/)[1], html = src("ui.html");
-  ok(news.flatMap((v) => v.items).filter((x) => x[4]).every((x) => { const [p, c] = x[4].split(":"); return html.includes(`panel === "${p}"`) && (!c || new RegExp(`(^|\\s)"?${c}"?:`).test(cats)); }), "every Try it button leads somewhere");
+  const cats = src("ui.html").match(/const SET_GROUPS = \[([^]+?)\n  \];/)[1], html = src("ui.html");
+  ok(news.flatMap((v) => v.items).filter((x) => x[4]).every((x) => { const [p, c] = x[4].split(":"); return html.includes(`panel === "${p}"`) && (!c || cats.includes(`["${c}", "`)); }), "every Try it button leads somewhere");
 }
 {
   const { p, sent, click, d } = open("whatsnew"), v = [...p.querySelectorAll("details")];

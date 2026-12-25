@@ -83,7 +83,7 @@ const SMALL_BOXES: [&str; 3] = ["dlbox", "pwbox", "google"];
 const BIG_PANELS: [&str; 2] = ["whatsnew", "welcome"];
 
 fn ui_html() -> String {
-    UI_HTML.replace("\"__NEWS__\"", NEWS)
+    UI_HTML.replace("\"__NEWS__\"", NEWS).replace("\"__IC__\"", ICONS)
 }
 const CORNER_HTML: &str = include_str!("corner.html");
 
@@ -192,6 +192,13 @@ canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
 
 /// The Menu overlay. It only draws the list it is given and reports clicks; Rust and the
 /// browser UI do the rest. Text goes in with textContent, never as HTML.
+/// Line icons (16 x 16), by name: for the menu and the settings.
+const ICONS: &str = r#"{
+    plus: 'M8 3v10M3 8h10', win: 'M2.5 3.500h11v9h-11zM2.500 6.200h11', mask: 'M2 6h12c0 4-1.500 6-3.300 6S8.500 10.500 8 10.500 6.900 12 5.300 12 2 10 2 6z', undo: 'M13 8a5 5 0 1 1-1.600-3.700M13 2.500v3h-3', find: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.700 10.700 14 14', page: 'M4 2h5.500L12.500 5v9H4zM9.500 2v3h3',
+    clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 4.800V8l2.300 1.500', down: 'M8 2.500v7M5 7l3 3 3-3M3 13h10', star: 'M8 2.200l1.800 3.700 4 .500-2.900 2.800.700 4L8 11.300l-3.600 1.900.700-4L2.200 6.400l4-.500z', key: 'M5.500 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7.700 7.800 13 2.500M11 4.500l2 2', globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c4 4 4 8 0 12M8 2C4 6 4 10 8 14',
+    bolt: 'M9 1.800 3.500 9H8l-1 5.200L12.500 7H8z', brush: 'M13.500 2.500 8 8M5 7.500 8.500 11 5 14c-1.500 0-3-1-3-3z', shield: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z', grid: 'M2.500 2.500h4v4h-4zM9.500 2.500h4v4h-4zM2.500 9.500h4v4h-4zM9.500 9.500h4v4h-4z', drop: 'M8 2c2.500 3 4 5 4 7.200a4 4 0 0 1-8 0C4 7 5.500 5 8 2z',
+    gear: 'M8 10.200A2.200 2.200 0 1 0 8 5.800a2.200 2.200 0 0 0 0 4.400zM8 1.800v2M8 12.200v2M1.800 8h2M12.200 8h2M3.600 3.600 5 5M11 11l1.400 1.400M12.400 3.600 11 5M5 11l-1.400 1.400', exit: 'M6.500 2.500h-4v11h4M10 5l3 3-3 3M13 8H6', cam: 'M2 5h3l1-1.700h4L11 5h3v8H2zM8 11a2.200 2.200 0 1 0 0-4.400A2.200 2.200 0 0 0 8 11z', lines: 'M3 4h10M3 8h10M3 12h6',
+    moon: 'M13 9.500A5.500 5.500 0 0 1 6.500 3 5.500 5.500 0 1 0 13 9.500z', mute: 'M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6.500l3 3M13.500 6.500l-3 3', bell: 'M4 11V7a4 4 0 0 1 8 0v4l1 1H3zM7 14h2', code: 'M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500', play: 'M2.500 3.500h11v9h-11zM6.800 6v4L10 8z', keys: 'M1.500 4.500h13v7h-13zM4 7h.1M6.700 7h.1M9.400 7h.1M12 7h.1M5 9.300h6', box: 'M2.500 5.500h11V13h-11zM2 3h12v2.500H2zM6.500 8h3', help: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM6.200 6.300a1.900 1.900 0 1 1 2.600 1.900c-.6.300-.8.600-.8 1.300M8 11.600h.1', pad: 'M5 5h6a3.500 3.500 0 0 1 3.300 4.500l-.600 2a1.500 1.500 0 0 1-2.600.500L10 10.500H6L4.900 12a1.500 1.500 0 0 1-2.600-.500l-.600-2A3.500 3.500 0 0 1 5 5zM5.500 7v2M4.500 8h2M10.500 8h.1', puzzle: 'M3 5.500h3a1.600 1.600 0 1 1 3 0h3.500V9a1.600 1.600 0 1 0 0 3v1.500H3z' }"#;
 const MENU_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
 #w{height:100%;box-sizing:border-box;overflow-y:auto;padding:4px 0;border-left:1px solid var(--line,#2a2a3a);animation:var(--glide,none)}
@@ -224,12 +231,7 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
   });
   if (D.vars && D.vars.glide) document.documentElement.style.setProperty('--glide', 'glide .2s ease-out');
-  var w = document.getElementById('w'), zl = null, IC = {
-    plus: 'M8 3v10M3 8h10', win: 'M2.5 3.500h11v9h-11zM2.500 6.200h11', mask: 'M2 6h12c0 4-1.500 6-3.300 6S8.500 10.500 8 10.500 6.900 12 5.300 12 2 10 2 6z', undo: 'M13 8a5 5 0 1 1-1.600-3.700M13 2.500v3h-3', find: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.700 10.700 14 14', page: 'M4 2h5.500L12.500 5v9H4zM9.500 2v3h3',
-    clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 4.800V8l2.300 1.500', down: 'M8 2.500v7M5 7l3 3 3-3M3 13h10', star: 'M8 2.200l1.800 3.700 4 .500-2.900 2.800.700 4L8 11.300l-3.600 1.900.700-4L2.200 6.400l4-.500z', key: 'M5.500 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7.700 7.800 13 2.500M11 4.500l2 2', globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c4 4 4 8 0 12M8 2C4 6 4 10 8 14',
-    bolt: 'M9 1.800 3.500 9H8l-1 5.200L12.500 7H8z', brush: 'M13.500 2.500 8 8M5 7.500 8.500 11 5 14c-1.500 0-3-1-3-3z', shield: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z', grid: 'M2.500 2.500h4v4h-4zM9.500 2.500h4v4h-4zM2.500 9.500h4v4h-4zM9.500 9.500h4v4h-4z', drop: 'M8 2c2.500 3 4 5 4 7.200a4 4 0 0 1-8 0C4 7 5.500 5 8 2z',
-    gear: 'M8 10.200A2.200 2.200 0 1 0 8 5.800a2.200 2.200 0 0 0 0 4.400zM8 1.800v2M8 12.200v2M1.800 8h2M12.200 8h2M3.600 3.600 5 5M11 11l1.400 1.400M12.400 3.600 11 5M5 11l-1.400 1.400', exit: 'M6.500 2.500h-4v11h4M10 5l3 3-3 3M13 8H6', cam: 'M2 5h3l1-1.700h4L11 5h3v8H2zM8 11a2.200 2.200 0 1 0 0-4.400A2.200 2.200 0 0 0 8 11z', lines: 'M3 4h10M3 8h10M3 12h6',
-    moon: 'M13 9.500A5.500 5.500 0 0 1 6.500 3 5.500 5.500 0 1 0 13 9.500z', mute: 'M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6.500l3 3M13.500 6.500l-3 3', bell: 'M4 11V7a4 4 0 0 1 8 0v4l1 1H3zM7 14h2', code: 'M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500' };
+  var w = document.getElementById('w'), zl = null, IC = __IC__;
   if (D.vars && D.vars.drop) w.className = 'drop';
   var svg = function (n) {
     if (!IC[n]) return null;
@@ -1799,6 +1801,8 @@ struct ClosedTab {
     title: String,
     pinned: bool,
     group: u8,
+    /// Tabs of a window that was closed as a whole share a number. 0: closed one by one.
+    win: u32,
 }
 
 /// The left side panel (a site opened from the sidebar).
@@ -2098,7 +2102,7 @@ impl App {
             return;
         }
         for t in self.tabs.iter().filter(|t| !t.private && is_real_url(&t.url)) {
-            self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group });
+            self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group, win: wid });
         }
         let extra = self.closed.len().saturating_sub(20);
         self.closed.drain(..extra);
@@ -2364,7 +2368,7 @@ impl App {
         let view = new_view(self.ext)
             .with_bounds(self.menu_rect())
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
-            .with_html(MENU_HTML)
+            .with_html(MENU_HTML.replace("__IC__", ICONS))
             .with_focused(!self.menu_quiet)
             .with_initialization_script_for_main_only(script, true)
             .with_ipc_handler(move |req| {
@@ -2789,7 +2793,7 @@ impl App {
         let mut t = self.tabs.remove(idx);
         self.park(id, t.view.take());
         if !t.private && is_real_url(&t.url) {
-            self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group });
+            self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group, win: 0 });
             if self.closed.len() > 20 {
                 self.closed.remove(0);
             }
@@ -4463,7 +4467,7 @@ impl App {
             "game": self.game.as_ref().map(|g| &g.1),
             "split": self.split,
             "closed_n": self.closed.len(),
-            "closed": self.closed.iter().rev().take(8).map(|c| serde_json::json!({ "title": c.title, "url": c.url })).collect::<Vec<_>>(),
+            "closed": self.closed.iter().rev().map(|c| serde_json::json!({ "title": c.title, "url": c.url, "win": c.win })).collect::<Vec<_>>(),
             "side": self.side.as_ref().map(|s| serde_json::json!({
                 "name": s.name, "site": s.site, "url": s.url,
                 "unread": store::unread_count(&s.title),
@@ -4500,6 +4504,7 @@ impl App {
         }
         if self.panel_open && !self.panel_local && (!self.settings.panel_pinned || self.never_docks()) {
             self.panel_open = false;
+            self.settings.set_cat.clear();
             self.panel_view = None;
             self.focused.clear();
             let _ = self.chrome.evaluate_script("window.ferrox && window.ferrox.panelSet(null, null)");
@@ -4879,6 +4884,9 @@ impl App {
                 let ask = msg["ask"].as_str().map(|a| a.chars().take(2000).collect::<String>());
                 self.panel_open = open;
                 self.panel_local = open && local;
+                if !open || name != "settings" {
+                    self.settings.set_cat.clear(); // Settings opens on its first page next time
+                }
                 if open && !local && !name.is_empty() && !self.locked {
                     self.panel_name = name.clone();
                     self.open_panel_view(&name, ask.as_deref());
@@ -7357,6 +7365,7 @@ fn main() -> wry::Result<()> {
     if settings.update_repo.trim().is_empty() {
         settings.update_repo = default_update_repo();
     }
+    settings.set_cat.clear();
     settings.roll_ai_day(store::now_secs());
 
     // Start the filtering/throttling proxy before any webview exists.

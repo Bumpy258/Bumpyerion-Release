@@ -246,6 +246,24 @@
   .bmr:not(:hover) select:not(:focus), .bmr:not(:hover) .del { display: none; } .bmr select { max-width: 86px; padding: 1px 4px; font-size: 10.5px; } .bmr .del { color: var(--dim); } .bmr .del:hover { color: var(--accent); }
   .pwd { background: var(--bg3); border-radius: 0 0 7px 7px; padding: 2px 8px 8px 37px; margin-bottom: 3px; } .pwd .row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; user-select: text; font: 12px Consolas, monospace; } .pwd .btns { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; } .pwd input { width: 100%; margin: 2px 0; }
   .ggrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-bottom: 6px; } .ggrid div { text-align: center; padding: 6px 2px; border-radius: 8px; cursor: pointer; font-size: 10.5px; color: var(--dim); } .ggrid div:hover { background: var(--bg3); color: var(--fg); } .ggrid span { display: block; font-size: 18px; margin-bottom: 2px; }
+  /* settings: rounded groups of rows, like the menu */
+  #panel #setq { width: 100%; border-radius: 16px; padding: 6px 13px; margin-bottom: 4px; }
+  #panel h2 .ttl { color: var(--fg); cursor: default; display: flex; align-items: center; } #setback { font-size: 22px; line-height: 16px; padding: 3px 10px 6px 4px; margin: -4px 0; } #setback:hover { color: var(--accent) !important; }
+  .setp .gh, .setp .card h3 { font: 600 12.5px "Segoe UI", system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--fg); margin: 11px 3px 6px; }
+  .setp .card { background: none; border: 0; padding: 0; margin: 0; }
+  .setp .box { background: var(--bg3); border-radius: 10px; padding: 4px 0; }
+  .setp .card .box > * { margin: 0; padding-left: 12px; padding-right: 12px; } .setp .card .box > .row { min-height: 31px; padding-top: 2px; padding-bottom: 2px; border: 0; }
+  .setp .card .box > .txt { width: calc(100% - 24px) !important; margin: 4px 12px; } .setp .card .box > button, .setp .card .box > .themes, .setp .card .box > .warn { margin: 6px 12px; padding-left: 9px; padding-right: 9px; } .setp .card .box > .themes { padding: 0; }
+  .setp textarea, .setp input.txt { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; } .setp select { max-width: 160px; } .setp .card .box > .meter { margin: 0 12px 6px; padding: 0; }
+  .setp .card .box > .chips { padding-top: 6px; padding-bottom: 6px; } .setp .card .box > .row > span:first-child { min-width: 0; }
+  .setp .card .box > h3 { padding: 0 12px; margin: 8px 0 2px; }
+  .setp .card .box > p { padding-top: 5px; } .setp .card .box > small.dim { display: block; padding-top: 3px; padding-bottom: 6px; }
+  .srow { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 0 12px; } .srow > span { flex: 1; min-width: 0; display: flex; align-items: center; } .srow small { color: var(--dim); }
+  .srow.go { cursor: pointer; } .srow.go:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); } .srow.go:hover .ic { stroke: var(--accent); }
+  .srow .ch { font-style: normal; font-size: 16px; line-height: 1; color: var(--dim); }
+  svg.ic { width: 15px; height: 15px; flex: none; margin-right: 11px; fill: none; stroke: var(--dim); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ndot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 7px; }
+  .qm { width: 15px; height: 15px; padding: 0; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--dim); font: 600 10px/13px system-ui; cursor: pointer; vertical-align: 1px; flex: none; } .qm:hover, .qm.on { color: var(--accent); border-color: var(--accent); }
   .glink { display: flex; justify-content: space-between; padding: 5px 7px; margin: 0 -7px; border-radius: 7px; cursor: pointer; } .glink:hover { background: var(--bg3); } .gsep { height: 1px; background: var(--line); margin: 5px 0; }
   .meter { height: 6px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 3px 0 6px; }
   .meter > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
@@ -281,7 +299,7 @@
   /* glass look (the Frutiger Aero theme, and any theme that uses its animation) */
   body.gloss { --shine: linear-gradient(rgba(255,255,255,.75), rgba(255,255,255,.28) 49%, rgba(255,255,255,0) 51%, rgba(255,255,255,.3)); }
   body.gloss #bar, body.gloss #tabs, body.gloss .tab.active, body.gloss .card h3 { background-image: var(--shine); }
-  body.gloss .card h3 { margin: -8px -10px 6px; padding: 5px 10px; border-radius: 9px 9px 0 0; }
+  body.gloss #panel:not(.setp) .card h3 { margin: -8px -10px 6px; padding: 5px 10px; border-radius: 9px 9px 0 0; } body.gloss .setp .card h3 { background: none; } body.gloss .setp .box { box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); }
   body.gloss #side { background-image: linear-gradient(90deg, rgba(255,255,255,.7), rgba(255,255,255,0) 60%); }
   body.gloss #logo { background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.1) 49%, rgba(0,0,0,.06) 51%, rgba(255,255,255,.2)), linear-gradient(135deg, var(--accent), var(--accent2)); }
   body.gloss button.primary, body.gloss .switch.on { background-image: linear-gradient(rgba(255,255,255,.65), rgba(255,255,255,.12) 49%, rgba(0,0,0,.08) 51%, rgba(255,255,255,.25)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.5), 0 1px 4px color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -1091,7 +1109,7 @@
     } else if (panel === "cleaner") {
       html = `<h2>Bumpy Cleaner <span id="xp">&#10005;</span></h2>
         <div class="card"><h3>Clean up</h3>
-          <p class="dim" style="margin-bottom:12px">Clears cookies, cache and site data for the browsing profile.</p>
+          <p class="dim keep" style="margin-bottom:12px">Clears cookies, cache and site data for the browsing profile.</p>
           <button class="act primary" id="clean">Clean now</button></div>
         <div class="card"><h3>Ad blocker</h3>
           <div class="row"><span>Block ads and trackers</span>${toggle(se.adblock, "adblock")}</div>
@@ -1437,9 +1455,12 @@
           (fin.length ? `<div class="dlgrp">Finished</div>` + fin.map(card).join("") : "")
         : `<p class="dim">No downloads yet.</p>`);
     } else {
-      html = `<h2>Settings <span id="xp">&#10005;</span></h2>
-        <input class="txt" id="setq" placeholder="Search settings" style="width:100%;margin-bottom:8px">
-        <div class="chips" style="margin-bottom:12px">${Object.keys(SET_CATS).map(k => `<span class="chip" data-setcat="${k}">${k}${k === "Updates" && updNews() ? `<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:6px"></i>` : ""}</span>`).join("")}</div>
+      const sw = (l, i, on, attr) => `<div class="srow"><span>${lineIcon(i)}${l}</span><div class="switch ${on ? "on" : ""}" ${attr}></div></div>`;
+      const quick = { Browsing: sw("Reopen last tabs", "clock", se.restore_tabs, `data-bool="restore_tabs"`), Safety: sw("Block ads and trackers", "shield", se.adblock, `data-bool="adblock"`) };
+      html = `<h2><span class="ttl">${setCat() ? `<span id="setback" title="Back">&#8249;</span>${esc(setCat())}` : "Settings"}</span> <span id="xp">&#10005;</span></h2>
+        <input class="txt" id="setq" placeholder="Search settings">
+        <div id="sethome">${SET_GROUPS.map(([g, ps]) => `<div class="gh">${g}</div><div class="box">` + (quick[g] || "") + ps.filter(p => p[0] !== "Extensions" || S.platform === "windows").map(([k, i, hint]) =>
+          `<div class="srow go" data-setcat="${k}"><span>${lineIcon(i)}${k}${k === "Updates" && updNews() ? `<i class="ndot"></i>` : ""}</span><small>${esc(hint())}</small><i class="ch">&#8250;</i></div>`).join("") + `</div>`).join("")}</div>
         <div class="card"><h3>Theme</h3><div class="themes">${["crimson", "violet", "matrix", "ice", "amber"].map(k =>
           `<div class="dot ${se.theme === k ? "on" : ""}" data-theme="${k}" style="background:${THEMES[k][8]}" title="${THEMES[k][0]}"></div>`).join("")}</div>
           <div class="row" style="margin-top:10px"><span>Animated themes, or make your own</span><button class="act primary" id="gothemes">Themes</button></div>
@@ -1462,7 +1483,7 @@
           <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
           <div class="row"><span>Ask where to save each file</span><div class="switch ${se.download_ask === true ? "on" : ""}" data-bool="download_ask"></div></div>
           <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
-          <small class="dim">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
+          <small class="dim keep">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
         <div class="card"><h3>Steam</h3>
           <div class="row"><span>Helper buttons on game pages</span>${flagSw("steam_tools")}</div>
           <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Bumpy Control. Sales and official news of your games are on the start page.</small></div>
@@ -1484,21 +1505,21 @@
           <textarea class="txt" id="ssedit" rows="7" spellcheck="false" style="width:100%;font-family:Consolas,monospace;font-size:12px">${esc((se.search_shortcuts || []).map(x => x.key + " " + x.url).join("\n"))}</textarea>
           <div class="row"><span id="ssmsg" class="dim"></span><button class="act" id="sssave">Save shortcuts</button></div>
           <h3 style="margin-top:12px">Always muted sites</h3>
-          ${(se.muted_sites || []).length ? (se.muted_sites || []).map(h => `<div class="row"><span class="n">${esc(h)}</span><button class="act" data-unmute="${esc(h)}">Remove</button></div>`).join("") : `<small class="dim">None. Right-click a tab and choose "Always mute" to add a site.</small>`}</div>
+          ${(se.muted_sites || []).length ? (se.muted_sites || []).map(h => `<div class="row"><span class="n">${esc(h)}</span><button class="act" data-unmute="${esc(h)}">Remove</button></div>`).join("") : `<small class="dim keep">None. Right-click a tab and choose "Always mute" to add a site.</small>`}</div>
         <div class="card"><h3>Switch from another browser</h3>
           <p class="dim" style="margin-bottom:8px">Brings in bookmarks from Opera, Opera GX, Chrome, Edge, Brave or Vivaldi on this computer. Close that browser first for the most complete copy. Passwords and history can't be read this way: use the CSV import below for passwords.</p>
-          <div class="row"><span></span><button class="act" id="impfind">Find browsers</button></div>
+          <div class="row"><span>Look on this computer</span><button class="act" id="impfind">Find browsers</button></div>
           ${D.imp ? (D.imp.length ? D.imp.map(x => `<div class="row"><span>${esc(x.name)} <small class="dim">${x.n} bookmarks</small></span><button class="act primary" data-imp="${x.i}">Import</button></div>`).join("") : `<small class="dim">No supported browser found.</small>`) : ""}</div>
         <div class="card"><h3>Backup and restore</h3>
           <p class="dim" style="margin-bottom:8px">Saves one file with your settings, bookmarks, workspaces, notes, reading list, page scripts and locked password vault. History, open tabs and the AI key are left out.</p>
           <div class="row"><button class="act primary" id="backup">Save a backup</button><button class="act" id="restore">Restore...</button></div>
           <input type="file" id="restoref" accept=".json" style="display:none">
-          <small class="dim">Restoring replaces what you have now, and the old files are kept beside the new ones as .old. Only restore files you made yourself. The vault needs the master password it had in the backup.</small></div>
+          <small class="dim keep">Restoring replaces what you have now, and the old files are kept beside the new ones as .old. Only restore files you made yourself. The vault needs the master password it had in the backup.</small></div>
         ${S.platform === "windows" ? `<div class="card"><h3>Extensions (experimental)</h3>
           <div class="row"><span>Allow Chrome extensions</span><div class="switch ${se.extensions ? "on" : ""}" id="extsw"></div></div>
           ${!!se.extensions !== !!S.ext_on ? `<div class="warn">Close and reopen Bumpyerion to apply.</div>` : ""}
           <div class="row"><small class="dim">One unzipped extension per folder</small><button class="act" id="extdir">Open folder</button></div>
-          <small class="dim">Put the folder that holds manifest.json in there, then restart Bumpyerion. There are no extension buttons or pop-ups, so only ones that work by themselves are useful. Extensions can read every page you visit, so only add ones you trust. If Bumpyerion can't start with them, it turns them off.</small></div>` : ""}
+          <small class="dim keep">Put the folder that holds manifest.json in there, then restart Bumpyerion. There are no extension buttons or pop-ups, so only ones that work by themselves are useful. Extensions can read every page you visit, so only add ones you trust. If Bumpyerion can't start with them, it turns them off.</small></div>` : ""}
         <div class="card"><h3>Default browser</h3>
           <p class="dim" style="margin-bottom:10px">${S.platform === "linux" ? "Open links from other programs in Bumpyerion. This asks your desktop to use Bumpyerion for web links (needs the Bumpyerion menu entry that ./install.sh adds)." : "Open links from other programs in Bumpyerion. Windows decides this, so it opens its Default apps page: pick Bumpyerion there for web links (http and https) and .html files. Installed with the Bumpyerion installer."}</p>
           <button class="act primary" id="defbrowser">Make Bumpyerion my default browser</button></div>
@@ -1544,7 +1565,7 @@
           <div class="row"><span>Finish addresses as I type</span>${flagSw("suggest_inline")}</div>
           <div class="row"><span>Search suggestions (Google)</span>${flagSw("suggest_web")}</div>
           <div class="row"><span>Google AI Mode shortcut</span>${flagSw("suggest_aimode")}</div>
-          <small class="dim">Search suggestions send what you type to Google (or DuckDuckGo if Google doesn't answer). Turn this off to keep typing private.</small></div>
+          <small class="dim keep">Search suggestions send what you type to Google (or DuckDuckGo if Google doesn't answer). Turn this off to keep typing private.</small></div>
         <div class="card"><h3>Passwords</h3>
           <div class="row"><span>Offer to save passwords</span>${flagSw("pw_offer")}</div>
           <div class="row"><span>Lock vault when idle</span>
@@ -1554,7 +1575,7 @@
           <div class="row"><span>Bookmarks (HTML file)</span><button class="act" id="impbm">Choose file</button></div>
           <div class="row"><span>Passwords (CSV file)</span><button class="act" id="imppw">Choose file</button></div>
           <input type="file" id="impbmf" accept=".html,.htm" hidden><input type="file" id="imppwf" accept=".csv" hidden>
-          <small class="dim">In Chrome, Edge or Opera: export bookmarks to HTML, and passwords to CSV from their password settings. Passwords need your vault unlocked. The CSV holds passwords in plain text, so delete it afterwards.</small></div>
+          <small class="dim keep">In Chrome, Edge or Opera: export bookmarks to HTML, and passwords to CSV from their password settings. Passwords need your vault unlocked. The CSV holds passwords in plain text, so delete it afterwards.</small></div>
         <div class="card"><h3>Custom shortcuts</h3>
           ${(se.custom_keys || []).map((k, i) => `<div class="row"><span>${esc((CMDS.find(c => c[0] === k.action) || [0, k.action])[1])}</span><small>${esc(k.combo)}</small><button class="act" data-kdel="${i}">&#10005;</button></div>`).join("") || `<small class="dim">None yet. Ctrl+K opens the command palette.</small>`}
           <div class="row" style="margin-top:10px"><select id="kact">${CMDS.map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join("")}</select><button class="act" id="kcap">Press keys...</button></div>
@@ -1574,7 +1595,7 @@
 
     if (html === lastHtml) return;
     lastHtml = html;
-    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("dlbox", FLOATS.includes(panel));
+    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("setp", TIDY.includes(panel)); el.classList.toggle("dlbox", FLOATS.includes(panel));
     if (OV && FLOATS.includes(panel)) post({ cmd: "box_h", h: Math.ceil([...el.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0)) + 4 });
     // Pin button: pinned panels dock (the page shrinks) and stay open; unpinned ones float and close when you click elsewhere.
     { const x = el.querySelector("#xp"), pp = (S.settings || {}).panel_pinned === true;
@@ -1755,17 +1776,21 @@
     if (q("#impfind")) q("#impfind").onclick = () => post({ cmd: "imp_detect" });
     el.querySelectorAll("[data-imp]").forEach(b => b.onclick = () => post({ cmd: "imp_run", i: +b.dataset.imp }));
     if (q("#tabsize")) q("#tabsize").onchange = (e) => post({ cmd: "set", tab_size: +e.target.value });
+    if (TIDY.includes(panel)) tidyCards(el);
     if (panel === "settings") {
-      // One group at a time; searching looks through all of them.
-      let cat = setCat();
+      // The first page, one page, or everything that fits the search.
+      const cat = setCat();
       const show = () => {
-        const f = q("#setq").value.trim().toLowerCase();
-        el.querySelectorAll("[data-setcat]").forEach(c => c.classList.toggle("on", !f && c.dataset.setcat === cat));
-        el.querySelectorAll(".card").forEach(c => { const t = c.querySelector("h3").textContent; c.style.display = (f ? c.textContent.toLowerCase().includes(f) : SET_CATS[cat].includes(t)) ? "" : "none"; });
+        const f = q("#setq").value.trim().toLowerCase(); let n = 0;
+        q("#sethome").style.display = !f && !cat ? "" : "none";
+        el.querySelectorAll(".card").forEach(c => { const t = c.querySelector("h3").firstChild.textContent, on = f ? c.textContent.toLowerCase().includes(f) : !!cat && SET_CATS[cat].includes(t); c.style.display = on ? "" : "none"; n += on; });
+        q("#setnone").style.display = f && !n ? "" : "none";
       };
+      { const p = document.createElement("p"); p.id = "setnone"; p.className = "dim"; p.textContent = "Nothing found. Try a shorter word."; el.appendChild(p); }
       q("#setq").value = setFind;
       q("#setq").oninput = (e) => { setFind = e.target.value; show(); };
-      el.querySelectorAll("[data-setcat]").forEach(c => c.onclick = () => { cat = c.dataset.setcat; setFind = q("#setq").value = ""; show(); post({ cmd: "set", set_cat: cat }); });
+      el.querySelectorAll("[data-setcat]").forEach(c => c.onclick = () => { setFind = ""; post({ cmd: "set", set_cat: c.dataset.setcat }); });
+      if (q("#setback")) q("#setback").onclick = setHome;
       show();
     }
     if (q("#gothemes")) q("#gothemes").onclick = () => togglePanel("themes");
@@ -2048,19 +2073,54 @@
 
   // ---- main menu ----
   const menu = { open: false };
-  // Settings groups, by card title.
-  const SET_CATS = {
-    Look: ["Theme", "Start page background", "Layout"],
-    Browsing: ["Browsing", "Steam", "Sidebar and video", "Startup", "Default browser"],
-    Search: ["Address bar suggestions", "Address bar shortcuts"],
-    Privacy: ["Privacy and security", "Passwords"],
-    "Import and backup": ["Switch from another browser", "Import", "Backup and restore"],
-    Alerts: ["Alerts", "Past alerts", "Free games on", "Followed games"],
-    Updates: ["Updates", "If something goes wrong", "Extensions (experimental)"],
-    Keys: ["Custom shortcuts", "Shortcuts"],
-  };
-  // Kept by the app: the toolbar (which owns the Menu) and the floating panel are separate web views.
-  const setCat = () => SET_CATS[(S.settings || {}).set_cat] ? S.settings.set_cat : "Look";
+  const IC = "__IC__";
+  const lineIcon = (n) => `<svg class="ic" viewBox="0 0 16 16"><path d="${IC[n] || IC.gear}"/></svg>`;
+  // Settings: groups of pages. A page has a name, an icon, a hint and its cards (by title).
+  const SET_GROUPS = [
+    ["Your Bumpyerion", [
+      ["Look", "drop", () => (THEMES[(S.settings || {}).theme] || ["Own theme"])[0], ["Theme", "Start page background", "Layout"]],
+      ["Alerts", "bell", () => (S.settings || {}).alerts_quiet ? "Quiet" : "", ["Alerts", "Past alerts", "Free games on", "Followed games"]],
+      ["Steam", "pad", () => "", ["Steam"]],
+      ["Shortcuts", "keys", () => "", ["Custom shortcuts", "Shortcuts"]]]],
+    ["Browsing", [
+      ["Browsing", "globe", () => "", ["Browsing", "Startup", "Default browser"]],
+      ["Address bar", "find", () => "", ["Address bar suggestions", "Address bar shortcuts"]],
+      ["Sidebar and video", "play", () => "", ["Sidebar and video"]]]],
+    ["Safety", [
+      ["Passwords and privacy", "key", () => "", ["Passwords", "Privacy and security"]],
+      ["Import and backup", "box", () => "", ["Switch from another browser", "Import", "Backup and restore"]]]],
+    ["About", [
+      ["Updates", "undo", () => "v" + (S.version || "") + "." + (S.revision == null ? 0 : S.revision), ["Updates"]],
+      ["Help", "help", () => "", ["If something goes wrong"]],
+      ["Extensions", "puzzle", () => "Experimental", ["Extensions (experimental)"]]]],
+  ];
+  const SET_CATS = Object.fromEntries(SET_GROUPS.flatMap(g => g[1].map(p => [p[0], p[3]])));
+  // Kept by the app: the toolbar (which owns the Menu) and the floating panel are separate web views. Empty: the first page.
+  const setCat = () => SET_CATS[(S.settings || {}).set_cat] ? S.settings.set_cat : "";
+  const setHome = () => { setFind = ""; post({ cmd: "set", set_cat: "" }); };
+  // Long help texts wait behind a small "?" on the row they belong to.
+  const TIDY = ["settings", "control", "cleaner", "privacy", "sitedata"], helpOpen = new Set();
+  function tidyCards(el) {
+    { const order = Object.values(SET_CATS).flat(), at = (c) => order.indexOf(c.querySelector("h3").textContent);
+      if (panel === "settings") [...el.querySelectorAll(".card")].sort((a, b) => at(a) - at(b)).forEach(c => el.appendChild(c)); }
+    el.querySelectorAll(".card").forEach(c => {
+      const h = c.querySelector("h3"), box = document.createElement("div"); box.className = "box";
+      let row = null;
+      [...c.children].forEach(n => {
+        if (n === h) return;
+        const help = n.matches("small.dim, p.dim") && !n.id && !n.matches(".keep") && n.textContent.length > 45 && (row || n.tagName === "P");
+        if (!help) { box.appendChild(n); if (n.classList.contains("row") && n.firstElementChild && !n.firstElementChild.id && !n.firstElementChild.matches("button, .chip, select, .dim") && n.firstElementChild.textContent.trim()) row = n; return; }
+        const key = n.textContent.slice(0, 40), to = row && n.tagName !== "P" ? row.firstElementChild : h, b = document.createElement("button");
+        b.className = "qm"; b.type = "button"; b.textContent = "?"; b.title = "What is this?"; b.setAttribute("aria-label", "Help");
+        const set = () => { n.style.display = helpOpen.has(key) ? "block" : "none"; b.classList.toggle("on", helpOpen.has(key)); };
+        b.onclick = (e) => { e.stopPropagation(); helpOpen.has(key) ? helpOpen.delete(key) : helpOpen.add(key); set(); };
+        n.classList.add("help"); box.appendChild(n); set();
+        const old = to.querySelector(".qm");
+        if (old) { const first = old.onclick; old.onclick = (e) => { first(e); b.onclick(e); }; } else to.appendChild(b); // one "?" for both texts
+      });
+      c.appendChild(box);
+    });
+  }
   let setFind = "";
   // Dots: what is new and not looked at yet.
   const seen = {};
@@ -2072,7 +2132,7 @@
     return { updates: dot("settings"), passwords: !!S.pending, downloads: dot("downloads") || (S.dl_active || 0) > 0 };
   }
   // Line icons in the menus, by label (the shapes are in MENU_HTML).
-  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
+  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history page": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
     "Print or save as PDF": "page", Screenshot: "cam", "Screenshot an area": "cam", "Reader mode": "lines", "Dark mode for this site": "moon", "Site settings": "gear", "Split view": "win", "Mute or unmute all tabs": "mute", "Add to reading list": "plus", "Search open tabs": "find", Workspaces: "grid", "Reading list": "lines", "Sidebar sites": "win", Alerts: "bell", "Bumpy Notes": "lines", "Page scripts": "code", "AI assist (optional)": "bolt", "Command palette": "find", "Manage passwords": "key" };
   // The main menu holds the everyday things; the rest is one step away in two lists.
   function menuItems(which) {
@@ -2089,9 +2149,13 @@
     if (which === "tools") return [back, { sep: 1 },
       { l: "Search open tabs", k: "Ctrl+Shift+A", run: () => openPalette("tabs") }, { l: "Workspaces", run: pnl("workspaces") }, { l: "Reading list", run: pnl("reading") }, { l: "Sidebar sites", run: pnl("sites") }, { sep: 1 },
       { l: "Alerts", run: () => { post({ cmd: "set", set_cat: "Alerts" }); pnl("settings")(); } }, { l: "Bumpy Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
+    // Recent tabs: a closed window is one row.
+    const shut = [], tabRow = (c) => ({ l: c.title || c.url, u: favUrl(c.url), t: c.url, f: (hostOf(c.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: c.url }) });
+    (S.closed || []).forEach(c => { const g = shut[shut.length - 1]; if (c.win && g && g[0].win === c.win) g.push(c); else shut.push([c]); });
+    if (/^shut\d+$/.test(which || "")) { const g = shut[+which.slice(4)] || []; return [{ l: "\u2039  Back", run: () => openMenu(menuItems("history")) }, { sep: 1 }, { l: `Open all ${g.length} tabs`, i: "win", run: () => g.slice().reverse().forEach(c => post({ cmd: "new_tab", url: c.url })) }, { h: "Closed window" }].concat(g.map(tabRow)); }
     if (which === "history") return [back, { sep: 1 },
-      { l: "Open history", k: "Ctrl+H", run: pnl("history") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }]
-      .concat((S.closed || []).length ? [{ h: "Recently closed" }] : [], (S.closed || []).map(c => ({ l: c.title || c.url, u: favUrl(c.url), t: c.url, f: (hostOf(c.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: c.url }) })));
+      { l: "Open history page", k: "Ctrl+H", run: pnl("history") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }]
+      .concat(shut.length ? [{ h: "Recent tabs" }] : [], shut.slice(0, 8).map((g, i) => g.length > 1 ? { ...sub(g.length + " tabs", "shut" + i), i: "win" } : tabRow(g[0])));
     const n = news(), st = upd().st;
     // b: a big button on top, n: a notice, h: the title of a group, ft: at the bottom.
     return (st === "ready" ? [{ n: 1, l: "Restart to update", d: true, run: () => post({ cmd: "update_restart" }) }] : S.pending ? [{ n: 1, l: "Save this password?", run: pnl("pwbox") }] : []).concat([
@@ -2103,7 +2167,7 @@
       { zoom: z }, { sep: 1 },
       { l: "Print or save as PDF", k: "Ctrl+P", run: act("print") }, { l: "Find in page", k: "Ctrl+F", run: act("find") }, sub("This page", "page"), { l: "Bumpy Control", run: pnl("control") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"),
     ], st === "ready" ? [] : [{ l: st === "available" ? "Update available..." : "Updates", d: n.updates, run: () => { post({ cmd: "set", set_cat: "Updates" }); pnl("settings")(); } }], [
-      { ft: 1, l: "Settings", run: pnl("settings") }, { ft: 1, l: "What's new", run: pnl("whatsnew") }, { ft: 1, l: "Exit", run: () => post({ cmd: "exit" }) },
+      { ft: 1, l: "Settings", run: () => { setHome(); pnl("settings")(); } }, { ft: 1, l: "What's new", run: pnl("whatsnew") }, { ft: 1, l: "Exit", run: () => post({ cmd: "exit" }) },
     ]);
   }
   // The menu is drawn by Bumpyerion as its own window on top of the page, so the page keeps its full size.
@@ -2115,7 +2179,7 @@
     ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
     if (document.body.classList.contains("mo")) vars.glide = "glide .2s ease-out";
     if (at) vars.drop = "1";
-    post({ cmd: "menu_open", items: menu.items.map(it => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft }), vars, at, quiet: key === "login" });
+    post({ cmd: "menu_open", items: menu.items.map(it => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: it.i || MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft }), vars, at, quiet: key === "login" });
   }
   function closeMenu() {
     if (!menu.open) return;

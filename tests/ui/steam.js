@@ -55,7 +55,7 @@ const rss = (...t) => "<rss><channel>" + t.map((x, i) => `<item><title>${x}</tit
   const sent = [], w = new JSDOM(src("ui.html"), { runScripts: "dangerously", pretendToBeVisual: true, beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, d = w.document;
   const S = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }], settings: { sidebar_sites: [] }, stats: {}, blocked: 0, version: "0.2.0", revision: 0, platform: "windows", downloads: [], vault: {}, logins: [], workspaces: [], scripts: [], kept: [], bookmarks: [], game: "Hades" };
   w.ferrox.state(S); w.ferrox.cmd("settings");
-  const shown = () => [...d.querySelectorAll("#panel .card")].filter((c) => c.style.display !== "none").map((c) => c.querySelector("h3").textContent);
+  const shown = () => [...d.querySelectorAll("#panel .card")].filter((c) => c.style.display !== "none").map((c) => c.querySelector("h3").firstChild.textContent);
   w.ferrox.state({ ...S, settings: { sidebar_sites: [], set_cat: "Updates" } }); w.ferrox.panelSet(null); w.ferrox.panelSet("settings"); ok(shown().includes("Updates") && !shown().includes("Themes"), "Settings opens on the stored group");
   const N = (x) => { w.ferrox.panelSet(null); w.ferrox.state({ ...S, ...x }); if (d.querySelector("#menubtn").classList.contains("badge") !== null) d.querySelector("#menubtn").click(); const m = sent.filter((m) => m.cmd === "menu_open").pop().items; d.querySelector("#menubtn").click(); return m.filter((i) => i.d).map((i) => i.l); };
   const badge = () => d.querySelector("#menubtn").classList.contains("badge");

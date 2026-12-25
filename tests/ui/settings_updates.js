@@ -5,10 +5,16 @@ const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
   const sent = [], w = new JSDOM(src("ui.html"), { runScripts: "dangerously", pretendToBeVisual: true, beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, d = w.document;
   const S = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }], settings: { sidebar_sites: [] }, stats: {}, blocked: 0, version: "0.2.0", revision: 0, platform: "windows", downloads: [], vault: {}, logins: [], workspaces: [], scripts: [], kept: [], bookmarks: [] };
   w.ferrox.state(S); w.ferrox.cmd("settings");
-  const cards = [...d.querySelectorAll("#panel .card")], shown = () => cards.filter((c) => c.style.display !== "none").map((c) => c.querySelector("h3").textContent), seen = new Set();
-  const chips = [...d.querySelectorAll("[data-setcat]")]; chips.forEach((c) => { c.onclick(); shown().forEach((t) => seen.add(t)); });
-  ok(seen.size === cards.length, "every settings card is in a group: " + cards.map((c) => c.querySelector("h3").textContent).filter((t) => !seen.has(t)).join());
-  chips[0].onclick(); ok(shown().join() === "Theme,Start page background,Layout", "one group at a time"); const q = d.querySelector("#setq"); q.value = "backup"; q.oninput({ target: q }); ok(shown().includes("Backup and restore") && shown().length < 5, "search looks everywhere");
+  const $ = (q) => d.querySelector("#panel " + q), all = (q) => [...d.querySelectorAll("#panel " + q)], shown = () => all(".card").filter((c) => c.style.display !== "none").map((c) => c.querySelector("h3").firstChild.textContent), seen = new Set();
+  ok(!shown().length && $("#sethome").style.display === "" && !$("#setback") && all(".gh").map((g) => g.textContent).join() === "Your Bumpyerion,Browsing,Safety,About" && all(".srow svg").length === all(".srow").length, "a first page with groups and icons");
+  $('[data-bool="adblock"]').onclick(); ok(sent[sent.length - 1].adblock === true, "quick switch");
+  const names = all("[data-setcat]").map((c) => c.dataset.setcat), open = (k) => { w.ferrox.state({ ...S, settings: { ...S.settings, set_cat: k } }); };
+  for (const k of names) { $(`[data-setcat="${k}"]`).onclick(); if (sent[sent.length - 1].set_cat !== k) ok(false, k); open(k); if (!shown().length) ok(false, "empty page " + k); shown().forEach((t) => seen.add(t)); }
+  const cards = all(".card"); ok(names.length === 12 && seen.size === cards.length, "every settings card is on a page: " + cards.map((c) => c.querySelector("h3").firstChild.textContent).filter((t) => !seen.has(t)).join());
+  open("Look"); ok(shown().join() === "Theme,Start page background,Layout" && $("#sethome").style.display === "none", "one page at a time"); $("#setback").onclick(); ok(sent[sent.length - 1].set_cat === "", "back to the first page");
+  const h = $(".help"), qm = $(".qm"); ok(h.style.display === "none", "help is hidden"); qm.onclick({ stopPropagation() {} }); ok(h.style.display === "block", "until ? is pressed");
+  open("Import and backup"); ok(all(".keep").some((k) => /plain text/.test(k.textContent) && k.style.display !== "none"), "warnings stay in sight");
+  open(""); const q = $("#setq"); q.value = "backup"; q.oninput({ target: q }); ok(shown().includes("Backup and restore") && shown().length < 5 && $("#sethome").style.display === "none", "search looks everywhere"); q.value = "zzzz"; q.oninput({ target: q }); ok(!shown().length && $("#setnone").style.display === "", "nothing found: says so");
 }
 {
   const html = main.split('const TOAST_HTML: &str = r#"')[1].split('"#;')[0], got = [], t = (init) => new JSDOM(html, { runScripts: "dangerously", beforeParse(w) { w.__init = init; w.ipc = { postMessage: (m) => got.push(m) }; } }).window.document;

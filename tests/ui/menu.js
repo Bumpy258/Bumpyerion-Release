@@ -27,4 +27,14 @@ ok(d.getElementById("panel").textContent.includes("Downloads")||sent.some(m=>m.c
 sent.length=0;d.getElementById("menubtn").click();d.getElementById("menubtn").click();ok(sent.some(m=>m.cmd==="menu_close"),"second click closes");
 sent.length=0;d.getElementById("menubtn").click();d.getElementById("url").dispatchEvent(new w.MouseEvent("mousedown",{bubbles:true}));ok(sent.some(m=>m.cmd==="menu_close"),"click on toolbar closes");
 }
+
+{
+  const { src } = require("./parts"), { JSDOM } = require("jsdom"), sent = [], w = new JSDOM(src("ui.html"), { runScripts: "dangerously", pretendToBeVisual: true, beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
+  const c = (n, win) => ({ title: n, url: `https://${n}.com/`, win });
+  w.ferrox.state({ tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }], settings: { sidebar_sites: [] }, stats: {}, blocked: 0, version: "0.2.0", revision: 0, platform: "windows", downloads: [], workspaces: [], scripts: [], kept: [], bookmarks: [], logins: [], vault: {}, closed: [c("one", 0), c("two", 0), c("x", 3), c("y", 3), c("z", 4)] });
+  const items = () => sent.filter((m) => m.cmd === "menu_open").pop().items, pick = (l) => w.ferrox.menuPick(items().findIndex((i) => i.l && i.l.startsWith(l)), "");
+  w.document.querySelector("#menubtn").click(); pick("History");
+  ok(items().filter((i) => i.l || i.h).map((i) => i.h || i.l).join("|") === "\u2039  Back|Open history page|Reopen closed tab|Recent tabs|one|two|2 tabs  \u203A|z", "recent tabs, a closed window is one row");
+  pick("2 tabs"); ok(items().some((i) => i.l === "x") && items().some((i) => i.l === "y") && !items().some((i) => i.l === "one"), "its tabs are one step away"); const n = items().findIndex((i) => /^Open all/.test(i.l || "")); sent.length = 0; w.ferrox.menuPick(n, ""); ok(sent.filter((m) => m.cmd === "new_tab").map((m) => m.url).join() === "https://y.com/,https://x.com/", "opens all of them");
+}
 process.exit(0);
