@@ -318,6 +318,13 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - **App lock**: `focus_lock` gives the lock screen the keyboard. Nothing may float over it.
 - `SIDE_KEYS`: the shortcuts that also work from a side panel.
 
+## v0.2.0.26: alerts
+
+- `Note.kind` is one of `alerts::KINDS` (free, sale, update, new) or empty: empty ones (crash, download questions) always show. `wants(kind)` decides, with `alerts_off` and `alerts_quiet`.
+- `alert_hours` (0, 3 or 24) and `Alerts::checked` decide when to ask again, also across restarts. Offline it tries again after ten minutes.
+- `Alerts::past` in `alerts.json`: the last 40 sales and free games. The page opens one by its number, never by an address.
+- Free alerts switched off forget what was seen, so switching them on again doesn't bring a flood.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

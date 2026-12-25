@@ -22,9 +22,18 @@ const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
   ok(/<i>Team<\/i> \$4\.99 \(-50%\)/.test(d.querySelector("#panel").textContent), "followed game with its price, as plain text");
   ok(click('[data-unfollow="440"]').some((m) => m.cmd === "unfollow" && m.id === 440), "stop following");
   ok(click('[data-free="epic"]')[0].free_alerts.join() === "steam,gog,epic" && click('[data-free="steam"]')[0].free_alerts.join() === "gog", "pick stores for free games");
+  ok(click('[data-alert="sale"]')[0].on === false && click('[data-bool="alerts_quiet"]')[0].alerts_quiet === true, "alerts can be switched off, one kind or all");
+  w.ferrox.panelSet(null); w.ferrox.state({ ...S, settings: { ...S.settings, alerts_off: ["sale"], alert_hours: 0 }, past_alerts: [{ t: 1798000000, title: "<b>Hades</b>", text: "Free to keep (GOG)", url: "https://x.com/a" }, { t: 1, title: "Odd", text: "", url: "javascript:1" }] }); w.ferrox.panelSet("settings");
+  ok(click('[data-alert="sale"]')[0].on === true && d.querySelector("#alerthrs").value === "0" && /<b>Hades<\/b> Free to keep \(GOG\)/.test(d.querySelector("#panel").textContent), "past alerts as plain text");
+  ok(d.querySelectorAll("[data-past]").length === 1 && click('[data-past="0"]')[0].i === 0 && click("#pastclear")[0].cmd === "alerts_clear", "open a past alert, or clear the list");
   ok(!click("#goback").length && click("#goback")[0].cmd === "update_back", "going back asks twice");
   ok(click("#report")[0].cmd === "report", "problem report");
   ok(click("#dldir")[0].cmd === "dl_folder" && !d.querySelector("#dldef") && click('[data-bool="download_ask"]')[0].download_ask === true, "choose a download folder, or ask each time");
   w.ferrox.state({ ...S, settings: { ...S.settings, download_dir: "D:\\Games\\<b>Mods</b>" } }); w.ferrox.panelSet(null); w.ferrox.panelSet("settings"); ok(/D:\\Games\\<b>Mods<\/b>/.test(d.querySelector("#panel").textContent) && click("#dldef")[0].download_dir === "", "shows the folder, and back to Downloads");
+}
+{
+  const html = main.split('const TOAST_HTML: &str = r#"')[1].split('"#;')[0], got = [], t = (init) => new JSDOM(html, { runScripts: "dangerously", beforeParse(w) { w.__init = init; w.ipc = { postMessage: (m) => got.push(m) }; } }).window.document;
+  const a = t({ title: "A", text: "b", go: "Get it", no: "Later", kind: "free" }); a.querySelector("#off").click(); ok(got.join() === "off" && /Ferrox alert/.test(a.body.textContent), "says it is from Ferrox, and can be turned off");
+  ok(!t({ title: "A", text: "b", go: "Replace", no: "Keep both", kind: "" }).querySelector("#off"), "questions about downloads stay");
 }
 process.exit(0);

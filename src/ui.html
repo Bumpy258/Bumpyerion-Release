@@ -1404,12 +1404,20 @@
           <small class="dim">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
         <div class="card"><h3>Steam</h3>
           <div class="row"><span>Helper buttons on game pages</span>${flagSw("steam_tools")}</div>
-          <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Fer Control. Sales and official news of your games are on the start page.</small>
-          <h3 style="margin-top:12px">Tell me when it's on sale</h3>
-          ${(S.followed || []).length ? S.followed.map(g => `<div class="row"><span class="n">${esc(g.name)} <small class="dim">${esc(g.price)}${g.percent ? " (-" + (+g.percent) + "%)" : ""}</small></span><button class="act" data-unfollow="${+g.id}">Remove</button></div>`).join("") : `<small class="dim">None yet. Open a game's Steam page and press "Tell me when on sale".</small>`}
-          <h3 style="margin-top:12px">Tell me about free games on</h3>
+          <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Fer Control. Sales and official news of your games are on the start page.</small></div>
+        <div class="card"><h3>Alerts</h3>
+          <div class="row"><span>Quiet: no pop-ups at all</span><div class="switch ${se.alerts_quiet ? "on" : ""}" data-bool="alerts_quiet"></div></div>
+          ${[["free", "Free games to keep"], ["sale", "Followed games on sale"], ["update", "New Ferrox version"], ["new", "What's new after an update"]].map(([k, l]) => `<div class="row"><span>${l}</span><div class="switch ${(se.alerts_off || []).includes(k) ? "" : "on"}" data-alert="${k}"></div></div>`).join("")}
+          <div class="row"><span>Look for free games and sales</span><select id="alerthrs">${[[3, "Every 3 hours"], [24, "Once a day"], [0, "Never"]].map(([v, l]) => opt(v, se.alert_hours == null ? 3 : se.alert_hours, l)).join("")}</select></div>
+          <small class="dim">These come from Ferrox itself. Nobody pays for them. They wait while you play. Quiet still adds games to the list below. Two always show: when Ferrox crashed, and questions about your downloads.</small></div>
+        <div class="card"><h3>Past alerts</h3>
+          ${(S.past_alerts || []).length ? S.past_alerts.map((p, i) => `<div class="row"><span class="n" title="${esc(p.title)}">${esc(p.title)} <small class="dim">${esc(p.text)}, ${new Date(p.t * 1000).toLocaleDateString()}</small></span>${/^https:/.test(p.url || "") ? `<button class="act" data-past="${i}">Open</button>` : ""}</div>`).join("") + `<div class="row"><small class="dim">A free game may be over by now.</small><button class="act" id="pastclear">Clear list</button></div>` : `<small class="dim">None yet. Free games and sales show up here, also when you pressed Later.</small>`}</div>
+        <div class="card"><h3>Free games on</h3>
           <div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px">${FREE_STORES.map(([k, n]) => `<span class="chip ${(se.free_alerts || []).includes(k) ? "on" : ""}" data-free="${k}">${n}</span>`).join("")}</div>
-          <small class="dim">Prices come from Steam and free games from GamerPower, checked every 3 hours while Ferrox is open.</small></div>
+          <small class="dim">From GamerPower.</small></div>
+        <div class="card"><h3>Followed games</h3>
+          ${(S.followed || []).length ? S.followed.map(g => `<div class="row"><span class="n">${esc(g.name)} <small class="dim">${esc(g.price)}${g.percent ? " (-" + (+g.percent) + "%)" : ""}</small></span><button class="act" data-unfollow="${+g.id}">Remove</button></div>`).join("") : `<small class="dim">None yet. Open a game's Steam page and press "Tell me when on sale".</small>`}
+          </div>
         <div class="card"><h3>Address bar shortcuts</h3>
           <small class="dim" style="display:block;margin-bottom:6px">Type a short word, a space, then what to search, for example <b>yt funny cats</b>. One shortcut per line: the word, a space, then an https address with %s where the search goes.</small>
           <textarea class="txt" id="ssedit" rows="7" spellcheck="false" style="width:100%;font-family:Consolas,monospace;font-size:12px">${esc((se.search_shortcuts || []).map(x => x.key + " " + x.url).join("\n"))}</textarea>
@@ -1530,6 +1538,10 @@
     if (q("#goback")) q("#goback").onclick = (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Sure? Press again"; return; } b.textContent = "Getting it..."; post({ cmd: "update_back" }); };
     if (q("#report")) q("#report").onclick = () => post({ cmd: "report" });
     el.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = () => post({ cmd: "unfollow", id: +b.dataset.unfollow }));
+    el.querySelectorAll("[data-alert]").forEach(b => b.onclick = () => post({ cmd: "alert_kind", k: b.dataset.alert, on: !b.classList.contains("on") }));
+    el.querySelectorAll("[data-past]").forEach(b => b.onclick = () => post({ cmd: "alert_open", i: +b.dataset.past }));
+    if (q("#pastclear")) q("#pastclear").onclick = () => post({ cmd: "alerts_clear" });
+    if (q("#alerthrs")) q("#alerthrs").onchange = (e) => post({ cmd: "set", alert_hours: +e.target.value });
     el.querySelectorAll("[data-free]").forEach(b => b.onclick = () => { const on = se.free_alerts || [], k = b.dataset.free; post({ cmd: "set", free_alerts: on.includes(k) ? on.filter(x => x !== k) : [...on, k] }); });
     if (q("#updfile")) q("#updfile").onclick = () => post({ cmd: "open_url", url: upd().url });
     if (q("#updmode")) q("#updmode").onchange = (e) => post({ cmd: "set", update_mode: e.target.value });
@@ -1946,6 +1958,7 @@
     Search: ["Address bar suggestions", "Address bar shortcuts"],
     Privacy: ["Privacy and security", "Passwords"],
     "Import and backup": ["Switch from another browser", "Import", "Backup and restore"],
+    Alerts: ["Alerts", "Past alerts", "Free games on", "Followed games"],
     Updates: ["Updates", "If something goes wrong", "Extensions (experimental)"],
     Keys: ["Custom shortcuts", "Shortcuts"],
   };
@@ -1975,7 +1988,7 @@
       { l: "Split view", run: act("split") }, { l: "Mute or unmute all tabs", run: act("mute_all") }, { l: "Add to reading list", run: act("reading_add") }];
     if (which === "tools") return [back, { sep: 1 },
       { l: "Search open tabs", k: "Ctrl+Shift+A", run: () => openPalette("tabs") }, { l: "Workspaces", run: pnl("workspaces") }, { l: "Reading list", run: pnl("reading") }, { l: "Sidebar sites", run: pnl("sites") }, { sep: 1 },
-      { l: "Fer Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
+      { l: "Alerts", run: () => { post({ cmd: "set", set_cat: "Alerts" }); pnl("settings")(); } }, { l: "Fer Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
     const n = news();
     return [
       { l: "New tab", k: "Ctrl+T", run: act("newtab") }, { l: "New window", k: "Ctrl+N", run: act("new_window") }, { l: "New private tab", k: "Ctrl+Shift+N", run: act("private_tab") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }, { sep: 1 },

@@ -269,9 +269,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg2,#14141c);col
 #t{height:100%;box-sizing:border-box;border:1px solid var(--line,#2a2a3a);border-left:4px solid var(--accent,#ff2d55);padding:12px 14px}
 b,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}b{font-size:14px;margin-bottom:3px}small{color:var(--dim,#8a8aa0);font-size:12px}
 div.r{display:flex;gap:8px;margin-top:10px}
+#w{display:flex;justify-content:space-between;gap:8px;color:var(--dim,#8a8aa0);font-size:11px;margin-bottom:5px}#off{cursor:pointer;text-decoration:underline}#off:hover{color:var(--fg,#e8e8f0)}
 button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
 button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--on,#000);font-weight:700}
-</style><div id="t"><b id="h"></b><small id="s"></small><div class="r"><button class="p" id="go"></button><button id="no">Later</button></div></div>
+</style><div id="t"><div id="w"><span>Ferrox alert</span><span id="off">Turn this off</span></div><b id="h"></b><small id="s"></small><div class="r"><button class="p" id="go"></button><button id="no">Later</button></div></div>
 <script>
 (function () {
   var D = window.__init || {}, L = D.look || {}, send = function (a) { window.ipc.postMessage(a); }, $ = function (i) { return document.getElementById(i); };
@@ -279,6 +280,7 @@ button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--o
   if (L.accent) { var c = [1, 3, 5].map(function (i) { return parseInt(L.accent.substr(i, 2), 16); }); document.documentElement.style.setProperty('--on', c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110 ? '#000' : '#fff'); }
   $('h').textContent = D.title; $('s').textContent = D.text; $('go').textContent = D.go; $('no').textContent = D.no;
   $('go').onclick = function () { send('go'); }; $('no').onclick = function () { send('no'); };
+  if (D.kind) $('off').onclick = function () { send('off'); }; else $('off').remove();
 })();
 </script>"#;
 
@@ -1339,6 +1341,7 @@ struct App {
     /// The version (and state) the pop-up was already shown for.
     toast_for: String,
     toast_act: Option<alerts::Go>,
+    toast_kind: &'static str,
     /// Pop-ups waiting for their turn.
     notes: Vec<alerts::Note>,
     /// The version whose news was seen before this start.
@@ -1434,6 +1437,7 @@ struct Win {
     panel_local: bool,
     menu_at: Option<(f64, f64, f64, f64)>,
     toast_act: Option<alerts::Go>,
+    toast_kind: &'static str,
     status: String,
     status_ttl: u32,
     focused: String,
@@ -1611,7 +1615,7 @@ impl App {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
             swap!(wid tabs side kept toast_view menu_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
-                panel_open panel_name panel_local menu_at toast_act status status_ttl focused hold place);
+                panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
         ok
@@ -1842,6 +1846,7 @@ impl App {
             panel_local: false,
             menu_at: None,
             toast_act: None,
+            toast_kind: "",
             status: String::new(),
             status_ttl: 0,
             focused: String::new(),
@@ -2017,7 +2022,7 @@ impl App {
     /// Everything that floats goes in front of the pages, in this order.
     fn restack(&self) {
         let side = self.side.as_ref().map(|s| &s.view);
-        for v in [side, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.menu_view.as_ref(), self.toast_view.as_ref()].into_iter().flatten() {
+        for v in [side, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref()].into_iter().flatten() {
             raise(v);
         }
     }
@@ -2133,7 +2138,13 @@ impl App {
             })
             .build_as_child(&self.window);
         self.menu_view = view.ok();
-        self.focus_view("menu");
+        if cfg!(target_os = "linux") {
+            // A view that was just made doesn't get the keyboard there. The toolbar closes the menu on Esc.
+            self.focus_view("chrome");
+            self.restack();
+        } else {
+            self.focus_view("menu");
+        }
         // Re-apply the bounds once the view exists: on Linux the first placement can be off by the screen scale.
         self.relayout();
     }
@@ -3481,7 +3492,7 @@ impl App {
     /// Ask Steam for the prices of followed games, and look for new free games.
     fn check_alerts(&self) {
         let ids: Vec<u32> = self.alerts.games.iter().map(|g| g.id).collect();
-        let free = !self.settings.free_alerts.is_empty();
+        let free = !self.settings.free_alerts.is_empty() && self.alert_on("free");
         if ids.is_empty() && !free {
             return;
         }
@@ -3497,7 +3508,7 @@ impl App {
     fn maybe_toast(&mut self) {
         let ready = self.upd.st == "ready";
         let key = format!("{} {}", self.upd.st, self.upd.version);
-        if !(ready || self.upd.st == "available") || self.toast_for == key || self.hold || self.locked {
+        if !(ready || self.upd.st == "available") || self.toast_for == key || self.hold || self.locked || !self.wants("update") {
             return;
         }
         self.toast_for = key;
@@ -3507,6 +3518,7 @@ impl App {
             go: if ready { "Restart to update" } else { "Update now" },
             no: "Later",
             act: alerts::Go::Update,
+            kind: "update",
         };
         self.show_toast(note);
     }
@@ -3515,17 +3527,44 @@ impl App {
         self.on_ipc(&serde_json::json!({ "cmd": "panel", "open": true, "name": name }).to_string());
     }
 
+    /// May this kind of alert pop up?
+    fn wants(&self, kind: &str) -> bool {
+        kind.is_empty() || !self.settings.alerts_quiet && self.alert_on(kind)
+    }
+
+    fn alert_on(&self, kind: &str) -> bool {
+        !self.settings.alerts_off.iter().any(|k| k == kind)
+    }
+
+    /// Switch a kind of alert on or off.
+    fn set_alert(&mut self, kind: &str, on: bool) {
+        self.settings.alerts_off.retain(|k| k != kind);
+        if !on && alerts::KINDS.contains(&kind) {
+            self.settings.alerts_off.push(kind.into());
+        }
+        self.settings.save();
+    }
+
+    fn show_alerts(&mut self) {
+        self.settings.set_cat = "Alerts".into();
+        self.push_state();
+        self.chrome_cmd("settings");
+    }
+
     /// The next waiting note, when nothing else is on screen.
     fn next_note(&mut self) {
         if self.toast_view.is_none() && !self.notes.is_empty() && !self.hold && !self.locked {
             let n = self.notes.remove(0);
-            self.show_toast(n);
+            if self.wants(n.kind) {
+                self.show_toast(n);
+            }
         }
     }
 
     fn show_toast(&mut self, note: alerts::Note) {
-        let init = serde_json::json!({ "title": note.title, "text": note.text, "go": note.go, "no": note.no, "look": self.settings.look });
+        let init = serde_json::json!({ "title": note.title, "text": note.text, "go": note.go, "no": note.no, "kind": note.kind, "look": self.settings.look });
         self.toast_act = Some(note.act);
+        self.toast_kind = note.kind;
         let ev = self.events.clone();
         self.toast_view = new_view(self.ext)
             .with_bounds(self.toast_rect())
@@ -3537,12 +3576,13 @@ impl App {
             })
             .build_as_child(&self.window)
             .ok();
+        self.restack(); // the menu stays on top
         self.relayout();
     }
 
     fn toast_rect(&self) -> Rect {
         let (x, y, w, h) = self.page_geom();
-        let (tw, th) = (340.0_f64.min(w), 112.0_f64.min(h));
+        let (tw, th) = (340.0_f64.min(w), 134.0_f64.min(h));
         Self::mk_rect((x + w - tw - 18.0).max(x), (y + h - th - 18.0).max(y), tw, th)
     }
 
@@ -4063,6 +4103,7 @@ impl App {
             "ext_on": self.ext,
             "upd": self.upd,
             "followed": self.alerts.games,
+            "past_alerts": self.alerts.past,
             "news_from": self.news_from,
             "game": self.game.as_ref().map(|g| &g.1),
             "split": self.split,
@@ -4653,6 +4694,22 @@ impl App {
                     }
                     Err(e) => self.set_status(format!("Couldn't save the report: {e}")),
                 }
+                self.push_state();
+            }
+            "alert_kind" => {
+                let (kind, on) = (msg["k"].as_str().unwrap_or(""), msg["on"] == true);
+                self.set_alert(kind, on);
+                self.push_state();
+            }
+            "alert_open" => {
+                if let Some(p) = msg["i"].as_u64().and_then(|i| self.alerts.past.get(i as usize)) {
+                    let url = p.url.clone();
+                    self.open_tab(&url, false);
+                }
+            }
+            "alerts_clear" => {
+                self.alerts.past.clear();
+                self.save_alerts();
                 self.push_state();
             }
             "unfollow" => {
@@ -5394,6 +5451,12 @@ impl App {
                 if let Some(v) = msg["update_repo"].as_str() {
                     s.update_repo = v.trim().to_string();
                 }
+                if let Some(v) = msg["alerts_quiet"].as_bool() {
+                    s.alerts_quiet = v;
+                }
+                if let Some(v) = msg["alert_hours"].as_u64() {
+                    s.alert_hours = if [0, 3, 24].contains(&v) { v } else { 3 };
+                }
                 if let Some(v) = msg["free_alerts"].as_array() {
                     s.free_alerts = alerts::STORES.iter().map(|(k, _)| k.to_string()).filter(|k| v.iter().any(|x| x == k.as_str())).collect();
                 }
@@ -5826,8 +5889,8 @@ impl App {
             self.tour = false;
             self.show_panel("welcome");
         }
-        // Shortly after starting, then every three hours.
-        if self.ticks % (3 * 3600) == 40 && self.game.is_none() {
+        // Shortly after starting and then now and then: is it time to look again? Offline, it tries again in ten minutes.
+        if self.ticks % 600 == 40 && self.game.is_none() && self.alerts.due(store::now_secs(), self.settings.alert_hours) {
             self.check_alerts();
         }
         if self.ext && self.ticks == 10 {
@@ -6734,13 +6797,14 @@ fn main() -> wry::Result<()> {
         toast_view: None,
         toast_for: String::new(),
         toast_act: None,
+        toast_kind: "",
         notes: {
             let mut n = Vec::new();
             if crashed {
-                n.push(alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings });
+                n.push(alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings, kind: "" });
             }
             if news_from < revision() {
-                n.push(alerts::Note { title: format!("Updated to v{}", full_version()), text: "Ferrox has something new for you.".into(), go: "See what's new", no: "Close", act: alerts::Go::WhatsNew });
+                n.push(alerts::Note { title: format!("Updated to v{}", full_version()), text: "Ferrox has something new for you.".into(), go: "See what's new", no: "Close", act: alerts::Go::WhatsNew, kind: "new" });
             }
             n
         },
@@ -7135,6 +7199,7 @@ fn main() -> wry::Result<()> {
                             go: "Choose folder...",
                             no: "Keep it there",
                             act: alerts::Go::Folder(id),
+                            kind: "",
                         });
                     }
                     if let Some(o) = old.filter(|_| app.settings.same_name != "replace" && app.settings.same_name != "keep") {
@@ -7144,6 +7209,7 @@ fn main() -> wry::Result<()> {
                             go: "Replace",
                             no: "Keep both",
                             act: alerts::Go::Replace(id),
+                            kind: "",
                         });
                     }
                     app.dl_probe_total(id, &fetch_url);
@@ -7202,6 +7268,12 @@ fn main() -> wry::Result<()> {
                 UserEvent::ToastMsg(what) => {
                     app.toast_view = None;
                     let yes = what == "go";
+                    if what == "off" && !app.toast_kind.is_empty() {
+                        let kind = app.toast_kind;
+                        app.set_alert(kind, false);
+                        app.set_status("Switched off. Settings > Alerts brings it back");
+                        app.push_state();
+                    }
                     match app.toast_act.take() {
                         Some(alerts::Go::Replace(id)) => app.dl_same(id, yes),
                         Some(alerts::Go::Page(url)) if yes => app.open_tab(&url, false),
@@ -7210,6 +7282,7 @@ fn main() -> wry::Result<()> {
                             app.push_state();
                             app.chrome_cmd("settings");
                         }
+                        Some(alerts::Go::Past) if yes => app.show_alerts(),
                         Some(alerts::Go::Folder(id)) if yes => app.pick_folder(Some(id)),
                         Some(alerts::Go::WhatsNew) if yes => app.show_panel("whatsnew"),
                         Some(alerts::Go::Update) if yes => {
@@ -7224,10 +7297,17 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Alerts(prices, free) => {
+                    if !free.is_empty() || prices.iter().any(|p| !p.is_empty()) {
+                        app.alerts.checked = store::now_secs();
+                    }
                     let found: Vec<_> = prices.iter().flat_map(|j| app.alerts.prices(j)).collect();
                     app.notes.extend(found);
                     let stores = app.settings.free_alerts.clone();
-                    app.notes.extend(app.alerts.free(&free, &stores));
+                    if app.alert_on("free") && !stores.is_empty() {
+                        app.notes.extend(app.alerts.free(&free, &stores));
+                    } else {
+                        app.alerts.forget_free();
+                    }
                     app.notes.truncate(5);
                     app.save_alerts();
                     app.push_state();

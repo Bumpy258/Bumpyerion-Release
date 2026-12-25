@@ -9,6 +9,9 @@ use serde_json::Value;
 pub const STORES: [(&str, &str); 5] = [("steam", "Steam"), ("epic", "Epic Games Store"), ("gog", "GOG"), ("itch", "Itch.io"), ("ubisoft", "Ubisoft")];
 pub const FREE_FEED: &str = "https://www.gamerpower.com/api/giveaways?platform=pc&type=game&sort-by=date";
 const MAX_GAMES: usize = 100;
+const MAX_PAST: usize = 40;
+/// Kinds of alerts that can be switched off. The others always show.
+pub const KINDS: [&str; 4] = ["free", "sale", "update", "new"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
@@ -28,6 +31,20 @@ pub struct Alerts {
     pub games: Vec<Followed>,
     /// Giveaways already seen. None until the first look, which only remembers them.
     free_seen: Option<Vec<u64>>,
+    /// Sales and free games found so far, newest first.
+    pub past: Vec<Past>,
+    /// When the web services last answered.
+    pub checked: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Past {
+    /// Seconds since 1970.
+    pub t: u64,
+    pub title: String,
+    pub text: String,
+    pub url: String,
 }
 
 /// What the button of a pop-up does.
@@ -36,6 +53,8 @@ pub enum Go {
     /// Open this page; empty: a start page.
     Page(String),
     Settings,
+    /// The list of past alerts.
+    Past,
     WhatsNew,
     Update,
     /// Let this download replace the older file with the same name.
@@ -53,6 +72,8 @@ pub struct Note {
     pub go: &'static str,
     pub no: &'static str,
     pub act: Go,
+    /// One of `KINDS`, or empty.
+    pub kind: &'static str,
 }
 
 /// The game a Steam store address belongs to.
@@ -72,6 +93,21 @@ fn short(s: &str, n: usize) -> String {
 }
 
 impl Alerts {
+    /// Is it time to look again?
+    pub fn due(&self, now: u64, hours: u64) -> bool {
+        hours > 0 && now.abs_diff(self.checked) >= hours * 3600
+    }
+
+    fn remember(&mut self, title: String, text: String, url: &str) {
+        self.past.insert(0, Past { t: crate::store::now_secs(), title, text, url: url.into() });
+        self.past.truncate(MAX_PAST);
+    }
+
+    /// Free game alerts are off: when they come back, only what is new by then counts.
+    pub fn forget_free(&mut self) {
+        self.free_seen = None;
+    }
+
     pub fn follows(&self, id: u32) -> bool {
         self.games.iter().any(|g| g.id == id)
     }
@@ -107,10 +143,16 @@ impl Alerts {
                     go: "Open Steam page",
                     no: "Later",
                     act: Go::Page(format!("https://store.steampowered.com/app/{}/", g.id)),
+                    kind: "sale",
                 });
             }
             g.percent = percent;
             g.known = true;
+        }
+        for n in &out {
+            if let Go::Page(url) = &n.act {
+                self.remember(n.title.clone(), n.text.clone(), url);
+            }
         }
         out
     }
@@ -137,15 +179,18 @@ impl Alerts {
         if first {
             return None;
         }
+        let link = |g: &Value| g["open_giveaway_url"].as_str().filter(|u| crate::feed_url_ok(u)).unwrap_or("").to_string();
+        for (g, store) in new.iter().rev() {
+            self.remember(short(g["title"].as_str().unwrap_or("A game"), 80), format!("Free to keep ({store})"), &link(g));
+        }
         match new.as_slice() {
             [] => None,
             [(g, store)] => {
-                let url = g["open_giveaway_url"].as_str().filter(|u| crate::feed_url_ok(u)).unwrap_or("");
-                Some(Note { title: "Free to keep".into(), text: format!("{} ({store})", short(g["title"].as_str().unwrap_or("A game"), 60)), go: "Get it", no: "Later", act: Go::Page(url.into()) })
+                Some(Note { title: "Free to keep".into(), text: format!("{} ({store})", short(g["title"].as_str().unwrap_or("A game"), 60)), go: "Get it", no: "Later", act: Go::Page(link(g)), kind: "free" })
             }
             many => {
                 let names = many.iter().take(3).map(|(g, _)| short(g["title"].as_str().unwrap_or(""), 26)).collect::<Vec<_>>().join(", ");
-                Some(Note { title: format!("{} new free games", many.len()), text: names, go: "Show them", no: "Later", act: Go::Page(String::new()) })
+                Some(Note { title: format!("{} new free games", many.len()), text: names, go: "Show them", no: "Later", act: Go::Past, kind: "free" })
             }
         }
     }
@@ -185,8 +230,26 @@ mod tests {
         let n = a.free(&list(vec![g(3, "PC, Epic Games Store"), g(1, "PC, Steam")]), &stores).unwrap();
         assert!(n.text == "Game 3 (Epic Games Store)" && matches!(&n.act, Go::Page(u) if u.starts_with("https://")));
         assert!(a.free(&list(vec![g(3, "PC, Epic Games Store")]), &stores).is_none());
-        assert_eq!(a.free(&list(vec![g(4, "Steam"), g(5, "Steam")]), &stores).unwrap().title, "2 new free games");
+        let two = a.free(&list(vec![g(4, "Steam"), g(5, "Steam")]), &stores).unwrap();
+        assert!(two.title == "2 new free games" && two.act == Go::Past);
+        assert_eq!(a.past.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Game 4", "Game 5", "Game 3"], "every game can be found again");
+        assert!(a.past[0].text.contains("Steam") && a.past[0].url.starts_with("https://"));
         assert!(a.free(&list(vec![g(6, "Steam")]), &[]).is_none());
+        a.forget_free();
+        assert!(a.free(&list(vec![g(7, "Steam"), g(8, "Steam")]), &stores).is_none(), "switched on again: no flood of old ones");
+        for i in 100..200 {
+            a.free(&list(vec![g(i, "Steam")]), &stores);
+        }
+        assert_eq!(a.past.len(), MAX_PAST);
+    }
+
+    #[test]
+    fn looks_again_in_time() {
+        let mut a = Alerts::default();
+        assert!(a.due(1_000_000, 3) && !a.due(1_000_000, 0));
+        a.checked = 1_000_000;
+        assert!(!a.due(1_000_000 + 3 * 3600 - 1, 3) && a.due(1_000_000 + 3 * 3600, 3) && !a.due(1_000_000 + 3 * 3600, 24));
+        assert!(a.due(1, 24), "the clock was wrong once");
     }
 
     #[test]

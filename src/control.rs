@@ -310,6 +310,12 @@ pub struct Settings {
     pub download_ask: bool,
     /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
     pub free_alerts: Vec<String>,
+    /// Kinds of alerts that are switched off (`alerts::KINDS`).
+    pub alerts_off: Vec<String>,
+    /// No alert pops up. Games are still added to the list of past alerts.
+    pub alerts_quiet: bool,
+    /// Hours between two looks for sales and free games. `0` = never.
+    pub alert_hours: u64,
     pub adblock: bool,
     /// Browser-wide RAM cap in MiB. `0` = off.
     pub ram_limit_mb: u64,
@@ -437,6 +443,9 @@ impl Default for Settings {
             download_dir: String::new(),
             download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
+            alerts_off: Vec::new(),
+            alerts_quiet: false,
+            alert_hours: 3,
             adblock: true,
             ram_limit_mb: 0,
             net_limit_kbps: 0,
