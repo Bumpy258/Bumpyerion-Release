@@ -11,6 +11,19 @@ class H(http.server.BaseHTTPRequestHandler):
         if s.path.startswith("/chat"):
             b=b'<title>Chat</title><body style="background:'+(b"#fff" if s.path=="/chat" else b"#bfe3ff")+b';font:26px sans-serif"><h1>Chat page</h1><p><a target=_blank rel=noopener href="/f/a.zip">a.zip</a></p><p><a target=_blank href="/chat3">link</a></p>'
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif s.path == "/dl":
+            b=b"<title>Dl</title><h1>Downloading</h1><script>setTimeout(function(){location.href='/f/b.zip'},1500)</script>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif s.path.startswith("/f/b.zip"):
+            # Slow, and can go on from the middle.
+            data = bytes((i // 1000) % 251 for i in range(3000000)); r = s.headers.get("Range"); at = int(r.split("=")[1].split("-")[0]) if r else 0
+            if r: H.hits["range"] = at
+            s.send_response(206 if r else 200); s.send_header("Content-Type","application/zip"); s.send_header("Content-Disposition",'attachment; filename="b.zip"'); s.send_header("Accept-Ranges","bytes"); s.send_header("ETag",'"b1"')
+            if r: s.send_header("Content-Range", f"bytes {at}-{len(data)-1}/{len(data)}")
+            s.send_header("Content-Length",str(len(data)-at)); s.end_headers()
+            try:
+                for i in range(at, len(data), 100000): s.wfile.write(data[i:i+100000]); s.wfile.flush(); time.sleep(0.7)
+            except OSError: pass
         elif s.path.startswith("/f/a.zip"):
             s.send_response(200); s.send_header("Content-Type","application/zip"); s.send_header("Content-Disposition",'attachment; filename="a.zip"'); s.send_header("Content-Length","600000"); s.end_headers()
             for i in range(6): s.wfile.write(b"N"*100000); s.wfile.flush(); time.sleep(1.5)

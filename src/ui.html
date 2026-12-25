@@ -1360,11 +1360,12 @@
         if (!d.done) {
           const known = d.total > 0 && d.size > 0, pct = known ? Math.min(99, Math.round(d.size / d.total * 100)) : 0;
           const eta = known && d.speed > 0 ? fmtT((d.total - d.size) / d.speed) + " left" : "";
-          if (d.cancelled) { st = "Cancelling..."; bar = ""; } else
+          if (d.cancelled) { st = "Cancelling..."; bar = ""; } else if (d.paused) st = ["Paused", known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size)].join(" · "); else
           st = d.size ? [known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size), d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...";
-          if (!d.cancelled) bar = known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : `<div class="bar ind"><i></i></div>`;
+          if (!d.cancelled) bar = known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : d.paused ? "" : `<div class="bar ind"><i></i></div>`;
         } else st = d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? "Done" + (d.size ? " · " + fmtB(d.size) : "") : d.cancelled ? "Cancelled" : "Failed";
         const acts = (d.gone ? (d.retry ? `<button class="act" data-retry="${d.id}">Download again</button>` : "") : d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
+          (d.pause ? `<button class="act${d.paused ? " primary" : ""}" data-dlpause="${d.id}">${d.paused ? "Resume" : "Pause"}</button>` : "") +
           (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "") +
           (d.done ? `<button class="act" data-dlrm="${d.id}" title="Remove from the list">&#10005;</button>` : "");
         return `<div class="dlc ${!d.done ? "run" : d.gone ? "gone" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="st">${st}</div>${bar}${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="st">You already have ${esc(d.same)}</div><div class="acts" style="justify-content:flex-start;margin-top:4px"><button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
@@ -1566,6 +1567,7 @@
     if (q("#tourshow")) q("#tourshow").onclick = () => { tour = 0; togglePanel("welcome"); };
     if (q("#whats")) q("#whats").onclick = () => togglePanel("whatsnew");
     if (q("#clean")) q("#clean").onclick = () => post({ cmd: "clean" });
+    el.querySelectorAll("[data-dlpause]").forEach(b => b.onclick = () => post({ cmd: "dl_pause", id: +b.dataset.dlpause, on: b.textContent === "Pause" }));
     el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
     el.querySelectorAll("[data-same]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.same, replace: true }));
     el.querySelectorAll("[data-both]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.both, replace: false }));

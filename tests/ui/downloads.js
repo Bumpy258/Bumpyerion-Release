@@ -20,4 +20,11 @@ d.querySelector("[data-dlcancel='1']").click();ok(sent.some(m=>m.cmd==="dl_cance
   d.querySelector("[data-same='7']").click();d.querySelector("[data-both='7']").click();ok(sent.filter(m=>m.cmd==="dl_same"&&m.id===7).map(m=>m.replace).join()==="true,false","replace or keep both");
   ok(/Deleted/.test(c[1].textContent)&&c[1].classList.contains("gone")&&!c[1].querySelector("[data-open],[data-show]")&&/Download again/.test(c[1].textContent),"deleted file is marked and can be downloaded again");
 }
+{
+  const D=(o)=>({id:9,name:"big.zip",done:false,ok:false,retry:true,size:50,total:100,speed:0,pause:true,paused:false,...o}),S=(o)=>dom.window.ferrox.state({tabs:[],settings:{},stats:{},blocked:0,awake:0,status:"",version:"1",downloads:[D(o)]});
+  const last=()=>sent.filter(m=>m.cmd==="dl_pause").pop(),b=()=>d.querySelector("[data-dlpause='9']");
+  S();b().click();ok(last().on===true&&b().textContent==="Pause","pause");
+  S({paused:true});b().click();ok(last().on===false&&b().textContent==="Resume"&&/Paused · 50 B of 100 B \(50%\)/.test(d.querySelector(".dlc").textContent)&&!d.querySelector(".bar.ind"),"resume, and how far it is");
+  S({pause:false});ok(!b(),"no button where it can't be paused");
+}
 process.exit(0);

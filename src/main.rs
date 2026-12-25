@@ -1100,6 +1100,7 @@ struct Download {
     path: PathBuf,
     done: bool,
     ok: bool,
+    paused: bool,
     size: u64,
     total: u64,
     speed: u64,
@@ -1284,6 +1285,9 @@ struct DownloadInfo<'a> {
     total: u64,
     speed: u64,
     cancelled: bool,
+    paused: bool,
+    /// Can it be paused?
+    pause: bool,
     /// Finished, but the file is no longer there (deleted, moved or renamed).
     gone: bool,
     /// The older file with the same name, while "replace it?" is open.
@@ -2361,6 +2365,10 @@ impl App {
             b.with_url(url)
         };
         let built = b.build_as_child(&self.window);
+        #[cfg(windows)]
+        if let Ok(v) = &built {
+            dlop::watch(v);
+        }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
@@ -4066,6 +4074,8 @@ impl App {
                 total: d.total,
                 speed: d.speed,
                 cancelled: d.cancelled,
+                paused: d.paused,
+                pause: !d.done && !d.cancelled && dlop::known(&d.path),
                 gone: d.gone(),
                 same: d.old.as_ref().filter(|_| d.replace.is_none()).and_then(|o| o.file_name()).map(|n| n.to_string_lossy().to_string()),
                 risky: store::is_risky_ext(&d.path),
@@ -5350,6 +5360,8 @@ impl App {
                     if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id && !d.done && !d.cancelled) {
                         let min = (d.size / 6).max(64 * 1024);
                         proxy.cancel_transfers(&d.snap, min);
+                        dlop::cancel(&d.path);
+                        d.paused = false;
                         d.cancelled = true;
                         d.cancelled_at = Some(Instant::now());
                         d.speed = 0;
@@ -5358,6 +5370,22 @@ impl App {
                     }
                     self.push_state();
                 }
+            }
+            "dl_pause" => {
+                let on = msg["on"] == true;
+                if let Some(d) = id.and_then(|id| self.downloads.iter_mut().find(|d| d.id == id && !d.done && !d.cancelled && d.paused != on)) {
+                    if dlop::pause(&d.path, on) {
+                        d.paused = on;
+                        d.speed = 0;
+                        d.last_at = Instant::now();
+                        d.idle_since = Instant::now();
+                    } else {
+                        let what = if on { "paused" } else { "continued. Cancel it and try again" };
+                        let text = format!("{} can't be {what}", d.name);
+                        self.set_status(text);
+                    }
+                }
+                self.push_state();
             }
             "dl_folder" => self.pick_folder(None),
             "dl_same" => {
@@ -5800,6 +5828,10 @@ impl App {
                 }
                 continue;
             }
+            if d.paused {
+                d.idle_since = Instant::now(); // standing still is not being complete
+                continue;
+            }
             let (size, from_final) = download_size(&d.path);
             let dt = d.last_at.elapsed().as_secs_f64().max(0.2);
             let inst = (size.saturating_sub(d.last_size) as f64 / dt) as u64;
@@ -6019,6 +6051,91 @@ fn percent_encode(s: &str) -> String {
         }
     }
     out
+}
+
+/// The web engine's own handle of each running download, to pause it. Windows only: WebKitGTK can't pause.
+#[cfg(windows)]
+mod dlop {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+    use webview2_com::{take_pwstr, DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*};
+    use windows_core::{Interface, PWSTR};
+    use wry::{WebView, WebViewExtWindows};
+
+    thread_local!(static OPS: RefCell<Vec<(PathBuf, ICoreWebView2DownloadOperation)>> = const { RefCell::new(Vec::new()) });
+
+    /// Call after wry has added its own handler, which decides where the file goes.
+    pub fn watch(v: &WebView) {
+        let Ok(w) = v.webview().cast::<ICoreWebView2_4>() else { return };
+        let mut token = Default::default();
+        let h = DownloadStartingEventHandler::create(Box::new(|_, args| {
+            if let Some(a) = args {
+                unsafe {
+                    let mut p = PWSTR::null();
+                    a.ResultFilePath(&mut p)?;
+                    let path = PathBuf::from(take_pwstr(p));
+                    let op = a.DownloadOperation()?;
+                    OPS.with_borrow_mut(|o| o.push((path, op)));
+                }
+            }
+            Ok(())
+        }));
+        let _ = unsafe { w.add_DownloadStarting(&h, &mut token) };
+    }
+
+    fn find(path: &Path) -> Option<ICoreWebView2DownloadOperation> {
+        OPS.with_borrow(|o| o.iter().rev().find(|(p, _)| p == path).map(|(_, op)| op.clone()))
+    }
+
+    pub fn known(path: &Path) -> bool {
+        find(path).is_some()
+    }
+
+    /// Running, or only paused.
+    pub fn alive(path: &Path) -> bool {
+        let Some(op) = find(path) else { return false };
+        let (mut state, mut why) = (Default::default(), Default::default());
+        if unsafe { op.State(&mut state).and_then(|_| op.InterruptReason(&mut why)) }.is_err() {
+            return false;
+        }
+        state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS || state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED && why == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED
+    }
+
+    pub fn pause(path: &Path, on: bool) -> bool {
+        find(path).is_some_and(|op| unsafe { if on { op.Pause() } else { op.Resume() } }.is_ok())
+    }
+
+    pub fn cancel(path: &Path) {
+        if let Some(op) = find(path) {
+            let _ = unsafe { op.Cancel() };
+        }
+        forget(path);
+    }
+
+    pub fn forget(path: &Path) {
+        OPS.with_borrow_mut(|o| o.retain(|(p, _)| p != path));
+    }
+}
+
+#[cfg(not(windows))]
+mod dlop {
+    use std::path::Path;
+
+    pub fn known(_: &Path) -> bool {
+        false
+    }
+
+    pub fn alive(_: &Path) -> bool {
+        false
+    }
+
+    pub fn pause(_: &Path, _: bool) -> bool {
+        false
+    }
+
+    pub fn cancel(_: &Path) {}
+
+    pub fn forget(_: &Path) {}
 }
 
 /// Ask the web engine to use less memory for a page (it keeps running), or as much as it likes.
@@ -7174,6 +7291,7 @@ fn main() -> wry::Result<()> {
                         path,
                         done: false,
                         ok: false,
+                        paused: false,
                         size: 0,
                         total: 0,
                         speed: 0,
@@ -7225,7 +7343,9 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::DlDone(url, path, ok) => {
-                    if let Some(d) = app.downloads.iter_mut().rev().find(|d| !d.done && d.url == url) {
+                    // The web engine also reports a paused download as stopped.
+                    if let Some(d) = app.downloads.iter_mut().rev().find(|d| !d.done && d.url == url && (ok || !dlop::alive(&d.path))) {
+                        dlop::forget(&d.path);
                         let was_cancelled = d.cancelled && !ok;
                         d.done = true;
                         d.ok = ok;
