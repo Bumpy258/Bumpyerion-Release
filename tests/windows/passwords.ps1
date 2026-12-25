@@ -17,18 +17,18 @@ Start-Sleep 25
 $h = [W]::Windows($p.Id)[0]
 $before = (Get-FileHash "$cfg\vault.json").Hash
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/login" -Wait; Start-Sleep 6
-[W]::Click($h, 190, 209); Start-Sleep 1; Write-Keys "me@mail.com"
-[W]::Click($h, 80, 259); Start-Sleep 4; $second = Hit "/login2"
-[W]::Click($h, 190, 209); Start-Sleep 1; Write-Keys "Hunter-22-secret"
-[W]::Click($h, 80, 259); Start-Sleep 5
+[W]::Click($h, 106, 187); Start-Sleep 1; Write-Keys "me@mail.com"
+[W]::Click($h, 100, 332); Start-Sleep 4; $second = Hit "/login2"
+[W]::Click($h, 106, 187); Start-Sleep 1; Write-Keys "Hunter-22-secret"
+[W]::Click($h, 100, 332); Start-Sleep 5; $asked = Look 640 100 384 260
 [W]::Click($h, 810, 235); Start-Sleep 1; Write-Keys "Correct-Horse-77 battery"; Write-Keys "{ENTER}"; Start-Sleep 4
 $saved = (Get-FileHash "$cfg\vault.json").Hash -ne $before
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/login2" -Wait; Start-Sleep 6
+if (-not $saved) { "When it should ask:"; $asked; "After that:"; Look 0 0 1000 700 }
 $typed = Hit "/got-Hunter-22-secret"
-[W]::Click($h, 190, 209); Start-Sleep 3; [W]::Click($h, 140, 237); Start-Sleep 4
+[W]::Click($h, 106, 187); Start-Sleep 3; [W]::Click($h, 140, 222); Start-Sleep 4
 $filled = Hit "/got-Hunter-22-secret"
 $alive = -not $p.HasExited
-if (-not $saved -or $filled -le $typed) { $b = New-Object System.Drawing.Bitmap 1024, 768; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\passwords.png") }
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 "Passwords: second page $second, saved: $saved, typed $typed time(s), then filled in: $($filled -gt $typed)"
 if (-not $alive) { throw "Bumpyerion stopped" }
