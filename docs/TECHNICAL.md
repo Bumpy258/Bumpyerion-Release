@@ -313,7 +313,7 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 ## v0.2.0.25: less memory
 
 - **Hidden pages** (`Rest`, `rest_pages`, `save_memory`): 15 seconds after a tab, kept panel or minimised window goes out of sight, WebView2 is asked for its low memory level. Scripts keep running. Pages that play sound are left alone. Nothing like it exists on Linux.
-- Measured on GitHub's Windows machine against v0.2.0.23 (`tests/windows/memory.ps1`, two runs each, private working set): YouTube, Steam and Wikipedia 403 → 231 MB; with a kept Discord panel and one small page 526 → 252 MB; three windows 558 → 386 MB. Windows may move part of it to disk instead of freeing it. `wake.ps1` checks that hidden pages run on and come back (33 to 110 ms, same as before).
+- Measured on GitHub's Windows machine against v0.2.0.24 (`tests/windows/memory.ps1`, two runs each, private working set): YouTube, Steam and Wikipedia 403 → 231 MB; with a kept Discord panel and one small page 526 → 252 MB; three windows 558 → 386 MB. Windows may move part of it to disk instead of freeing it. `wake.ps1` checks that hidden pages run on and come back (33 to 110 ms, same as before).
 - **Memory number** (`own_memory`): only what belongs to each program, as Task Manager shows. Before Windows 10 22H2 the old way of counting is used.
 - **App lock**: `focus_lock` gives the lock screen the keyboard. Nothing may float over it.
 - `SIDE_KEYS`: the shortcuts that also work from a side panel.
