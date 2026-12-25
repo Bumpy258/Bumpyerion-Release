@@ -27,7 +27,7 @@ const base = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }
   w.ferrox.loginMenu({ x: 100, y: 200, w: 300, locked: false, list: [{ id: 1, u: "bob" }, { id: 7, u: "" }] }); ok(menu().quiet === true && menu().at.x === 100 && menu().items.map((i) => i.l).join() === "bob,(no name),,Manage passwords", "logins under the box, the page keeps the keyboard");
   w.ferrox.menuPick(1, ""); ok(last().cmd === "vault_fill" && last().id === 7, "a click fills it in");
   w.ferrox.loginMenu({ x: 1, y: 2, w: 300, locked: true, list: [] }); ok(/Unlock/.test(menu().items[0].l), "locked: offers to unlock");
-  w.document.querySelector("#menubtn").click(); ok(menu().quiet === false && menu().items.filter((i) => !i.sep && !i.zoom).every((i) => i.i), "every line in the menu has an icon");
+  w.document.querySelector("#menubtn").click(); ok(menu().quiet === false && menu().items.filter((i) => !i.sep && !i.zoom && !i.h).every((i) => i.i), "every line in the menu has an icon");
 }
 {
   const g = mk("google", { ...base, settings: { sidebar_sites: [], google_user: 1 } }), urls = [...g.p.querySelectorAll("[data-gurl]")].map((x) => x.dataset.gurl);

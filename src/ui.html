@@ -2068,7 +2068,7 @@
     return { updates: dot("settings"), passwords: !!S.pending, downloads: dot("downloads") || (S.dl_active || 0) > 0 };
   }
   // Line icons in the menus, by label (the shapes are in MENU_HTML).
-  const MI = { "New tab": "plus", "New window": "win", "New private tab": "mask", "Reopen closed tab": "undo", "Find in page": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
+  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
     "Print or save as PDF": "page", Screenshot: "cam", "Screenshot an area": "cam", "Reader mode": "lines", "Dark mode for this site": "moon", "Site settings": "gear", "Split view": "win", "Mute or unmute all tabs": "mute", "Add to reading list": "plus", "Search open tabs": "find", Workspaces: "grid", "Reading list": "lines", "Sidebar sites": "win", Alerts: "bell", "Bumpy Notes": "lines", "Page scripts": "code", "AI assist (optional)": "bolt", "Command palette": "find", "Manage passwords": "key" };
   // The main menu holds the everyday things; the rest is one step away in two lists.
   function menuItems(which) {
@@ -2079,22 +2079,28 @@
     const sub = (l, name) => ({ l: l + "  \u203A", run: () => openMenu(menuItems(name)) });
     const back = { l: "\u2039  Back", run: () => openMenu() };
     if (which === "page") return [back, { sep: 1 },
-      { l: "Print or save as PDF", k: "Ctrl+P", run: act("print") }, { l: "Screenshot", run: act("screenshot") }, { l: "Screenshot an area", k: "Ctrl+Shift+S", run: act("screenshot_area") }, { sep: 1 },
+      { l: "Screenshot", run: act("screenshot") }, { l: "Screenshot an area", k: "Ctrl+Shift+S", run: act("screenshot_area") }, { sep: 1 },
       { l: "Reader mode", k: "Alt+R", run: act("reader") }, { l: "Dark mode for this site", k: "Alt+D", run: act("dark") }, { l: "Site settings", run: pnl("sitedata") }, { sep: 1 },
       { l: "Split view", run: act("split") }, { l: "Mute or unmute all tabs", run: act("mute_all") }, { l: "Add to reading list", run: act("reading_add") }];
     if (which === "tools") return [back, { sep: 1 },
       { l: "Search open tabs", k: "Ctrl+Shift+A", run: () => openPalette("tabs") }, { l: "Workspaces", run: pnl("workspaces") }, { l: "Reading list", run: pnl("reading") }, { l: "Sidebar sites", run: pnl("sites") }, { sep: 1 },
       { l: "Alerts", run: () => { post({ cmd: "set", set_cat: "Alerts" }); pnl("settings")(); } }, { l: "Bumpy Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
-    const n = news();
-    return [
-      { l: "New tab", k: "Ctrl+T", run: act("newtab") }, { l: "New window", k: "Ctrl+N", run: act("new_window") }, { l: "New private tab", k: "Ctrl+Shift+N", run: act("private_tab") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }, { sep: 1 },
-      { zoom: z }, { l: "Find in page", k: "Ctrl+F", run: act("find") }, sub("This page", "page"), { sep: 1 },
-      { l: "History", k: "Ctrl+H", run: pnl("history") }, { l: "Downloads", k: "Ctrl+J", d: n.downloads, run: pnl("downloads") }, { l: "Bookmarks", run: pnl("bookmarks") }, { l: "Passwords", d: n.passwords, run: pnl("passwords") }, { l: "Google", run: pnl("google") }, { sep: 1 },
-      { l: "Bumpy Control", run: pnl("control") }, { l: "Bumpy Cleaner", run: pnl("cleaner") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"), { sep: 1 },
-      { l: "Themes", run: pnl("themes") }, { l: "Settings", run: pnl("settings") },
-      upd().st === "ready" ? { l: "Restart to update", d: true, run: () => post({ cmd: "update_restart" }) } : { l: upd().st === "available" ? "Update available..." : "Updates", d: n.updates, run: () => { post({ cmd: "set", set_cat: "Updates" }); pnl("settings")(); } }, { sep: 1 },
-      { l: "Exit", run: () => post({ cmd: "exit" }) },
-    ];
+    if (which === "history") return [back, { sep: 1 },
+      { l: "Open history", k: "Ctrl+H", run: pnl("history") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }]
+      .concat((S.closed || []).length ? [{ h: "Recently closed" }] : [], (S.closed || []).map(c => ({ l: c.title || c.url, u: favUrl(c.url), t: c.url, f: (hostOf(c.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: c.url }) })));
+    const n = news(), st = upd().st;
+    // b: a big button on top, n: a notice, h: the title of a group, ft: at the bottom.
+    return (st === "ready" ? [{ n: 1, l: "Restart to update", d: true, run: () => post({ cmd: "update_restart" }) }] : S.pending ? [{ n: 1, l: "Save this password?", run: pnl("pwbox") }] : []).concat([
+      { b: 1, l: "New tab", t: "Ctrl+T", run: act("newtab") }, { b: 1, l: "New window", t: "Ctrl+N", run: act("new_window") }, { b: 1, l: "Private tab", t: "Ctrl+Shift+N", run: act("private_tab") },
+      { h: "Your Bumpyerion" },
+      { l: "Passwords", d: n.passwords, run: pnl("passwords") }, sub("History", "history"), { l: "Downloads", k: "Ctrl+J", d: n.downloads, run: pnl("downloads") }, { l: "Bookmarks", run: pnl("bookmarks") },
+      { l: "Google", run: pnl("google") }, { l: "Themes", run: pnl("themes") }, { l: "Clean browsing data", run: pnl("cleaner") },
+      { h: "Tools and actions" },
+      { zoom: z }, { sep: 1 },
+      { l: "Print or save as PDF", k: "Ctrl+P", run: act("print") }, { l: "Find in page", k: "Ctrl+F", run: act("find") }, sub("This page", "page"), { l: "Bumpy Control", run: pnl("control") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"),
+    ], st === "ready" ? [] : [{ l: st === "available" ? "Update available..." : "Updates", d: n.updates, run: () => { post({ cmd: "set", set_cat: "Updates" }); pnl("settings")(); } }], [
+      { ft: 1, l: "Settings", run: pnl("settings") }, { ft: 1, l: "What's new", run: pnl("whatsnew") }, { ft: 1, l: "Exit", run: () => post({ cmd: "exit" }) },
+    ]);
   }
   // The menu is drawn by Bumpyerion as its own window on top of the page, so the page keeps its full size.
   let justClosed = null;
@@ -2105,7 +2111,7 @@
     ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
     if (document.body.classList.contains("mo")) vars.glide = "glide .2s ease-out";
     if (at) vars.drop = "1";
-    post({ cmd: "menu_open", items: menu.items.map(it => it.sep ? { sep: 1 } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0 }), vars, at, quiet: key === "login" });
+    post({ cmd: "menu_open", items: menu.items.map(it => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft }), vars, at, quiet: key === "login" });
   }
   function closeMenu() {
     if (!menu.open) return;
@@ -2204,7 +2210,8 @@
 
   const bmIcon = (b) => { const f = favicon(b.url), l = esc((b.title || hostOf(b.url) || "?").trim().charAt(0).toUpperCase());
     return f ? f.replace(/onerror="[^"]*"/, `data-l="${l}" onerror="const i=document.createElement('i');i.className='fl';i.textContent=this.dataset.l;this.replaceWith(i)"`) : `<i class="fl">${l}</i>`; };
-  const bmItem = (b) => { let u = ""; try { u = new URL(b.url).origin + "/favicon.ico"; } catch (e) {}
+  const favUrl = (url) => { try { return new URL(url).origin + "/favicon.ico"; } catch (e) { return ""; } };
+  const bmItem = (b) => { const u = favUrl(b.url);
     return { l: b.title || b.url, u, t: b.url, run: (how) => how === "edit" ? openBmMenu({ type: "bm", url: b.url }) : post(how === "tab" ? { cmd: "new_tab", url: b.url } : { cmd: "navigate", text: b.url }) }; };
   // The list under a folder (or under the >> button), drawn over the page like the Menu.
   function bmDropdown(el, key, items) {

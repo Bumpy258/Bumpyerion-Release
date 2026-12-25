@@ -1,10 +1,14 @@
 const {src,part}=require("./parts");
 const {JSDOM}=require("jsdom"),fs=require("fs");const ok=(c,m)=>console.log(c?"ok  ":"FAIL",m);
 // overlay window page
+{const sent=[],dom=new JSDOM(part("menu.html"),{runScripts:"dangerously",beforeParse(w){w.ipc={postMessage:m=>sent.push(JSON.parse(m))};w.__init={items:[{n:1,l:"Restart to update",i:"undo"},{b:1,l:"New tab",i:"plus"},{b:1,l:"New window",i:"win"},{h:"<b>Your</b> things"},{l:"History  \u203A",i:"clock"},{l:"Downloads",k:"Ctrl+J",i:"down"},{ft:1,l:"Exit",i:"exit"}],vars:{}};}}),d=dom.window.document;
+ok(d.querySelectorAll(".top div").length===2&&d.querySelector(".gh").textContent==="<b>Your</b> things"&&d.querySelector(".nt")&&d.querySelectorAll(".foot div").length===1&&d.querySelectorAll("svg").length===6,"big buttons, notice, title and bottom row");
+ok(d.querySelector(".grp .mi span").textContent==="History"&&d.querySelector(".grp .ch"),"an arrow for lists that open more");
+d.querySelectorAll(".top div")[1].click();d.querySelector(".foot div").click();ok(sent.map(m=>m.i).join()==="2,6","each click sends its own number");}
 {const sent=[];const html=part("menu.html");
 const dom=new JSDOM(html,{runScripts:"dangerously",beforeParse(w){w.ipc={postMessage:m=>sent.push(JSON.parse(m))};w.__init={items:[{l:"New tab",k:"Ctrl+T"},{sep:1},{zoom:125},{l:"<img src=x onerror=alert(1)>"}],vars:{bg2:"#112233",evil:"red;x",accent:"url(javascript:1)"}};}});
 const d=dom.window.document;
-ok(d.querySelectorAll(".mi").length===3&&d.querySelectorAll(".sep").length===1,"renders items");
+ok(d.querySelectorAll(".mi").length===3&&d.querySelectorAll(".grp").length===2,"renders items in their boxes");
 ok(d.querySelector("img")===null&&d.body.textContent.includes("<img"),"labels are text, not HTML");
 ok(d.documentElement.style.getPropertyValue("--bg2")==="#112233"&&!d.documentElement.style.getPropertyValue("--accent"),"only safe colours accepted");
 d.querySelectorAll(".mi")[0].click();ok(sent[0].k==="pick"&&sent[0].i===0,"pick posts index");

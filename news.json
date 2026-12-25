@@ -4,7 +4,8 @@
     ["new", "🌐", "Google button", "Gmail, Drive, Calendar, Photos and more, for any of your signed-in accounts. Plus switch account, security checkup and passkeys."],
     ["better", "🗂️", "New password list", "Search, show, copy, edit, add and delete. Click a login to open it."],
     ["better", "💾", "Save this password?", "A small box asks right after you sign in. You can fix the name first. Sign-ins in two steps, like Google's, are saved with the right name."],
-    ["better", "✨", "Neater and more compact", "The menu has icons, and the menu, settings, downloads, passwords and bookmarks fit more on the screen."]
+    ["new", "☰", "New menu", "Big buttons on top, everything in clear groups with icons, and Settings at the bottom. History shows your recently closed tabs."],
+    ["better", "✨", "Neater and more compact", "Settings, downloads, passwords and bookmarks fit more on the screen."]
   ] },
   { "v": "0.2.0.29", "date": "December 25, 2026", "items": [
     ["new", "⬇️", "A small download box", "Downloads now show in a little box at the top right, under a button with a progress ring. Click a file to open it. Programs only show their folder, so a stray click can't run one."],
