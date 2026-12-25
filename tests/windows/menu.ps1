@@ -21,7 +21,7 @@ Start-Process $exe -ArgumentList "http://127.0.0.1:8098/login2" -Wait; Start-Sle
 [W]::Click($h, 106, 187); Start-Sleep 1; Pick 649; Start-Sleep 2
 $pasted = Hit "/got-Moved123"
 # Settings in the menu: the switch for the ad blocker.
-[W]::Click($h, 952, 59); Start-Sleep 3; [W]::Click($h, 860, 606); Start-Sleep 3; $list = Look 330 100 660 630; [W]::Click($h, 480, 416); Start-Sleep 3
+[W]::Click($h, 952, 59); Start-Sleep 3; [W]::Click($h, 860, 606); Start-Sleep 3; $list = Look 330 100 660 630; [W]::Click($h, 480, 308); Start-Sleep 3
 $off = (Get-Content "$cfg\settings.json" -Raw) -match '"adblock":\s*false'
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
