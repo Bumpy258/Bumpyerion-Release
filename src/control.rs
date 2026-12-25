@@ -314,6 +314,8 @@ pub struct Settings {
     pub free_alerts: Vec<String>,
     /// The G button, and which signed-in account its links open (0 = the first).
     pub google_button: bool,
+    /// Addresses the ad blocker lets through (from the button on a stopped box).
+    pub allow_hosts: Vec<String>,
     /// The key at the top: the saved passwords.
     pub pw_button: bool,
     pub google_user: u64,
@@ -451,6 +453,7 @@ impl Default for Settings {
             download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             google_button: true,
+            allow_hosts: Vec::new(),
             pw_button: true,
             google_user: 0,
             alerts_off: Vec::new(),

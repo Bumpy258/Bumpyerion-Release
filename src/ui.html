@@ -1098,7 +1098,8 @@
           <div class="row"><span>Use the big ad list</span><div class="switch ${se.big_blocklist ? "on" : ""}" id="bigsw"></div></div>
           ${se.big_blocklist ? `<div class="row"><small>${S.blocklist_n ? fmtN(S.blocklist_n) + " ad and tracker sites" : "Not downloaded yet"}</small><button class="act" id="bigup">Update list</button></div>` : ""}
           <small class="dim" style="display:block;margin-bottom:8px">The list is StevenBlack/hosts from GitHub, refreshed once a week. If a site stops working, turn this off and reload it. YouTube's own video ads can't be blocked this way.</small>
-          <small class="dim">The shield number in the toolbar counts ad and tracker requests blocked since Bumpyerion started, across all tabs. It blocks by website name, including HTTPS, but doesn't hide empty ad boxes on a page.</small></div>`;
+          ${(se.allow_hosts || []).length ? `<div class="row"><small>Allowed addresses</small></div>` + se.allow_hosts.map(h => `<div class="row"><span class="n" title="${esc(h)}">${esc(h)}</span><button class="act" data-unallow="${esc(h)}">Block again</button></div>`).join("") : ""}
+          <small class="dim">The shield number in the toolbar counts ad and tracker requests blocked since Bumpyerion started, across all tabs. It blocks by website name, including HTTPS.</small></div>`;
     } else if (panel === "ai") {
       const models = [["claude-haiku-5-5", "Haiku 5.5 (fast, lightest on credits)"], ["claude-sonnet-5-5", "Sonnet 5.5 (smarter, uses more)"]];
       const modelOpts = (cur) => models.map(([v, l]) => opt(v, cur, l)).join("");
@@ -1803,6 +1804,7 @@
     if (q("#pipop")) q("#pipop").onchange = (e) => post({ cmd: "set", pip_opacity: +e.target.value });
     if (q("#keepclear")) q("#keepclear").onclick = () => post({ cmd: "side_unload_all" });
     if (q("#spzoom")) q("#spzoom").onchange = (e) => post({ cmd: "site_pref", zoom: +e.target.value });
+    el.querySelectorAll("[data-unallow]").forEach(b => b.onclick = () => post({ cmd: "unallow", host: b.dataset.unallow }));
     el.querySelectorAll("[data-sp]").forEach(sw => sw.onclick = () => { const k = sw.dataset.sp, on = !sw.classList.contains("on"); post({ cmd: "site_pref", [k]: on }); });
     if (q("#impbm")) {
       q("#impbm").onclick = () => q("#impbmf").click();

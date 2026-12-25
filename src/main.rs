@@ -556,6 +556,48 @@ const TAB_SCRIPT: &str = r#"
       if (bad) { e.preventDefault(); e.stopImmediatePropagation(); ask(bad); }
     }, true);
   }
+  // Boxes inside the page (video players, ads) that could not load. The app knows why.
+  var boxCovers = [];
+  var coverBox = function (f, kind, host, url) {
+    var r = f.getBoundingClientRect(), cs = getComputedStyle(f);
+    var old = [f.style.getPropertyValue('display'), f.style.getPropertyPriority('display')];
+    var c = document.createElement('div'), sh = c.attachShadow({ mode: 'closed' });
+    var css = function (el, o) { for (var k in o) el.style.setProperty(k, o[k], 'important'); return el; };
+    css(c, { display: 'block', 'box-sizing': 'border-box', position: cs.position === 'static' ? 'relative' : cs.position, width: r.width + 'px', height: r.height + 'px', 'max-width': '100%', margin: cs.margin, 'z-index': cs.zIndex });
+    if (/absolute|fixed/.test(cs.position)) css(c, { top: cs.top, left: cs.left });
+    var el = function (t, o, text) { var e = css(document.createElement(t), o); if (text) e.textContent = text; return e; };
+    var box = el('div', { width: '100%', height: '100%', 'box-sizing': 'border-box', display: 'flex', 'flex-direction': 'column', 'align-items': 'center', 'justify-content': 'center', gap: '8px', padding: '12px', overflow: 'hidden', background: '#14141c', color: '#e8e8f0', font: '14px "Segoe UI",system-ui,sans-serif', 'text-align': 'center', border: '1px solid #2a2a3a', 'border-radius': '8px' });
+    box.append(el('b', { 'font-size': '16px' }, { ads: "Bumpyerion's ad blocker stopped this box", refused: 'This box could not be shown here' }[kind] || 'This box did not load'));
+    box.append(el('span', { color: '#8a8aa0', 'overflow-wrap': 'anywhere' }, { ads: host + ' is on the ad list. Allow it only if you trust it.', refused: host + ' did not allow it, or sent something else.' }[kind] || host + ' did not answer.'));
+    var row = el('div', { display: 'flex', gap: '8px', 'flex-wrap': 'wrap', 'justify-content': 'center' });
+    var btn = function (t, main, fn) {
+      var b = el('button', { background: main ? '#ff2d55' : '#0d0d12', color: main ? '#000' : '#e8e8f0', border: '1px solid ' + (main ? '#ff2d55' : '#2a2a3a'), 'border-radius': '8px', padding: '7px 14px', cursor: 'pointer', font: 'inherit' }, t);
+      b.addEventListener('click', function (e) { e.stopPropagation(); if (e.isTrusted) fn(); }); row.append(b);
+    };
+    var me = { f: f, url: url, again: function () {
+      c.remove(); f.style.removeProperty('display'); if (old[0]) f.style.setProperty('display', old[0], old[1]);
+      boxCovers.splice(boxCovers.indexOf(me), 1); f.src = url;
+    } };
+    if (kind === 'ads') btn('Allow ' + host, true, function () { send({ k: 'box_allow', url: url }); });
+    btn('Try again', kind !== 'ads', me.again);
+    if (kind !== 'ads') btn('Open in a new tab', false, function () { send({ k: 'open_bg', url: url }); });
+    box.append(row); sh.append(box);
+    f.parentNode.insertBefore(c, f); css(f, { display: 'none' }); boxCovers.push(me);
+  };
+  window.__ferBox = function (url, kind, host) {
+    [].forEach.call(document.querySelectorAll('iframe'), function (f) {
+      if (f.src !== url || boxCovers.some(function (b) { return b.f === f; })) return;
+      var r = f.getBoundingClientRect(), a = f.getAttribute('allow') || '';
+      var player = r.width >= 320 && r.height >= 180 && r.width / r.height < 3 && (f.allowFullscreen || /fullscreen|encrypted|autoplay/.test(a));
+      if (player) coverBox(f, kind, host, url);
+      else if (kind === 'ads') f.style.setProperty('visibility', 'hidden', 'important'); // an ad: no ugly white square
+    });
+  };
+  window.__ferBoxAgain = function (host) { boxCovers.slice().forEach(function (b) { try { if (new URL(b.url).hostname === host) b.again(); } catch (e) {} }); };
+  document.addEventListener('load', function (e) {
+    var f = e.target;
+    if (f && f.tagName === 'IFRAME' && /^https?:/.test(f.src)) send({ k: 'box', url: f.src });
+  }, true);
   // Picture-in-picture: a small button over videos, and Alt+P.
   var bestVideo = function () {
     var best = null, bestScore = 0;
@@ -1026,6 +1068,9 @@ enum UserEvent {
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
     Load(u32, String),
+    /// Windows: a box inside a page did not load ("refused" or "down").
+    #[cfg_attr(not(windows), allow(dead_code))]
+    BoxFailed(u32, String, &'static str),
     /// A tab asked to open a new window (target=_blank / window.open).
     OpenUrl(u32, String),
     /// A download started: (source url, destination path).
@@ -1085,7 +1130,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1460,6 +1505,8 @@ struct App {
     /// The last tab a page opened, and the last click on a page: one click may open one tab.
     tab_opened: Option<(u32, Instant)>,
     page_clicked: Option<Instant>,
+    /// Boxes in pages the ad blocker stopped: the tab and the address.
+    dead_boxes: Vec<(u32, String)>,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -2542,6 +2589,7 @@ impl App {
         #[cfg(windows)]
         if let Ok(v) = &built {
             dlop::watch(v);
+            watch_boxes(v, id, self.events.clone());
         }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
@@ -3239,8 +3287,41 @@ impl App {
             .iter()
             .filter(|(_, p)| p.adblock_off)
             .map(|(h, _)| h.clone())
+            .chain(self.settings.allow_hosts.iter().cloned())
             .collect();
         self.proxy.set_allow(hosts);
+    }
+
+    /// Let an address through the ad blocker, or stop that.
+    fn allow_host(&mut self, host: &str, on: bool) {
+        self.settings.allow_hosts.retain(|h| h != host);
+        if on {
+            self.settings.allow_hosts.push(host.into());
+            let extra = self.settings.allow_hosts.len().saturating_sub(200);
+            self.settings.allow_hosts.drain(..extra);
+        }
+        self.apply_settings();
+        self.set_status(if on { format!("Allowed {host}. Bumpy Cleaner can undo it") } else { format!("{host} is blocked again") });
+        self.push_state();
+    }
+
+    fn run_in_page(&self, id: u32, js: &str) {
+        let tab = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref());
+        if let Some(v) = tab.or_else(|| self.side_by_id(id).map(|s| &s.view)) {
+            let _ = v.evaluate_script(js);
+        }
+    }
+
+    /// A box inside a page did not load: tell the page why, so it can show that in place of a white screen.
+    fn box_failed(&mut self, id: u32, url: &str, kind: &str) {
+        let Some(host) = box_host(url) else { return };
+        let kind = if self.proxy.is_blocked(&host) { "ads" } else { kind };
+        if kind == "ads" && !self.dead_boxes.contains(&(id, host.clone())) {
+            self.dead_boxes.push((id, host.clone()));
+            let extra = self.dead_boxes.len().saturating_sub(200);
+            self.dead_boxes.drain(..extra);
+        }
+        self.run_in_page(id, &format!("window.__ferBox && window.__ferBox({}, {}, {})", Value::from(url), Value::from(kind), Value::from(host)));
     }
 
     fn save_prefs(&mut self) {
@@ -4617,6 +4698,23 @@ impl App {
             self.focus_view(&format!("t{id}"));
             return;
         }
+        if k == "box" {
+            if let Some(u) = msg["url"].as_str().filter(|u| u.len() < 4000) {
+                if box_host(u).is_some_and(|h| self.proxy.is_blocked(&h)) {
+                    self.box_failed(id, u, "ads");
+                }
+            }
+            return;
+        }
+        if k == "box_allow" {
+            // Only a box this page really showed, right after a click on the page.
+            let host = msg["url"].as_str().and_then(box_host).filter(|h| self.dead_boxes.contains(&(id, h.clone())));
+            if let Some(h) = host.filter(|_| self.active == Some(id) && self.page_clicked.is_some_and(|c| c.elapsed() < Duration::from_secs(3)) && input_just_now()) {
+                self.allow_host(&h, true);
+                self.run_in_page(id, &format!("window.__ferBoxAgain && window.__ferBoxAgain({})", Value::from(h.as_str())));
+            }
+            return;
+        }
         if k == "junk_tab" {
             let Some(u) = msg["url"].as_str().filter(|u| u.len() < 4000 && store::host_of(u).is_some()) else { return };
             if self.active != Some(id) {
@@ -4927,6 +5025,11 @@ impl App {
                     }
                     self.save_prefs();
                     self.push_state();
+                }
+            }
+            "unallow" => {
+                if let Some(h) = msg["host"].as_str() {
+                    self.allow_host(h, false);
                 }
             }
             "keys_set" => {
@@ -6449,6 +6552,65 @@ mod dlop {
     pub fn forget(_: &Path) {}
 }
 
+/// The plain host of an address, as the ad list has it (with "www.").
+fn box_host(url: &str) -> Option<String> {
+    let host = vault::origin_of(url)?.split("://").nth(1)?.to_string();
+    let host = host.split(':').next().unwrap_or("").trim_end_matches('.').to_string();
+    (!host.is_empty()).then_some(host)
+}
+
+/// Report boxes inside a page that did not load.
+#[cfg(windows)]
+fn watch_boxes(v: &WebView, id: u32, ev: Events) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, NavigationStartingEventHandler};
+    use wry::WebViewExtWindows;
+    let going: Rc<RefCell<Vec<(u64, String)>>> = Rc::default();
+    let (start, w) = (going.clone(), v.webview());
+    let mut token = Default::default();
+    let h = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        if let Some(a) = args {
+            let (mut u, mut n) = (windows_core::PWSTR::null(), 0);
+            unsafe {
+                a.Uri(&mut u)?;
+                a.NavigationId(&mut n)?;
+            }
+            let mut g = start.borrow_mut();
+            g.retain(|x| x.0 != n); // a redirect keeps its number
+            if g.len() > 100 {
+                g.remove(0);
+            }
+            g.push((n, take_pwstr(u)));
+        }
+        Ok(())
+    }));
+    let _ = unsafe { w.add_FrameNavigationStarting(&h, &mut token) };
+    let h = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+        if let Some(a) = args {
+            let (mut n, mut ok, mut why) = (0, Default::default(), Default::default());
+            unsafe {
+                a.NavigationId(&mut n)?;
+                a.IsSuccess(&mut ok)?;
+                a.WebErrorStatus(&mut why)?;
+            }
+            let mut g = going.borrow_mut();
+            let Some(i) = g.iter().position(|x| x.0 == n) else { return Ok(()) };
+            let (_, url) = g.remove(i);
+            if !ok.as_bool() {
+                eprintln!("box {} {url}", why.0);
+            }
+            // Cancelled: the page moved on by itself.
+            if !ok.as_bool() && why != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                let refused = why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR;
+                let _ = ev.send_event(UserEvent::BoxFailed(id, url, if refused { "refused" } else { "down" }));
+            }
+        }
+        Ok(())
+    }));
+    let _ = unsafe { w.add_FrameNavigationCompleted(&h, &mut token) };
+}
+
 /// Ask the web engine to use less memory for a page (it keeps running), or as much as it likes.
 #[cfg(windows)]
 fn save_memory(v: &WebView, low: bool) {
@@ -7224,6 +7386,7 @@ fn main() -> wry::Result<()> {
         bg_opens: Vec::new(),
         tab_opened: None,
         page_clicked: None,
+        dead_boxes: Vec::new(),
         corner_token: vault::random_token(),
         away: false,
         hold: false,
@@ -7561,6 +7724,7 @@ fn main() -> wry::Result<()> {
                         app.history_dirty = true;
                     }
                 }
+                UserEvent::BoxFailed(id, url, kind) => app.box_failed(id, &url, kind),
                 UserEvent::OpenUrl(id, url) => {
                     if app.is_junk_tab(id, &url) {
                         app.junk_note(id, &url);
