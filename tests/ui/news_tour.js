@@ -23,7 +23,7 @@ const num = (v) => v.split(".").map(Number).reduce((a, n) => a * 1000 + n, 0);
   const n = open("whatsnew", { news_from: rev }).p; ok(n.querySelector("details").open && !n.querySelector("summary .tag"), "nothing missed: only the newest is open");
 }
 {
-  const { p, sent, click, w, S, d } = open("welcome"); ok(/Welcome to Ferrox/.test(p.textContent) && p.querySelectorAll(".dots i").length === 4, "tour starts with the look");
+  const { p, sent, click, w, S, d } = open("welcome"); ok(/Welcome to Bumpyerion/.test(p.textContent) && p.querySelectorAll(".dots i").length === 4, "tour starts with the look");
   click('[data-tourth="neon"]'); ok(sent.some((m) => m.theme === "neon" && m.look && m.look.bg), "pick a theme");
   click("#tournext"); click("#impfind"); ok(sent.some((m) => m.cmd === "imp_detect"), "look for browsers"); w.ferrox.impList([{ i: 0, name: "<b>Opera</b>", n: 5 }]); ok(/<b>Opera<\/b>/.test(p.textContent) && d.querySelector("[data-imp]"), "import from one");
   click("#tournext"); const on = d.querySelector(".tourbody .chip.on"); ok(on.textContent === "Discord", "apps you have are marked");

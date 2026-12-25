@@ -1,8 +1,8 @@
-# Ferrox: technical notes
+# Bumpyerion: technical notes
 
 A gaming-flavoured browser shell written in Rust, with a focus on speed and resource control.
 It uses the system webview (WebView2 on Windows) through `wry` + `tao`, so it renders
-real websites; the browser UI and all the "Fer" features are Rust + a little HTML/JS.
+real websites; the browser UI and all the "Bumpy" features are Rust + a little HTML/JS.
 
 ## Build (Windows)
 
@@ -15,10 +15,10 @@ real websites; the browser UI and all the "Fer" features are Rust + a little HTM
 | Feature | How it works |
 |---|---|
 | Tabs, address bar, sidebar | Chrome UI in `src/ui.html`; each tab is a child webview |
-| Fer Control: RAM limiter | Samples Ferrox + webview child processes; over the cap, sleeps the least-recently-used background tab |
-| Fer Control: network limiter | Shared token bucket in the local proxy (`src/proxy.rs`) |
+| Bumpy Control: RAM limiter | Samples Bumpyerion + webview child processes; over the cap, sleeps the least-recently-used background tab |
+| Bumpy Control: network limiter | Shared token bucket in the local proxy (`src/proxy.rs`) |
 | Hot tabs killer | Sleep idle tabs after N minutes, or sleep all background tabs now |
-| Fer Cleaner | `clear_all_browsing_data()` on the webview profile |
+| Bumpy Cleaner | `clear_all_browsing_data()` on the webview profile |
 | Ad / tracker blocker | Domain blocklist in the local proxy, also covers HTTPS (CONNECT) |
 | Themes | 5 accent themes, saved to `%APPDATA%\ferrox\settings.json` |
 | Downloads | Saved to your Downloads folder (no overwrite), list in the sidebar; program files can only be revealed, never launched, from the list |
@@ -37,7 +37,7 @@ real websites; the browser UI and all the "Fer" features are Rust + a little HTM
 
 * Saved logins live in `%APPDATA%\ferrox\vault.json`, encrypted with AES-256-GCM. The key is derived from your
   master password with Argon2id and a random salt. The master password is never stored, so it can't be recovered.
-* Ferrox only offers to save and fill on HTTPS sites (and localhost). A login is filled only when you click Fill,
+* Bumpyerion only offers to save and fill on HTTPS sites (and localhost). A login is filled only when you click Fill,
   and only into the exact site it was saved for.
 * Not included yet: password generator, import/export, changing the master password, sync.
 
@@ -50,7 +50,7 @@ shown only in the Anthropic Console. The key is stored unencrypted in `%APPDATA%
 
 ## Updates
 
-Ferrox updates itself on Windows and Linux (`src/update.rs`). It looks at the newest GitHub release of the repo in `update-repo.txt` 12 seconds after starting and every four hours, downloads the file for its system, checks it (size, GitHub's SHA-256 when given, file type; on Linux also that the program starts) and installs it when Ferrox closes, or at once with the **Update** button. Settings > Updates: Automatic, Ask me first, Off.
+Bumpyerion updates itself on Windows and Linux (`src/update.rs`). It looks at the newest GitHub release of the repo in `update-repo.txt` 12 seconds after starting and every four hours, downloads the file for its system, checks it (size, GitHub's SHA-256 when given, file type; on Linux also that the program starts) and installs it when Bumpyerion closes, or at once with the **Update** button. Settings > Updates: Automatic, Ask me first, Off.
 
 Only a normally installed copy replaces itself, not one started from `target/`. After three failed installs of the same version it is only offered as a download. Whoever can publish releases in that repo can update every copy, so protect the GitHub account with two-factor login.
 
@@ -73,16 +73,16 @@ Open it from the padlock in the address bar.
 - **HTTPS-only mode**, **tracking-link cleaner** (utm_, fbclid, gclid...), **Do-Not-Track / Global Privacy Control** signal, **pop-up blocker**.
 - **Permission blocks** for camera, microphone, location and notifications; everything else asks the normal Windows way.
 - **Clear data on exit**: history and tabs are cleared when you close; cookies and cache are cleared at the next start.
-- **App lock** (Ctrl+Shift+L): needs the password vault; Ferrox asks for the master password at start.
+- **App lock** (Ctrl+Shift+L): needs the password vault; Bumpyerion asks for the master password at start.
 - **Picture-in-picture**: hover a video and press the PiP button, or press Alt+P.
 
-Honest limits: Ferrox cannot block all third-party cookies or stop fingerprinting (the Windows web view doesn't allow it). The Do-Not-Track/GPC signal is set by script on the page, so a few sites may not see it. Changes to pop-up, signal and PiP settings apply to pages opened afterwards.
+Honest limits: Bumpyerion cannot block all third-party cookies or stop fingerprinting (the Windows web view doesn't allow it). The Do-Not-Track/GPC signal is set by script on the page, so a few sites may not see it. Changes to pop-up, signal and PiP settings apply to pages opened afterwards.
 
 ## Picture-in-picture, side panel options (v3.1)
 
-- **PiP** (button over a video, or Alt+P; press again or Esc to close): Windows' web view has no built-in picture-in-picture, so Ferrox opens its own small always-on-top window. It reopens the page there at the same moment, showing only the player (on YouTube and Twitch the whole player, so the site's own CC and controls work). Move the mouse over the window for see-through buttons (100/75/50/30%). The original video is paused. Videos that need you to be on the page (some live streams, DRM) may not carry over.
+- **PiP** (button over a video, or Alt+P; press again or Esc to close): Windows' web view has no built-in picture-in-picture, so Bumpyerion opens its own small always-on-top window. It reopens the page there at the same moment, showing only the player (on YouTube and Twitch the whole player, so the site's own CC and controls work). Move the mouse over the window for see-through buttons (100/75/50/30%). The original video is paused. Videos that need you to be on the page (some live streams, DRM) may not carry over.
 - **Unpinned side panel** can be resized: drag its right edge.
-- **Keep panels loaded after closing** (Settings > Side panel, off by default, with a usage warning): closed panels stay running hidden, so chats and music continue and reopening is instant. They use extra memory and CPU; Ferrox unloads them if you hit your RAM limit or after the idle-sleep time, and there is an "Unload all" button.
+- **Keep panels loaded after closing** (Settings > Side panel, off by default, with a usage warning): closed panels stay running hidden, so chats and music continue and reopening is instant. They use extra memory and CPU; Bumpyerion unloads them if you hit your RAM limit or after the idle-sleep time, and there is an "Unload all" button.
 
 ## Bookmarks: right-click and folders
 
@@ -90,7 +90,7 @@ Right-click a bookmark (on the bar or in the Bookmarks panel, or click its penci
 
 ## Default browser
 
-The installer registers Ferrox with Windows. In Settings > Default browser, click **Make Ferrox my default browser**; Windows opens its Default apps page and you pick Ferrox for web links (http/https) and .html files. After that, links from other programs open in a tab of the Ferrox that is already running (or start it). Windows doesn't let any app set this silently.
+The installer registers Bumpyerion with Windows. In Settings > Default browser, click **Make Bumpyerion my default browser**; Windows opens its Default apps page and you pick Bumpyerion for web links (http/https) and .html files. After that, links from other programs open in a tab of the Bumpyerion that is already running (or start it). Windows doesn't let any app set this silently.
 
 ## v4 features
 
@@ -102,12 +102,12 @@ The installer registers Ferrox with Windows. In Settings > Default browser, clic
 - **Find in page** (Ctrl+F): match count (3 of 12), highlight all, match case.
 - **Site settings** (Menu): your per-site zoom/dark/ad choices with Reset, the global permission state, and the "never sleep" list.
 - **Password health** (Passwords, vault unlocked): flags reused and weak passwords. Checked locally in the app; passwords never reach the page.
-- **Clear history by time**: last hour, day, 7 days or all. Cookies and cache can only be cleared all at once (Fer Cleaner).
-- **Fer Control presets**: Gaming, Work, Battery saver set RAM cap, network cap and idle sleep together.
+- **Clear history by time**: last hour, day, 7 days or all. Cookies and cache can only be cleared all at once (Bumpy Cleaner).
+- **Bumpy Control presets**: Gaming, Work, Battery saver set RAM cap, network cap and idle sleep together.
 - **Never sleep sites**: right-click a tab > Never sleep this site (a bell shows on the tab).
 - **Start page background**: a colour or your own picture (Settings).
 - **Zoom badge** in the address bar (click to reset), **Ctrl+click** a link to open it in a background tab, and **Move to side panel** in the tab menu.
-- **Look**: Dark, Light, Match Windows, or Light by day. This changes Ferrox's toolbar and panels; websites and the start page keep their own look.
+- **Look**: Dark, Light, Match Windows, or Light by day. This changes Bumpyerion's toolbar and panels; websites and the start page keep their own look.
 
 ## Drag and drop
 
@@ -117,17 +117,17 @@ The installer registers Ferrox with Windows. In Settings > Default browser, clic
 
 ## Everyday features (v3)
 
-- **Menu button** (top right): one button that holds New tab, zoom, find, split view, screenshot, reader and dark mode, History, Downloads, Bookmarks, Passwords, AI assist, Fer Control, Fer Cleaner, Privacy, Sidebar sites, Settings, Update and Exit. Settings > Layout can show the old toolbar icons next to it.
+- **Menu button** (top right): one button that holds New tab, zoom, find, split view, screenshot, reader and dark mode, History, Downloads, Bookmarks, Passwords, AI assist, Bumpy Control, Bumpy Cleaner, Privacy, Sidebar sites, Settings, Update and Exit. Settings > Layout can show the old toolbar icons next to it.
 
-- **F logo** (top-left): home, opens Fer Corner. Fer Corner shows a **Speed Dial** of tiles: bookmarks in a folder named "Speed Dial" (or all bookmarks), then your most visited sites.
+- **F logo** (top-left): home, opens Bumpy Corner. Bumpy Corner shows a **Speed Dial** of tiles: bookmarks in a folder named "Speed Dial" (or all bookmarks), then your most visited sites.
 - **Bookmark folders**: pick a folder for each bookmark in the Bookmarks panel; folders show as chips on the bookmarks bar.
 - **Tabs**: right-click a tab for pin, mute, duplicate, split view and a colour group. Pinned tabs are small and kept at the left; click a group label to collapse it. **Ctrl+Shift+T** reopens a closed tab. A speaker icon shows a tab playing sound (click to mute); tabs playing sound are never put to sleep.
 - **Split view**: right-click another tab and choose "Show next to the current tab". Click the other half's tab to swap.
 - **Command palette** (Ctrl+K): type a command, a sidebar site or an open tab. Settings > Custom shortcuts lets you bind your own keys.
 - **Per-site settings** (padlock panel): zoom (also remembered when you press Ctrl +/-), pause the ad blocker for the site's own addresses, dark look (Alt+D).
-- **Reader mode** (Alt+R) and **screenshots** (command palette; saved to Pictures\Ferrox).
+- **Reader mode** (Alt+R) and **screenshots** (command palette; saved to Pictures\Bumpyerion).
 - **Import** bookmarks (HTML) and passwords (CSV) from Chrome, Edge or Opera in Settings.
-- **Update**: after "Check now" finds a release with an .exe, "Install now" downloads it from your update repo, runs it and closes Ferrox. The installer isn't code-signed, so only point it at a repo you control.
+- **Update**: after "Check now" finds a release with an .exe, "Install now" downloads it from your update repo, runs it and closes Bumpyerion. The installer isn't code-signed, so only point it at a repo you control.
 
 Limits: mute works by muting the page's own audio/video elements (some players can fight it, and sound inside embedded frames isn't detected). Pausing the ad blocker for a site doesn't unblock third-party ads on it. Screenshots capture what's on screen, so keep the window uncovered. Split view is two pages side by side, not a tiling system.
 
@@ -147,34 +147,34 @@ Limits: mute works by muting the page's own audio/video elements (some players c
 - **Ctrl+Tab recent tabs**: Ctrl+Tab jumps to the tab you used before; keep pressing to go further back. Ctrl+PageDown / Ctrl+PageUp move left to right. Turn the recent-tab behaviour off in Settings.
 - **Page scripts** (Menu > Page scripts): small CSS or JavaScript snippets that run on the sites you choose. Only add code you trust.
 - **Cookie banner blocker**: hides common "accept cookies" pop-ups (Settings, on by default).
-- **Screenshot an area** (Ctrl+Shift+S): drag to select, then copy and/or save to Pictures\Ferrox.
+- **Screenshot an area** (Ctrl+Shift+S): drag to select, then copy and/or save to Pictures\Bumpyerion.
 - **Side panel floats over the page**: the page no longer shrinks when a side panel is open. Pin keeps the panel open when you click the page or switch tabs.
 
-## Fer Notes (optional)
+## Bumpy Notes (optional)
 
-Settings > "Learn my habits (Fer Notes)", or Menu > Fer Notes. Ferrox counts which sites and features you use (site names only, on this computer, never in private tabs). Simple rules, with no AI, turn the counts into suggestions: add a favourite site to the sidebar, save a morning workspace, switch to follow-the-time appearance, and so on. You can dismiss a suggestion for good, stop tracking a site, export the data (Downloads\ferrox-habits.json) or clear everything. An optional "Summarize with AI" button sends about 500 characters of counts to your AI key, only when you press it, and counts as one AI question.
+Settings > "Learn my habits (Bumpy Notes)", or Menu > Bumpy Notes. Bumpyerion counts which sites and features you use (site names only, on this computer, never in private tabs). Simple rules, with no AI, turn the counts into suggestions: add a favourite site to the sidebar, save a morning workspace, switch to follow-the-time appearance, and so on. You can dismiss a suggestion for good, stop tracking a site, export the data (Downloads\ferrox-habits.json) or clear everything. An optional "Summarize with AI" button sends about 500 characters of counts to your AI key, only when you press it, and counts as one AI question.
 
 ## Panels float over the page
 
-Settings, Sidebar sites, History, Downloads, Bookmarks, Fer Notes and the other right-hand panels now open as an overlay (like Menu), so the page no longer shrinks. Small right-click menus for bookmarks and tabs still dock at the side. Dragging a bookmark from the Bookmarks panel onto the bookmarks bar no longer works across the two (drag within the bar still does).
+Settings, Sidebar sites, History, Downloads, Bookmarks, Bumpy Notes and the other right-hand panels now open as an overlay (like Menu), so the page no longer shrinks. Small right-click menus for bookmarks and tabs still dock at the side. Dragging a bookmark from the Bookmarks panel onto the bookmarks bar no longer works across the two (drag within the bar still does).
 
-## Customizable Fer Corner
+## Customizable Bumpy Corner
 
 Open a new tab and press **Customize** (top right of the Corner).
 
 - Remove or reorder any section (Speed Dial, Game stores, Steam specials, Giveaways, News, Game news, Ambient sound) and bring them back from the "Removed" list. Remove individual store tiles and Speed Dial sites too.
 - Add your own stores or sites, with a colour (Steam is gold and pinned first by default) and your own RSS/Atom feeds (https only).
-- News (BBC topics) and Game news (PC Gamer, GameSpot, Polygon, Rock Paper Shotgun) and Steam specials/top sellers are off by default. Turn them on from "Removed". When on, Ferrox downloads the feeds (cached 15 minutes); it only shows titles, sources and links.
+- News (BBC topics) and Game news (PC Gamer, GameSpot, Polygon, Rock Paper Shotgun) and Steam specials/top sellers are off by default. Turn them on from "Removed". When on, Bumpyerion downloads the feeds (cached 15 minutes); it only shows titles, sources and links.
 - Look: accent colour, number of columns, compact spacing.
 - Backup: Export gives text you can copy; Import applies it (it is checked before use). Reset restores the defaults.
 
 ## Downloads, panel lock, thinner sidebar
 
-- **Downloads** now show cards with a file icon, size so far, speed, percentage and time left when the server reports the size (otherwise a moving bar). Finished downloads can be opened, shown in their folder or removed one by one. If Windows never reports a download as finished, Ferrox marks it done once the file stops growing. Note: the Fer Control network limiter also slows downloads, so set it to Off if downloads feel slow.
+- **Downloads** now show cards with a file icon, size so far, speed, percentage and time left when the server reports the size (otherwise a moving bar). Finished downloads can be opened, shown in their folder or removed one by one. If Windows never reports a download as finished, Bumpyerion marks it done once the file stops growing. Note: the Bumpy Control network limiter also slows downloads, so set it to Off if downloads feel slow.
 - **Panels** (Settings, History, Downloads...) have a lock button next to the close button. Unlocked (default), a panel closes when you click anywhere outside it. Locked, it stays open.
 - The left sidebar is thinner (46 px instead of 58 px).
 
-- **Cancel a download**: running downloads have a Cancel button. Windows' browser engine gives apps no direct way to stop a download, so Ferrox closes the download's network connection through its own proxy, refuses that server for about 12 seconds so the browser can't quietly resume, and deletes the partial file. Other connections that were busy at the same moment (for example a video playing in another tab) can be cut too and will reconnect.
+- **Cancel a download**: running downloads have a Cancel button. Windows' browser engine gives apps no direct way to stop a download, so Bumpyerion closes the download's network connection through its own proxy, refuses that server for about 12 seconds so the browser can't quietly resume, and deletes the partial file. Other connections that were busy at the same moment (for example a video playing in another tab) can be cut too and will reconnect.
 
 ## Top bar size
 
@@ -190,7 +190,7 @@ Every panel has two buttons next to the close button. **Lock** (🔒/🔓) decid
 
 An unlocked panel now closes when you click the top bar, a tab, the page, or another app. The app itself decides this, so it no longer depends on what the page script thinks is open.
 
-Unlocked panels are also watched natively on Windows: if another app takes the foreground, or you click anywhere in the Ferrox window outside the panel, the panel closes, even if the page scripts missed it. Coming back to Ferrox re-syncs every view.
+Unlocked panels are also watched natively on Windows: if another app takes the foreground, or you click anywhere in the Bumpyerion window outside the panel, the panel closes, even if the page scripts missed it. Coming back to Bumpyerion re-syncs every view.
 
 ## Panels: one Pin button (replaces Lock)
 
@@ -220,32 +220,32 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 
 ## v0.2.0.11 additions
 
-- **Big ad list:** about 90,000 hosts from [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT), downloaded to `blocklist.txt` in the settings folder and refreshed weekly. Switch in Fer Cleaner.
+- **Big ad list:** about 90,000 hosts from [StevenBlack/hosts](https://github.com/StevenBlack/hosts) (MIT), downloaded to `blocklist.txt` in the settings folder and refreshed weekly. Switch in Bumpy Cleaner.
 - **Suggested passwords** on sign-up forms (follows the "offer to save passwords" setting).
 - **Backup and restore** in Settings. A restore is applied at the next start; replaced files are kept as `.old`.
 - **History search** covers everything saved (3,000 visits).
 - **What's new** opens once after an update. Rewrite `WHATS_NEW` in `src/ui.html` for every release.
 - **Volume per tab** in the tab's right-click menu. Works on video and audio elements, not on sites that mix sound themselves (some games).
-- **Heaviest tabs** in Fer Control (Windows): script memory as reported by the page.
+- **Heaviest tabs** in Bumpy Control (Windows): script memory as reported by the page.
 - **Extensions** (Windows, experimental, off by default): unzipped Chrome extensions in `extensions` in the settings folder.
 
 ## v0.2.0.12 additions
 
 - **Themes** (Menu > Themes): nine themes, eight of them animated, plus the five colours. A theme is a `Look` (8 colours and an animation) in `settings.json`; the list is `THEMES` in `src/ui.html`, and the animations are `FX` in `src/corner.html`.
 - **Theme maker:** four colours and an animation. Share a theme as a `.ferrox-theme.json` file. Files from others are reduced to plain colours and a known animation name.
-- **Animations** (Off, Calm, Full) run on the start page only, at about 30 pictures a second. They pause when the tab is hidden, Ferrox is minimised or (Windows) another app is in front, and respect the system's "reduce motion" setting.
+- **Animations** (Off, Calm, Full) run on the start page only, at about 30 pictures a second. They pause when the tab is hidden, Bumpyerion is minimised or (Windows) another app is in front, and respect the system's "reduce motion" setting.
 - **Memory button** on side panels: keep that site loaded after closing. Replaces the switch in Settings.
 - **Bookmarks bar:** folders open as dropdowns with site icons, icon-only bookmarks, a >> button for what doesn't fit, and the star opens an editor for name and folder.
 
 ## v0.2.0.14 additions
 
 - **Shorter Menu and Settings:** the Menu keeps the everyday things and has two lists, This page and More tools. Settings has groups (`SET_CATS` in `src/ui.html`, by card title) and a search box. A new settings card must be added to a group; a test checks this.
-- **Update pop-up** (`TOAST_HTML`), once per version, never while Ferrox is not in front.
+- **Update pop-up** (`TOAST_HTML`), once per version, never while Bumpyerion is not in front.
 - **Linux:** X11 errors about windows that just closed no longer end the program (`survive_x_errors`).
 
 ## v0.2.0.15: Steam
 
-- **Game mode** (Fer Control): while a Steam game runs, background tabs sleep, animations stop, the network cap applies and updates wait. `NOT_GAMES` lists Steam apps that don't count.
+- **Game mode** (Bumpy Control): while a Steam game runs, background tabs sleep, animations stop, the network cap applies and updates wait. `NOT_GAMES` lists Steam apps that don't count.
 - **Helper buttons** on Steam game pages: SteamDB, IsThereAnyDeal, Steam reviews, ProtonDB, PCGamingWiki. Switch in Settings > Browsing.
 - **Linux:** the RAM number no longer counts threads as programs.
 
@@ -264,14 +264,14 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 ## v0.2.0.18: alerts, going back, problem reports
 
 - **Alerts** (`src/alerts.rs`, `alerts.json`): prices of followed games from Steam's `appdetails`, free games from GamerPower, every three hours. The first look only remembers what is there. The bell on a Steam page can only follow the game of that tab's address.
-- **Steam events** are in `events.json` at the top of the repo. Ferrox has a copy inside and reads the newer one from `main`, so new dates need no new version.
+- **Steam events** are in `events.json` at the top of the repo. Bumpyerion has a copy inside and reads the newer one from `main`, so new dates need no new version.
 - **Go back one version** (`update::go_back`): installs the newest release before this one, never older than `OLDEST`, and sets updates to "ask" because the older version would otherwise update itself again at once.
 - **Problem report** (`src/problems.rs`): `problems.log` keeps errors without web addresses or the home folder. The file `running` tells whether the last run closed normally.
 - **Faster downloads on Windows:** feeds and checks use the `curl.exe` that comes with Windows, and PowerShell only when that can't connect.
 
 ## v0.2.0.19: downloads
 
-- **Same file name** (`same_name`, `store::same_name`): the web engine renames "a.zip" to "a (1).zip" before Ferrox hears about it, so the original name is worked out first. The older file is replaced in one step after the new one is complete; if that fails, both stay.
+- **Same file name** (`same_name`, `store::same_name`): the web engine renames "a.zip" to "a (1).zip" before Bumpyerion hears about it, so the original name is worked out first. The older file is replaced in one step after the new one is complete; if that fails, both stay.
 - **Deleted** in the list means the file isn't at its place any more. It is checked while the Downloads panel is open.
 - **No empty tab** (`leave_empty_tab`): pages report that they are on screen (`shown`). A tab that never did and starts a download is closed. Its hidden page lives on until the download ends.
 - `tests/windows/downloads.ps1` checks this with the real program on GitHub.
@@ -283,7 +283,7 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 
 ## v0.2.0.21: What's new and the welcome tour
 
-- **`news.json`** is the one list of changes: Ferrox shows it (`"__NEWS__"` in `src/ui.html`) and GitHub makes the release notes from its first entry. Each line: label (new, better, fixed), icon, title, text, and where "Try it" goes (a panel, or `settings:Group`).
+- **`news.json`** is the one list of changes: Bumpyerion shows it (`"__NEWS__"` in `src/ui.html`) and GitHub makes the release notes from its first entry. Each line: label (new, better, fixed), icon, title, text, and where "Try it" goes (a panel, or `settings:Group`).
 - `BIG_PANELS` open as a card in the middle: What's new, and the welcome tour on the very first start.
 - **Mute** on a side panel uses the web engine's own mute, so it also covers sounds that aren't a player on the page. Remembered in `muted_panels`.
 - **Games you follow** is a start page section (`v: 4` in the setup adds it once).
@@ -332,9 +332,19 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - The operation dies with its page. `park` keeps the page of a closed tab, panel or window, hidden and silent, until its downloads end. A tab that downloads isn't put to sleep.
 - Tested by `tests/windows/pause.ps1`.
 
+## v0.2.0.28: Ferrox became Bumpyerion
+
+These keep the old name on purpose:
+
+- The settings folder `ferrox`, the program file `ferrox.exe`/`ferrox` and its folder on computers that had Ferrox. WebView2 keeps cookies and logins in `ferrox.exe.WebView2` beside the program.
+- `Ferrox-Setup.exe` and `Ferrox-linux-x86_64.tar.gz`, the folder in that archive, the repo name, and the answer to `--version`. Versions before this one only accept updates that match them. **Don't rename the repo** before everyone has v0.2.0.28.
+- The registry keys and `ferrox.desktop`: the default browser choice points to them.
+
+The installer removes the old shortcuts. On Linux `update::new_name` gives the menu entry, its icon and the desktop icon the new name at the first start.
+
 ## Releases
 
-GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
+GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
 
 
 Change `revision.txt` and add the version on top of `news.json` on `main`. GitHub Actions (`.github/workflows/release.yml`) tests and builds both systems and makes a draft release. Publish the draft to send it to everyone. If that version is already out, it makes a `-test` draft instead.

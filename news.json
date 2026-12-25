@@ -1,4 +1,8 @@
 [
+  { "v": "0.2.0.28", "date": "December 25, 2026", "items": [
+    ["new", "🅱️", "Ferrox is now Bumpyerion", "New name and a new icon, same browser. Your tabs, bookmarks, passwords and settings are all still here, and updates keep coming by themselves."],
+    ["better", "🏷️", "Bumpy Control, Cleaner and Notes", "They were called Fer Control, Fer Cleaner and Fer Notes."]
+  ] },
   { "v": "0.2.0.27", "date": "December 25, 2026", "items": [
     ["new", "⏸️", "Pause and resume downloads", "On Windows, every running download has a Pause button. Press Resume and it goes on where it stopped, also when you closed its tab. Closing Ferrox still ends it."]
   ] },

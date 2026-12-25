@@ -12,7 +12,7 @@ const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
 }
 {
   const html = main.split('const TOAST_HTML: &str = r#"')[1].split('"#;')[0], got = [], t = (init) => new JSDOM(html, { runScripts: "dangerously", beforeParse(w) { w.__init = init; w.ipc = { postMessage: (m) => got.push(m) }; } }).window.document;
-  const d = t({ title: "New Ferrox version: v0.2.0.15", text: "<b>x</b>", go: "Restart to update", look: { accent: "#223388" } }); ok(/v0\.2\.0\.15/.test(d.body.textContent) && d.getElementById("s").textContent === "<b>x</b>" && !d.querySelector("#s b") && d.getElementById("go").textContent === "Restart to update", "pop-up: any note, as plain text"); d.getElementById("go").click(); d.getElementById("no").click(); ok(got.join() === "go,no", "its buttons answer");
+  const d = t({ title: "New Bumpyerion version: v0.2.0.15", text: "<b>x</b>", go: "Restart to update", look: { accent: "#223388" } }); ok(/v0\.2\.0\.15/.test(d.body.textContent) && d.getElementById("s").textContent === "<b>x</b>" && !d.querySelector("#s b") && d.getElementById("go").textContent === "Restart to update", "pop-up: any note, as plain text"); d.getElementById("go").click(); d.getElementById("no").click(); ok(got.join() === "go,no", "its buttons answer");
 }
 {
   const sent = [], w = new JSDOM(src("ui.html"), { runScripts: "dangerously", pretendToBeVisual: true, beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, d = w.document;
@@ -33,7 +33,7 @@ const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
 }
 {
   const html = main.split('const TOAST_HTML: &str = r#"')[1].split('"#;')[0], got = [], t = (init) => new JSDOM(html, { runScripts: "dangerously", beforeParse(w) { w.__init = init; w.ipc = { postMessage: (m) => got.push(m) }; } }).window.document;
-  const a = t({ title: "A", text: "b", go: "Get it", no: "Later", kind: "free" }); a.querySelector("#off").click(); ok(got.join() === "off" && /Ferrox alert/.test(a.body.textContent), "says it is from Ferrox, and can be turned off");
+  const a = t({ title: "A", text: "b", go: "Get it", no: "Later", kind: "free" }); a.querySelector("#off").click(); ok(got.join() === "off" && /Bumpyerion alert/.test(a.body.textContent), "says it is from Bumpyerion, and can be turned off");
   ok(!t({ title: "A", text: "b", go: "Replace", no: "Keep both", kind: "" }).querySelector("#off"), "questions about downloads stay");
 }
 process.exit(0);

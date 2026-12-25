@@ -42,7 +42,7 @@ const ui = (st = {}, se = {}, ov) => {
   { const { w, d, sent, p } = ui({}, {}, "history"); const q = d.querySelector("#hq"); q.focus();  q.value = "cats"; q.oninput({ target: q });
     await new Promise((r) => setTimeout(r, 200)); ok(sent.some((m) => m.cmd === "get_history" && m.q === "cats"), "history search asks the app");
     w.ferrox.history([{ title: "Cats", url: "https://cats.com/" }]); ok(/Cats/.test(p().textContent) && d.activeElement === q, "results show while you keep typing");
-    w.ferrox.panelSet("control"); ok(/Fer Control/.test(p().textContent), "another panel opens even while the search box is focused"); }
+    w.ferrox.panelSet("control"); ok(/Bumpy Control/.test(p().textContent), "another panel opens even while the search box is focused"); }
   { const { w, d, sent, p } = ui(); w.ferrox.cmd("control"); ok(/Greedy[^]*300 MB[^]*40 MB/.test(p().textContent), "heaviest tab first");
     d.querySelector("[data-sleep]").onclick(); ok(sent.some((m) => m.cmd === "tab_sleep" && m.id === 2), "sleep button"); }
   { const { w, d, sent, p } = ui(); w.ferrox.cmd("cleaner"); ok(/91,974/.test(p().textContent), "ad list size"); d.querySelector("#bigsw").onclick(); ok(sent.some((m) => m.big_blocklist === false), "ad list switch"); }

@@ -1,4 +1,4 @@
-# Runs the real Ferrox: drag a tab out into its own window and back again with the mouse. The page
+# Runs the real Bumpyerion: drag a tab out into its own window and back again with the mouse. The page
 # must keep running the whole time (it is loaded exactly once). For the build machines on GitHub.
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"; $exe = "target\release\ferrox.exe"
@@ -56,7 +56,7 @@ $log += "Dropped at the edge: $snap"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 $log
-if (-not $alive) { throw "Ferrox stopped" }
+if (-not $alive) { throw "Bumpyerion stopped" }
 foreach ($x in @(, $pic) + @(, $pic2)) { if (($x[0].ToCharArray() | Where-Object { $_ -in '#', '%', '@' }).Count -lt 40) { throw "No floating tab at the mouse" }; if (-not (($x[2..7] -join "") -match "[#%@]")) { throw "The floating tab is empty" } }
 if (-not $esc) { throw "Esc did not cancel the drag" }
 if ($one.Count -ne 1 -or $two.Count -ne 2) { throw "The tab did not get its own window" }

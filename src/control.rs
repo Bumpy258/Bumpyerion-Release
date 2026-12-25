@@ -1,4 +1,4 @@
-//! "Fer Control"-style resource monitoring and persisted settings.
+//! "Bumpy Control"-style resource monitoring and persisted settings.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -98,7 +98,7 @@ pub fn tool_bar_height(size: u8) -> f64 {
 /// Animations a theme can put behind the start page (drawn in corner.html).
 pub const EFFECTS: &[&str] = &["none", "grid", "rain", "embers", "stars", "snow", "sunset", "sweep", "bubbles"];
 
-/// What a theme looks like. An empty colour means "Ferrox's own", which follows dark or light.
+/// What a theme looks like. An empty colour means "Bumpyerion's own", which follows dark or light.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Look {
@@ -128,7 +128,7 @@ impl Look {
     }
 }
 
-/// Repaint the Ferrox icon (RGBA, `size` pixels wide): the tile gets the theme's gradient, the F
+/// Repaint the Bumpyerion icon (RGBA, `size` pixels wide): the tile gets the theme's gradient, the B
 /// black or white, whichever reads better. Without a theme colour the icon stays as it is.
 pub fn themed_icon(rgba: &[u8], size: usize, look: Option<&Look>) -> Vec<u8> {
     let rgb = |h: &str| valid_color(h).then(|| [1, 3, 5].map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) as f32));
@@ -369,7 +369,7 @@ pub struct Settings {
     pub keep_sites: Vec<String>,
     /// Side panels that were muted with their speaker button.
     pub muted_panels: Vec<String>,
-    /// Use Ferrox's own picture-in-picture window (captions, see-through).
+    /// Use Bumpyerion's own picture-in-picture window (captions, see-through).
     pub pip_window: bool,
     pub pip_cc: bool,
     /// Caption size 1 (small) to 3 (large).
@@ -560,7 +560,7 @@ impl Settings {
 
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct Stats {
-    /// Memory used by Ferrox plus all its webview child processes, in MiB.
+    /// Memory used by Bumpyerion plus all its webview child processes, in MiB.
     pub mem_mb: u64,
     /// CPU used by the same process tree, as % of total machine CPU.
     pub cpu_pct: f32,

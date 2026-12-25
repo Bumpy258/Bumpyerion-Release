@@ -1,4 +1,4 @@
-//! Ferrox - a gaming-flavoured browser shell in Rust.
+//! Bumpyerion - a gaming-flavoured browser shell in Rust.
 //!
 //! Architecture
 //! ------------
@@ -272,7 +272,7 @@ div.r{display:flex;gap:8px;margin-top:10px}
 #w{display:flex;justify-content:space-between;gap:8px;color:var(--dim,#8a8aa0);font-size:11px;margin-bottom:5px}#off{cursor:pointer;text-decoration:underline}#off:hover{color:var(--fg,#e8e8f0)}
 button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
 button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--on,#000);font-weight:700}
-</style><div id="t"><div id="w"><span>Ferrox alert</span><span id="off">Turn this off</span></div><b id="h"></b><small id="s"></small><div class="r"><button class="p" id="go"></button><button id="no">Later</button></div></div>
+</style><div id="t"><div id="w"><span>Bumpyerion alert</span><span id="off">Turn this off</span></div><b id="h"></b><small id="s"></small><div class="r"><button class="p" id="go"></button><button id="no">Later</button></div></div>
 <script>
 (function () {
   var D = window.__init || {}, L = D.look || {}, send = function (a) { window.ipc.postMessage(a); }, $ = function (i) { return document.getElementById(i); };
@@ -284,7 +284,7 @@ button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--o
 })();
 </script>"#;
 
-/// Runs inside Ferrox's mini player window: shows only the video (or the whole YouTube/Twitch
+/// Runs inside Bumpyerion's mini player window: shows only the video (or the whole YouTube/Twitch
 /// player, so captions and controls stay), resumes at the same time, and adds an opacity bar.
 const PIP_SCRIPT: &str = r#"
 (function () {
@@ -488,13 +488,13 @@ const TAB_SCRIPT: &str = r#"
   var nativePip = function (v) {
     try { if (v && document.pictureInPictureEnabled && !v.disablePictureInPicture) v.requestPictureInPicture().catch(function () {}); } catch (e) {}
   };
-  // Ferrox's own PiP window: a copy of the video plus captions copied from the page, and window opacity.
+  // Bumpyerion's own PiP window: a copy of the video plus captions copied from the page, and window opacity.
   var openDocPip = async function (v) {
     var stream = v.captureStream();
     var vw = v.videoWidth || 640, vh = v.videoHeight || 360;
     var pw = await window.documentPictureInPicture.requestWindow({ width: 480, height: Math.max(220, Math.round(480 * vh / vw)) });
     pipWin = pw;
-    var d = pw.document; d.title = 'Ferrox PiP';
+    var d = pw.document; d.title = 'Bumpyerion PiP';
     var st = d.createElement('style');
     st.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}' +
       'video{width:100%;height:100%;object-fit:contain;background:#000}' +
@@ -750,7 +750,7 @@ const TAB_SCRIPT: &str = r#"
     else if (e.altKey && e.key === "ArrowRight") { k = "forward"; }
     if (k) { e.preventDefault(); e.stopPropagation(); send({ k: k }); }
   }, true);
-  // The page moved: Ferrox looks up in the web engine whether Back and Forward work. (A page itself
+  // The page moved: Bumpyerion looks up in the web engine whether Back and Forward work. (A page itself
   // only knows about its own site.)
   function nav() { send({ k: "nav" }); }
   // Sign-in capture: the page only reports what was typed; Rust decides what to do.
@@ -787,13 +787,13 @@ const TAB_SCRIPT: &str = r#"
       a.style.cssText = 'all:initial;font:600 12px system-ui,sans-serif;color:#dfe9f2;background:#1e2a37;border-radius:8px;padding:6px 10px;cursor:pointer';
       bar.appendChild(a);
     });
-    // The bell shows once Ferrox says whether this game is followed.
+    // The bell shows once Bumpyerion says whether this game is followed.
     var bell = document.createElement('button'); bell.id = '__ferbell';
     bell.style.cssText = 'all:initial;display:none;font:600 12px system-ui,sans-serif;color:#0e141b;background:#ffc53d;border-radius:8px;padding:6px 10px;cursor:pointer';
     bell.onclick = function (e) { if (e.isTrusted) send({ k: 'follow', n: (document.querySelector('#appHubAppName, .apphub_AppName') || {}).textContent || '' }); };
     window.__ferBell = function (on) {
       bell.style.display = 'inline-block'; bell.textContent = on ? '\uD83D\uDD14 Alert is on' : '\uD83D\uDD15 Tell me when on sale';
-      bell.style.background = on ? '#7bd88f' : '#ffc53d'; bell.title = on ? 'Click to stop' : 'Ferrox shows a small pop-up when this game goes on sale';
+      bell.style.background = on ? '#7bd88f' : '#ffc53d'; bell.title = on ? 'Click to stop' : 'Bumpyerion shows a small pop-up when this game goes on sale';
     };
     if (location.hostname === 'store.steampowered.com') { bar.insertBefore(bell, bar.firstChild); send({ k: 'follow_ask' }); }
     var x = document.createElement('span'); x.textContent = '\u2715'; x.title = 'Hide on this page (turn off in Settings)';
@@ -837,7 +837,7 @@ const TAB_SCRIPT: &str = r#"
         });
         try { navigator.clipboard.writeText(pw).catch(function () {}); } catch (x) {}
         sug.__done = true;
-        sug.textContent = pw + '   (filled in and copied; Ferrox asks to save it when you sign up)';
+        sug.textContent = pw + '   (filled in and copied; Bumpyerion asks to save it when you sign up)';
       });
       (document.body || document.documentElement).appendChild(sug);
     }, true);
@@ -945,14 +945,14 @@ enum UserEvent {
     Tick,
     /// Another app took the foreground (Windows).
     FgBlur,
-    /// Ferrox is the foreground app again.
+    /// Bumpyerion is the foreground app again.
     FgBack,
     /// Installed Steam games for a start page.
     Games(u32, Vec<steam::Game>),
     /// A Steam game started (its id) or stopped (0).
     GameRunning(u32),
     ToastMsg(String),
-    /// News about a Ferrox update.
+    /// News about a Bumpyerion update.
     Update(update::Status),
     /// Answers for the sale and free game alerts.
     Alerts(Vec<String>, String),
@@ -1067,7 +1067,7 @@ struct Tab {
     /// A real page has been on screen (the page script reports it).
     shown: bool,
     title: String,
-    /// Empty string means the built-in start page (Fer Corner).
+    /// Empty string means the built-in start page (Bumpy Corner).
     url: String,
     view: Option<WebView>,
     last_active: Instant,
@@ -1082,7 +1082,7 @@ struct Tab {
     audible: bool,
     /// 0.0 to 1.0, set in the tab's right-click menu.
     vol: f64,
-    /// Script memory the page reports (MB), only while Fer Control is open.
+    /// Script memory the page reports (MB), only while Bumpy Control is open.
     mem: u64,
     rest: Rest,
 }
@@ -1463,7 +1463,7 @@ struct Ghost {
 impl Ghost {
     fn new(target: &EventLoopWindowTarget<(u32, UserEvent)>, data: &Value, at: (i32, i32), ext: bool, proxy_port: u16, _events: Events) -> Option<Ghost> {
         let b = WindowBuilder::new()
-            .with_title("Ferrox tab")
+            .with_title("Bumpyerion tab")
             .with_inner_size(LogicalSize::new(220.0, 38.0))
             .with_decorations(false)
             .with_resizable(false)
@@ -1809,7 +1809,7 @@ impl App {
         };
         let screens = screens(target.available_monitors());
         let place = want.session.as_ref().and_then(|s| s.place).filter(|p| p.on_screen(&screens));
-        let mut b = WindowBuilder::new().with_title("Ferrox").with_inner_size(size).with_min_inner_size(LogicalSize::new(640.0, 400.0));
+        let mut b = WindowBuilder::new().with_title("Bumpyerion").with_inner_size(size).with_min_inner_size(LogicalSize::new(640.0, 400.0));
         if let Some(p) = place {
             b = at_place(b, p);
         } else if let Some(at) = want.at {
@@ -2417,7 +2417,7 @@ impl App {
     }
 
     fn open_tab(&mut self, url: &str, private: bool) {
-        let title = if private { "Private tab" } else if url.is_empty() { "Fer Corner" } else { "Loading..." };
+        let title = if private { "Private tab" } else if url.is_empty() { "Bumpy Corner" } else { "Loading..." };
         let from = self.active;
         let id = self.push_tab(title, url, true, private);
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id && !url.is_empty()) {
@@ -2901,7 +2901,7 @@ impl App {
             .map(|t| t.id);
         let other = match other {
             Some(o) => o,
-            None => self.push_tab("Fer Corner", "", false, false),
+            None => self.push_tab("Bumpy Corner", "", false, false),
         };
         self.split_with(other);
     }
@@ -2948,7 +2948,7 @@ impl App {
         let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.hold({})", self.hold));
     }
 
-    /// Animations stop while Ferrox is minimised or another app (a game) is in front.
+    /// Animations stop while Bumpyerion is minimised or another app (a game) is in front.
     fn update_hold(&mut self) {
         let hold = self.away || self.game.is_some() || self.window.is_minimized();
         if hold != self.hold {
@@ -3118,7 +3118,7 @@ impl App {
             }
             if !sc.js.is_empty() {
                 let js = format!(
-                    "(function(){{try{{\n{}\n}}catch(e){{console.error('Ferrox script error in', {}, e)}}}})();",
+                    "(function(){{try{{\n{}\n}}catch(e){{console.error('Bumpyerion script error in', {}, e)}}}})();",
                     sc.js,
                     Value::from(sc.name.clone())
                 );
@@ -3240,12 +3240,12 @@ impl App {
                 let mut msg = Vec::new();
                 if save {
                     let dir = home_dir()
-                        .map(|p| PathBuf::from(p).join("Pictures").join("Ferrox"))
+                        .map(|p| PathBuf::from(p).join("Pictures").join("Bumpyerion"))
                         .unwrap_or_else(|| store::config_dir().join("screenshots"));
                     let _ = std::fs::create_dir_all(&dir);
-                    let f = dir.join(format!("Ferrox-area-{}.png", store::now_secs()));
+                    let f = dir.join(format!("Bumpyerion-area-{}.png", store::now_secs()));
                     if std::fs::write(&f, &bytes).is_ok() {
-                        msg.push(if cfg!(windows) { "saved in Pictures\\Ferrox" } else { "saved in Pictures/Ferrox" });
+                        msg.push(if cfg!(windows) { "saved in Pictures\\Bumpyerion" } else { "saved in Pictures/Bumpyerion" });
                     }
                 }
                 if copy {
@@ -3319,7 +3319,7 @@ impl App {
         }
     }
 
-    /// Fer Notes: count a page load (only when the site changed in this tab) and active time.
+    /// Bumpy Notes: count a page load (only when the site changed in this tab) and active time.
     fn habit_note_load(&mut self, id: u32) {
         let Some(h) = self.habit_host(id) else { return };
         if self.habit_hosts.get(&id) != Some(&h) {
@@ -3407,7 +3407,7 @@ impl App {
         }
     }
 
-    /// Save the visible page area as a PNG in Pictures\Ferrox (Windows, via PowerShell).
+    /// Save the visible page area as a PNG in Pictures\Bumpyerion (Windows, via PowerShell).
     fn screenshot(&mut self) {
         #[cfg(windows)]
         {
@@ -3417,12 +3417,12 @@ impl App {
             let (px, py) = (pos.x + (x * scale).round() as i32, pos.y + (y * scale).round() as i32);
             let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
             let Ok(profile) = std::env::var("USERPROFILE") else { return };
-            let dir = PathBuf::from(profile).join("Pictures").join("Ferrox");
+            let dir = PathBuf::from(profile).join("Pictures").join("Bumpyerion");
             if std::fs::create_dir_all(&dir).is_err() {
-                self.set_status("Couldn't create the Pictures\\Ferrox folder");
+                self.set_status("Couldn't create the Pictures\\Bumpyerion folder");
                 return;
             }
-            let file = dir.join(format!("Ferrox-{}.png", store::now_secs()));
+            let file = dir.join(format!("Bumpyerion-{}.png", store::now_secs()));
             let script = "$ErrorActionPreference='Stop'; Start-Sleep -Milliseconds 700; \
                 Add-Type -AssemblyName System.Drawing; \
                 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class FerDpi { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'; \
@@ -3459,12 +3459,12 @@ impl App {
             let (px, py) = (pos.x + (x * scale).round() as i32, pos.y + (y * scale).round() as i32);
             let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
             let Some(home) = home_dir() else { return };
-            let dir = home.join("Pictures").join("Ferrox");
+            let dir = home.join("Pictures").join("Bumpyerion");
             if std::fs::create_dir_all(&dir).is_err() {
-                self.set_status("Couldn't create the Pictures/Ferrox folder");
+                self.set_status("Couldn't create the Pictures/Bumpyerion folder");
                 return;
             }
-            let file = dir.join(format!("Ferrox-{}.png", store::now_secs()));
+            let file = dir.join(format!("Bumpyerion-{}.png", store::now_secs()));
             let ev = self.events.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(700));
@@ -3531,7 +3531,7 @@ impl App {
         });
     }
 
-    /// Show the "new version" note once per version, but never over a game or while Ferrox isn't in front.
+    /// Show the "new version" note once per version, but never over a game or while Bumpyerion isn't in front.
     fn maybe_toast(&mut self) {
         let ready = self.upd.st == "ready";
         let key = format!("{} {}", self.upd.st, self.upd.version);
@@ -3540,8 +3540,8 @@ impl App {
         }
         self.toast_for = key;
         let note = alerts::Note {
-            title: format!("New Ferrox version: v{}", self.upd.version),
-            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Ready. It also installs when you close Ferrox." } else { "Downloaded and ready." }.into(),
+            title: format!("New Bumpyerion version: v{}", self.upd.version),
+            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Ready. It also installs when you close Bumpyerion." } else { "Downloaded and ready." }.into(),
             go: if ready { "Restart to update" } else { "Update now" },
             no: "Later",
             act: alerts::Go::Update,
@@ -3643,14 +3643,14 @@ impl App {
         stricter(self.settings.net_limit_kbps, if self.game.is_some() { self.settings.game_net_kbps } else { 0 })
     }
 
-    /// Everything is saved: put a waiting update in place as Ferrox closes.
+    /// Everything is saved: put a waiting update in place as Bumpyerion closes.
     fn finish_update(&self, restart: bool) {
         if self.upd.st == "ready" && (restart || self.settings.update_mode == "auto") {
             update::install(&full_version(), restart);
         }
     }
 
-    /// Make Ferrox's PiP window see-through (Windows only; done with a short PowerShell step
+    /// Make Bumpyerion's PiP window see-through (Windows only; done with a short PowerShell step
     /// that finds the window by its title).
     fn set_pip_opacity(&self, v: f64) {
         #[cfg(windows)]
@@ -3662,7 +3662,7 @@ impl App {
                 [DllImport(\"user32.dll\")] public static extern int SetWindowLong(IntPtr h, int i, int v); \
                 [DllImport(\"user32.dll\")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint k, byte a, uint f); }'; \
                 $h = [IntPtr]::Zero; \
-                for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) { $h = [FerWin]::FindWindow($null, 'Ferrox PiP'); if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 } } \
+                for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) { $h = [FerWin]::FindWindow($null, 'Bumpyerion PiP'); if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 } } \
                 if ($h -ne [IntPtr]::Zero) { $s = [FerWin]::GetWindowLong($h, -20); [void][FerWin]::SetWindowLong($h, -20, $s -bor 0x80000); [void][FerWin]::SetLayeredWindowAttributes($h, 0, __A__, 2) }"
                 .replace("__A__", &alpha.to_string());
             let encoded = store::ps_encoded(&script);
@@ -4699,7 +4699,7 @@ impl App {
             "update_get" => self.update_check(true, true),
             "update_back" => {
                 if !update::can_install() {
-                    self.set_status("Only an installed Ferrox can go back a version");
+                    self.set_status("Only an installed Bumpyerion can go back a version");
                     self.push_state();
                 } else if !["checking", "loading"].contains(&self.upd.st) {
                     self.upd = update::Status::new("loading", "", "");
@@ -4717,7 +4717,7 @@ impl App {
                     "Tabs: {} open, {} awake\nTheme: {}, animations {}\nUpdates: {}\nAd blocker: {}, big list: {}\nExtensions: {}\nUpdate check: {}",
                     self.tabs.len(), self.tabs.iter().filter(|t| t.view.is_some()).count(), s.theme, s.motion, s.update_mode, s.adblock, s.big_blocklist, self.ext, self.upd.st
                 );
-                let path = store::unique_path(&store::downloads_dir(), "Ferrox-report.txt");
+                let path = store::unique_path(&store::downloads_dir(), "Bumpyerion-report.txt");
                 match store::write_atomic(&path, problems::report(&about).as_bytes()) {
                     Ok(()) => {
                         self.set_status("Problem report saved in Downloads");
@@ -5218,15 +5218,15 @@ impl App {
                 self.habits = habits::Habits::default();
                 self.habit_hosts.clear();
                 store::save_json("habits.json", &self.habits);
-                self.set_status("Fer Notes forgot everything it learned");
+                self.set_status("Bumpy Notes forgot everything it learned");
                 self.push_state();
                 self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
             }
             "habits_export" => {
                 let dir = home_dir().map(|p| p.join("Downloads")).unwrap_or_else(store::config_dir);
-                let f = dir.join("ferrox-habits.json");
+                let f = dir.join("bumpyerion-habits.json");
                 let ok = serde_json::to_string_pretty(&self.habits).ok().map_or(false, |j| std::fs::write(&f, j).is_ok());
-                self.set_status(if ok { "Saved ferrox-habits.json in Downloads" } else { "Couldn't save the file" });
+                self.set_status(if ok { "Saved bumpyerion-habits.json in Downloads" } else { "Couldn't save the file" });
                 self.push_state();
             }
             "us_toggle" => {
@@ -5260,7 +5260,7 @@ impl App {
             "theme_export" => {
                 let name = msg["name"].as_str().unwrap_or("");
                 if let Some(t) = self.settings.my_themes.iter().find(|t| t.name == name) {
-                    let file = store::sanitize_filename(&format!("{}.ferrox-theme.json", t.name));
+                    let file = store::sanitize_filename(&format!("{}.bumpyerion-theme.json", t.name));
                     let path = store::unique_path(&store::downloads_dir(), &file);
                     let text = serde_json::json!({ "ferrox_theme": 1, "name": t.name, "look": t.look }).to_string();
                     if store::write_atomic(&path, text.as_bytes()).is_ok() {
@@ -5276,7 +5276,7 @@ impl App {
                 self.load_blocklist(msg["force"].as_bool().unwrap_or(false));
             }
             "backup" => {
-                let path = store::unique_path(&store::downloads_dir(), "Ferrox-backup.json");
+                let path = store::unique_path(&store::downloads_dir(), "Bumpyerion-backup.json");
                 self.settings.save();
                 match store::write_atomic(&path, store::make_backup().as_bytes()) {
                     Ok(()) => {
@@ -5289,7 +5289,7 @@ impl App {
             }
             "restore" => {
                 let ok = store::queue_restore(msg["data"].as_str().unwrap_or(""));
-                self.set_status(if ok { "Backup ready. Close and reopen Ferrox to finish" } else { "That isn't a Ferrox backup file" });
+                self.set_status(if ok { "Backup ready. Close and reopen Bumpyerion to finish" } else { "That isn't a Bumpyerion backup file" });
                 self.push_state();
             }
             "ext_folder" => {
@@ -5303,7 +5303,7 @@ impl App {
                     let _ = std::process::Command::new("explorer").arg("ms-settings:defaultapps?registeredAppUser=Ferrox").spawn();
                 }
                 #[cfg(windows)]
-                self.set_status("Choose Ferrox in the Windows list (web browser, and http/https links)");
+                self.set_status("Choose Bumpyerion in the Windows list (web browser, and http/https links)");
                 #[cfg(not(windows))]
                 {
                     let ok = std::process::Command::new("xdg-settings")
@@ -5311,7 +5311,7 @@ impl App {
                         .status()
                         .map(|s| s.success())
                         .unwrap_or(false);
-                    self.set_status(if ok { "Ferrox is now your default browser" } else { "Couldn't set it. Run ./install.sh first, or pick Ferrox in your desktop's Default Applications" });
+                    self.set_status(if ok { "Bumpyerion is now your default browser" } else { "Couldn't set it. Run ./install.sh first, or pick Bumpyerion in your desktop's Default Applications" });
                 }
             }
             "bm_icon" => {
@@ -5695,7 +5695,7 @@ impl App {
             std::thread::spawn(move || {
                 use std::os::windows::process::CommandExt;
                 let script = format!(
-                    "$ProgressPreference='SilentlyContinue'; try {{ $r = Invoke-WebRequest -UseBasicParsing -Method Head -Uri '{url}' -TimeoutSec 8 -MaximumRedirection 5 -UserAgent 'Mozilla/5.0 Ferrox'; \
+                    "$ProgressPreference='SilentlyContinue'; try {{ $r = Invoke-WebRequest -UseBasicParsing -Method Head -Uri '{url}' -TimeoutSec 8 -MaximumRedirection 5 -UserAgent 'Mozilla/5.0 Bumpyerion'; \
                      [Console]::Out.Write($r.Headers['Content-Length']) }} catch {{ }}"
                 );
                 let encoded = store::ps_encoded(&script);
@@ -5979,7 +5979,7 @@ impl App {
         }
         self.limiter_cooldown = self.limiter_cooldown.saturating_sub(1);
 
-        // Fer Control: RAM limiter.
+        // Bumpy Control: RAM limiter.
         let cap = self.settings.ram_limit_mb;
         if cap > 0 && self.stats.mem_mb > cap && self.limiter_cooldown == 0 {
             let mut freed = false;
@@ -6407,7 +6407,7 @@ fn powershell_get(url: &str, secs: u32) -> String {
         use std::os::windows::process::CommandExt;
         let script = format!(
             "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; \
-             try {{ $r = Invoke-WebRequest -UseBasicParsing -Uri '{url}' -TimeoutSec {secs} -MaximumRedirection 3 -UserAgent 'Mozilla/5.0 Ferrox'; \
+             try {{ $r = Invoke-WebRequest -UseBasicParsing -Uri '{url}' -TimeoutSec {secs} -MaximumRedirection 3 -UserAgent 'Mozilla/5.0 Bumpyerion'; \
              $c = $r.Content; if ($c -is [byte[]]) {{ $c = [System.Text.Encoding]::UTF8.GetString($c) }}; [Console]::Out.Write($c) }} catch {{ }}"
         );
         std::process::Command::new("powershell")
@@ -6426,7 +6426,7 @@ fn fetch_file(url: &str, file: &std::path::Path) -> bool {
     {
         use std::os::windows::process::CommandExt;
         let script = format!(
-            "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{}' -TimeoutSec 600 -UserAgent 'Mozilla/5.0 Ferrox'",
+            "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{}' -TimeoutSec 600 -UserAgent 'Mozilla/5.0 Bumpyerion'",
             file.to_string_lossy().replace('\'', "''")
         );
         std::process::Command::new("powershell")
@@ -6437,7 +6437,7 @@ fn fetch_file(url: &str, file: &std::path::Path) -> bool {
     }
     #[cfg(not(windows))]
     std::process::Command::new("curl")
-        .args(["-fsSL", "--max-time", "900", "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Ferrox", "-o"])
+        .args(["-fsSL", "--max-time", "900", "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Bumpyerion", "-o"])
         .arg(file)
         .arg("--")
         .arg(url)
@@ -6458,7 +6458,7 @@ fn curl_get(url: &str, head_only: bool, secs: u32) -> Option<String> {
     };
     #[cfg(not(windows))]
     let mut c = std::process::Command::new("curl");
-    c.args(["-fsSL", "--max-time", &secs.to_string(), "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Ferrox"]);
+    c.args(["-fsSL", "--max-time", &secs.to_string(), "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Bumpyerion"]);
     if head_only {
         c.arg("-I");
     }
@@ -6558,7 +6558,7 @@ fn is_real_url(u: &str) -> bool {
     u.starts_with("http://") || u.starts_with("https://")
 }
 
-/// Turn a command-line argument into something Ferrox can open (web address or local page).
+/// Turn a command-line argument into something Bumpyerion can open (web address or local page).
 fn arg_to_url(a: &str) -> Option<String> {
     let l = a.to_ascii_lowercase();
     if l.starts_with("http://") || l.starts_with("https://") {
@@ -6577,7 +6577,7 @@ fn arg_to_url(a: &str) -> Option<String> {
 
 const IPC_PORT: u16 = 47931;
 
-/// If Ferrox is already running, hand it the link and return true (this launch then exits).
+/// If Bumpyerion is already running, hand it the link and return true (this launch then exits).
 fn forward_to_running(url: &str) -> bool {
     use std::io::{BufRead, BufReader, Write};
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], IPC_PORT));
@@ -6626,7 +6626,7 @@ fn survive_x_errors() {
         static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if !e.is_null() && SEEN.fetch_add(1, Ordering::Relaxed) < 5 {
             let t = format!("Ignored X11 error {} (request {}.{})", (*e).error_code, (*e).request_code, (*e).minor_code);
-            eprintln!("Ferrox: {t}");
+            eprintln!("Bumpyerion: {t}");
             problems::log(&t);
         }
         0
@@ -6773,7 +6773,7 @@ fn move_view(_v: &WebView, _to: &Window) -> bool {
 fn main() -> wry::Result<()> {
     // The updater runs this to see whether a new version starts on this computer.
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("Ferrox {}", full_version());
+        println!("Ferrox {}", full_version()); // versions before v0.2.0.28 look for this name before they install an update
         return Ok(());
     }
     // Linux: child webviews need X11 (XWayland works on Wayland desktops), and the DMA-BUF renderer
@@ -6791,6 +6791,10 @@ fn main() -> wry::Result<()> {
     let launch_url = std::env::args().skip(1).find_map(|a| arg_to_url(&a)).unwrap_or_default();
     if forward_to_running(&launch_url) {
         return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        update::new_name(&home.join(".local/share"), gtk::glib::user_special_dir(gtk::glib::UserDirectory::Desktop).as_deref());
     }
     store::apply_restore();
     let crashed = problems::start();
@@ -6825,7 +6829,7 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<(u32, UserEvent)>::with_user_event().build();
     let placed = store::load_json::<Session>("session.json").place.filter(|p| p.on_screen(&screens(event_loop.available_monitors())));
     let window = WindowBuilder::new()
-        .with_title("Ferrox")
+        .with_title("Bumpyerion")
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
         .with_min_inner_size(LogicalSize::new(640.0, 400.0));
     let window = placed.map_or(window.clone(), |p| at_place(window, p)).build(&event_loop).expect("failed to create window");
@@ -6935,10 +6939,10 @@ fn main() -> wry::Result<()> {
         notes: {
             let mut n = Vec::new();
             if crashed {
-                n.push(alerts::Note { title: "Ferrox crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings, kind: "" });
+                n.push(alerts::Note { title: "Bumpyerion crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings, kind: "" });
             }
             if news_from < revision() {
-                n.push(alerts::Note { title: format!("Updated to v{}", full_version()), text: "Ferrox has something new for you.".into(), go: "See what's new", no: "Close", act: alerts::Go::WhatsNew, kind: "new" });
+                n.push(alerts::Note { title: format!("Updated to v{}", full_version()), text: "Bumpyerion has something new for you.".into(), go: "See what's new", no: "Close", act: alerts::Go::WhatsNew, kind: "new" });
             }
             n
         },
@@ -7126,7 +7130,7 @@ fn main() -> wry::Result<()> {
                                 .replace("__T__", &format!("{:.1}", t))
                                 .replace("__PAUSED__", if paused { "true" } else { "false" });
                             let win = WindowBuilder::new()
-                                .with_title("Ferrox PiP")
+                                .with_title("Bumpyerion PiP")
                                 .with_inner_size(LogicalSize::new(480.0, 270.0))
                                 .with_min_inner_size(LogicalSize::new(200.0, 120.0))
                                 .with_always_on_top(true)
@@ -7230,7 +7234,7 @@ fn main() -> wry::Result<()> {
                     let view = app.build_view(id, "", private).ok();
                     if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                         t.url.clear();
-                        t.title = "Fer Corner".into();
+                        t.title = "Bumpy Corner".into();
                         t.shown = false;
                         t.view = view;
                     }
@@ -7387,7 +7391,7 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Shot(path, ok) => {
                     if ok {
-                        app.set_status(if cfg!(windows) { "Screenshot saved in Pictures\\Ferrox" } else { "Screenshot saved in Pictures/Ferrox" });
+                        app.set_status(if cfg!(windows) { "Screenshot saved in Pictures\\Bumpyerion" } else { "Screenshot saved in Pictures/Bumpyerion" });
                         reveal_path(&path);
                     } else {
                         app.set_status("Screenshot failed");

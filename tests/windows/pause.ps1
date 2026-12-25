@@ -1,4 +1,4 @@
-# Runs the real Ferrox: a download can be paused and goes on later, also when its tab was closed.
+# Runs the real Bumpyerion: a download can be paused and goes on later, also when its tab was closed.
 param([string]$exe = "target\release\ferrox.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"; $dl = "$env:USERPROFILE\Downloads"
@@ -38,5 +38,5 @@ $ok = foreach ($close in $false, $true) {
 }
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
-if (-not $alive) { throw "Ferrox stopped" }
+if (-not $alive) { throw "Bumpyerion stopped" }
 if ($ok -contains $false) { throw "Pause or resume did not work" }

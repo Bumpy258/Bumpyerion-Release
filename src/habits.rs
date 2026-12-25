@@ -1,4 +1,4 @@
-//! "Fer Notes": learns which sites and features you use, with plain local counters.
+//! "Bumpy Notes": learns which sites and features you use, with plain local counters.
 //! No AI and no network: it only counts, then simple rules turn the counts into suggestions.
 //! Only site names (not pages) are counted, never from private tabs.
 
@@ -31,7 +31,7 @@ pub struct Suggestion {
     pub arg: String,
 }
 
-/// What Ferrox already has set up, so it doesn't suggest what you already did.
+/// What Bumpyerion already has set up, so it doesn't suggest what you already did.
 pub struct Ctx {
     pub sidebar_hosts: Vec<String>,
     pub cookie_banners: bool,
@@ -145,7 +145,7 @@ impl Habits {
         for (h, s) in self.top(6) {
             let night: u32 = s.hours[21..24].iter().sum::<u32>() + s.hours[0..5].iter().sum::<u32>();
             if s.visits >= 15 && night * 10 >= s.visits * 6 {
-                add(format!("night:{h}"), format!("You use {h} mostly late at night. Set Appearance to follow the time of day so Ferrox eases into dark?"), "panel", "settings".into());
+                add(format!("night:{h}"), format!("You use {h} mostly late at night. Set Appearance to follow the time of day so Bumpyerion eases into dark?"), "panel", "settings".into());
                 break;
             }
         }

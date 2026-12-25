@@ -1,4 +1,4 @@
-# Builds Ferrox and packages it into installer\Ferrox-Setup.exe
+# Builds Bumpyerion and packages it into installer\Ferrox-Setup.exe
 # Requires Inno Setup 6 (free): https://jrsoftware.org/isdl.php
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot

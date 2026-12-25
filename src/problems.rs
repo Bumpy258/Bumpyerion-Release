@@ -1,5 +1,5 @@
 //! A small log of things that went wrong, and a report a user can read and pass on.
-//! Nothing here is ever sent anywhere by Ferrox. Web addresses and the home folder are taken out.
+//! Nothing here is ever sent anywhere by Bumpyerion. Web addresses and the home folder are taken out.
 
 use crate::store;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ fn file() -> PathBuf {
     store::config_dir().join("problems.log")
 }
 
-/// Exists while Ferrox runs; "crashed" inside when the main part stopped with an error.
+/// Exists while Bumpyerion runs; "crashed" inside when the main part stopped with an error.
 fn marker() -> PathBuf {
     store::config_dir().join("running")
 }
@@ -58,7 +58,7 @@ pub fn start() -> bool {
     let last = std::fs::read_to_string(marker()).ok();
     let crashed = last.as_deref() == Some("crashed");
     if last.is_some() && !crashed {
-        log("Ferrox did not close normally last time. This also happens when the computer was turned off.");
+        log("Bumpyerion did not close normally last time. This also happens when the computer was turned off.");
     }
     let _ = std::fs::create_dir_all(store::config_dir());
     let _ = std::fs::write(marker(), "running");
@@ -84,7 +84,7 @@ pub fn report(about: &str) -> String {
     let os = sysinfo::System::long_os_version().unwrap_or_default();
     let log = std::fs::read_to_string(file()).unwrap_or_default();
     format!(
-        "Ferrox problem report\n\nThis file is only on your computer until you send it to someone.\nIt has no passwords, web addresses, history or notes. Read it before you share it.\n\n\
+        "Bumpyerion problem report\n\nThis file is only on your computer until you send it to someone.\nIt has no passwords, web addresses, history or notes. Read it before you share it.\n\n\
          Version: v{}\nSystem: {os} ({})\nWeb engine: {}\n{about}\n\nWhat went wrong (newest last):\n{}",
         crate::full_version(),
         std::env::consts::ARCH,

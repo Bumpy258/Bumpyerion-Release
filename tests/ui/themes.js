@@ -67,6 +67,6 @@ const ui = (se = {}, st = {}) => {
 {
   const sent = [], w = new JSDOM(part("head.html"), { runScripts: "dangerously", beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, k = w.document.getElementById("keep");
   w.__set({ name: "Discord", keep: true }); ok(k.classList.contains("on") && /Stays loaded/.test(k.title), "memory button shows its state"); k.onclick(); ok(sent[0].a === "keep", "memory button works");
-  const { w: w2, d } = ui({}, { kept: [{ site: "x" }] }); w2.ferrox.cmd("settings"); ok(!/Keep panels loaded/.test(d.querySelector("#panel").textContent), "gone from Settings"); w2.ferrox.cmd("control"); ok(d.querySelector("#keepclear"), "unload button in Fer Control");
+  const { w: w2, d } = ui({}, { kept: [{ site: "x" }] }); w2.ferrox.cmd("settings"); ok(!/Keep panels loaded/.test(d.querySelector("#panel").textContent), "gone from Settings"); w2.ferrox.cmd("control"); ok(d.querySelector("#keepclear"), "unload button in Bumpy Control");
 }
 process.exit(0);

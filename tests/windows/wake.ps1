@@ -1,4 +1,4 @@
-# Runs the real Ferrox: hidden pages save memory, but must keep running and come back fast.
+# Runs the real Bumpyerion: hidden pages save memory, but must keep running and come back fast.
 param([string]$exe = "target\release\ferrox.exe", [string]$name = "this version", [string]$a = "http://127.0.0.1:8098/live", [string]$b = "http://127.0.0.1:8098/chat3")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
@@ -25,6 +25,6 @@ $times = foreach ($i in 1..6) {
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 "WAKE $name milliseconds until the other page is on screen: $($times -join ', '); hidden page checked in $beats times in 10 seconds"
-if (-not $alive) { throw "Ferrox stopped" }
+if (-not $alive) { throw "Bumpyerion stopped" }
 if ($times -contains -1) { throw "A hidden page did not come back" }
 if ($a -match "live" -and $beats -lt 5) { throw "The hidden page stopped running" }

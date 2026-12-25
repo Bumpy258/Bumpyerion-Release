@@ -112,7 +112,7 @@
 <body>
   <canvas id="fx"></canvas>
   <div class="top"><div>
-    <h1>FERR<b>O</b>X <span style="font-weight:300">Corner</span></h1>
+    <h1>BUMPYERI<b>O</b>N <span style="font-weight:300">Corner</span></h1>
     <div class="sub">Your launch pad. Search, jump into a game store, catch up on news, or put on some background noise.</div>
   </div><button class="btn" id="custom">&#9881; Customize</button></div>
   <div id="cpanel"></div>
@@ -317,7 +317,7 @@
         var seen = {}; all = all.filter(function (a) { if (seen[a.link]) return false; seen[a.link] = 1; return true; });
         // Mix the sources: newest first.
         all.sort(function (a, b) { return b.time - a.time; });
-        if (!all.length) { box.appendChild(el("span", { cls: "note", text: keep ? "No headlines to show (offline, the source blocked Ferrox, or your filters hid them all)." : "Couldn't load news (offline, or the source blocked Ferrox)." })); return; }
+        if (!all.length) { box.appendChild(el("span", { cls: "note", text: keep ? "No headlines to show (offline, the source blocked Bumpyerion, or your filters hid them all)." : "Couldn't load news (offline, or the source blocked Bumpyerion)." })); return; }
         box.className = "news" + (view === "list" ? " list" : "");
         all.slice(0, count).forEach(function (a) {
           var img = a.thumb ? el("img", { src: a.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: function () { this.style.display = "none"; } }) : null;
@@ -328,7 +328,7 @@
   }
 
   // ---- Steam events ----
-  // The dates are in events.json: one copy inside Ferrox, and a newer one from the repo when it can be read.
+  // The dates are in events.json: one copy inside Bumpyerion, and a newer one from the repo when it can be read.
   // Events start and end at 10 am Pacific. The big sales win when two overlap.
   function readEvents(j) {
     var out = [], day1 = /^20\d\d-\d\d-\d\d$/;
@@ -475,7 +475,7 @@
   function render() {
     var b = document.body;
     b.className = (cfg.ui.cols !== "auto" ? "cols" + cfg.ui.cols : "") + (cfg.ui.density === "compact" ? " compact" : "") + (edit ? " edit" : "") + (THEME.hold ? " still" : "");
-    // "crimson" is the default and means: follow the Ferrox theme.
+    // "crimson" is the default and means: follow the Bumpyerion theme.
     var ac = cfg.ui.accent !== "crimson" && ACCENTS[cfg.ui.accent] || (THEME.look && THEME.look.accent) || ACCENTS.crimson;
     document.documentElement.style.setProperty("--on", onColor(ac));
     document.documentElement.style.setProperty("--ac", ac); document.documentElement.style.setProperty("--acbg", ac + "22");

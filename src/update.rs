@@ -1,7 +1,7 @@
-//! Keeps Ferrox up to date from the GitHub releases of `update_repo`.
+//! Keeps Bumpyerion up to date from the GitHub releases of `update_repo`.
 //!
 //! A new release is downloaded in the background and checked (size, GitHub's SHA-256 when it gives
-//! one, file type). It is installed when Ferrox closes, or at once with "Restart to update".
+//! one, file type). It is installed when Bumpyerion closes, or at once with "Restart to update".
 //! Until then the running version is untouched, and a failed install leaves it in place.
 
 use crate::store;
@@ -186,7 +186,7 @@ fn unpack(file: &Path) -> Option<PathBuf> {
     let ok = Command::new("tar").arg("-xzf").arg(file).arg("-C").arg(d).arg("--no-same-owner").status().ok()?.success();
     let new = d.join("Ferrox-linux-x86_64").join("ferrox");
     let out = Command::new(&new).arg("--version").output().ok()?;
-    (ok && out.status.success() && out.stdout.starts_with(b"Ferrox ")).then_some(new)
+    (ok && out.status.success() && (out.stdout.starts_with(b"Ferrox ") || out.stdout.starts_with(b"Bumpyerion "))).then_some(new)
 }
 
 /// The waiting update, if it is newer than `current`. Leftovers of an installed one are removed.
@@ -208,7 +208,7 @@ pub fn gave_up(version: &str) -> bool {
     std::fs::read(dir().join("ready.json")).ok().and_then(|b| serde_json::from_slice::<Ready>(&b).ok()).map_or(false, |r| r.version == version && r.tries >= 3)
 }
 
-/// Only a normally installed Ferrox replaces itself, not one run from a build folder.
+/// Only a normally installed Bumpyerion replaces itself, not one run from a build folder.
 pub fn can_install() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     if cfg!(windows) {
@@ -218,7 +218,7 @@ pub fn can_install() -> bool {
     }
 }
 
-/// Install a waiting update. Call this last, when everything is saved: Ferrox must exit right after.
+/// Install a waiting update. Call this last, when everything is saved: Bumpyerion must exit right after.
 pub fn install(current: &str, restart: bool) -> bool {
     let Some(mut r) = ready(current) else { return false };
     let Ok(exe) = std::env::current_exe() else { return false };
@@ -233,7 +233,7 @@ pub fn install(current: &str, restart: bool) -> bool {
     run(&r.file, &exe, restart)
 }
 
-/// Windows: a hidden helper waits for Ferrox to exit, then runs the installer without windows.
+/// Windows: a hidden helper waits for Bumpyerion to exit, then runs the installer without windows.
 #[cfg(windows)]
 fn run(file: &Path, exe: &Path, restart: bool) -> bool {
     use std::os::windows::process::CommandExt;
@@ -277,9 +277,52 @@ fn run(file: &Path, exe: &Path, restart: bool) -> bool {
     ok
 }
 
+/// Linux: an update only swaps the program, so the menu entry and the desktop icon made by an older
+/// install.sh still say Ferrox. Their file names stay where other settings point to them.
+#[cfg(not(windows))]
+pub fn new_name(share: &Path, desktop: Option<&Path>) {
+    use std::os::unix::fs::PermissionsExt;
+    let renamed = |f: &Path| std::fs::read_to_string(f).ok().filter(|t| t.contains("\nName=Ferrox\n")).map(|t| t.replace("\nName=Ferrox\n", "\nName=Bumpyerion\n"));
+    let entry = share.join("applications/ferrox.desktop");
+    if let Some(t) = renamed(&entry) {
+        let _ = std::fs::write(share.join("icons/hicolor/256x256/apps/ferrox.png"), include_bytes!("../linux/ferrox-256.png"));
+        let _ = store::write_atomic(&entry, t.as_bytes());
+    }
+    let Some(old) = desktop.map(|d| d.join("Ferrox.desktop")) else { return };
+    if let Some(t) = renamed(&old) {
+        let new = old.with_file_name("Bumpyerion.desktop");
+        if std::fs::write(&new, t).is_ok() && std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).is_ok() {
+            let _ = Command::new("gio").arg("set").arg(&new).args(["metadata::trusted", "true"]).status();
+            let _ = std::fs::remove_file(&old);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_entries_get_the_new_name() {
+        let d = std::env::temp_dir().join(format!("ferrox-name-{}", std::process::id()));
+        let (share, desk) = (d.join("share"), d.join("Desktop"));
+        for x in [share.join("applications"), share.join("icons/hicolor/256x256/apps"), desk.clone()] {
+            std::fs::create_dir_all(x).unwrap();
+        }
+        let old = "[Desktop Entry]\nType=Application\nName=Ferrox\nExec=/home/x/.local/bin/ferrox %U\nIcon=ferrox\n";
+        std::fs::write(share.join("applications/ferrox.desktop"), old).unwrap();
+        std::fs::write(desk.join("Ferrox.desktop"), old).unwrap();
+        new_name(&share, Some(&desk));
+        for f in [share.join("applications/ferrox.desktop"), desk.join("Bumpyerion.desktop")] {
+            let t = std::fs::read_to_string(f).unwrap();
+            assert!(t.contains("Name=Bumpyerion\n") && t.contains("Exec=/home/x/.local/bin/ferrox %U"));
+        }
+        assert!(!desk.join("Ferrox.desktop").exists() && share.join("icons/hicolor/256x256/apps/ferrox.png").exists());
+        new_name(&share, None); // nothing left to do
+        new_name(&d.join("nowhere"), Some(&d));
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     const SITE: &str = "https://github.com";
 

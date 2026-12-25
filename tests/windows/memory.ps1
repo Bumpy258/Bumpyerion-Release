@@ -1,4 +1,4 @@
-# How much memory Ferrox and its web engine use (Task Manager's number: private working set), step by
+# How much memory Bumpyerion and its web engine use (Task Manager's number: private working set), step by
 # step, with real websites. Then opens and closes many tabs and windows to see if it is given back.
 param([string]$exe = "target\release\ferrox.exe", [string]$name = "this version")
 $ErrorActionPreference = "Stop"
@@ -45,4 +45,4 @@ foreach ($round in 1..3) {
 [S]::ShowWindow($h, 6) | Out-Null; Start-Sleep 40; Say "minimized"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
-if (-not $alive) { throw "Ferrox stopped" }
+if (-not $alive) { throw "Bumpyerion stopped" }

@@ -24,7 +24,7 @@ public class W {
   // The windows of a program, the one in front first.
   public static IntPtr[] Windows(int pid) {
     var l = new List<IntPtr>();
-    EnumWindows((h, x) => { uint p; GetWindowThreadProcessId(h, out p); var s = new System.Text.StringBuilder(99); GetWindowText(h, s, 99); if (p == pid && IsWindowVisible(h) && s.ToString() == "Ferrox") l.Add(h); return true; }, IntPtr.Zero);
+    EnumWindows((h, x) => { uint p; GetWindowThreadProcessId(h, out p); var s = new System.Text.StringBuilder(99); GetWindowText(h, s, 99); if (p == pid && IsWindowVisible(h) && s.ToString() == "Bumpyerion") l.Add(h); return true; }, IntPtr.Zero);
     return l.ToArray();
   }
   // Drag with the mouse from a point in one window to a point in another (or the same) one.

@@ -1,4 +1,4 @@
-# Runs the real Ferrox: Back and Forward must work across two different sites, and a download must
+# Runs the real Bumpyerion: Back and Forward must work across two different sites, and a download must
 # land in the chosen folder under its own name. For the build machines on GitHub.
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"; $exe = "target\release\ferrox.exe"
@@ -30,6 +30,6 @@ $files = (Get-ChildItem $dir | ForEach-Object { "$($_.Name):$($_.Length)" }) -jo
 "Visited: $($seen -join ' > ')"
 "Back at the beginning: '$first'"
 "In the chosen folder: $files"
-if (-not $alive) { throw "Ferrox stopped" }
+if (-not $alive) { throw "Bumpyerion stopped" }
 if (($seen -join " ") -ne "http://127.0.0.1:8098/chat http://localhost:8098/chat2 http://127.0.0.1:8098/chat http://localhost:8098/chat2") { throw "Back or Forward went wrong" }
 if ($files -ne "a.zip:600000") { throw "The download is not in the chosen folder" }

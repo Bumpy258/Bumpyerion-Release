@@ -2,7 +2,7 @@
 name = "ferrox"
 version = "0.2.0"
 edition = "2021"
-description = "Ferrox - a gaming-flavoured browser shell written in Rust (wry/tao)"
+description = "Bumpyerion - a gaming-flavoured browser shell written in Rust (wry/tao)"
 
 [dependencies]
 wry = "0.58"

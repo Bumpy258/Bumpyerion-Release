@@ -1,4 +1,4 @@
-# Runs the real Ferrox: a link that only downloads must not leave an empty tab, and with
+# Runs the real Bumpyerion: a link that only downloads must not leave an empty tab, and with
 # "Always replace" the new file takes the old one's place. Uses the profile of this computer,
 # so it is meant for the build machines on GitHub only.
 $ErrorActionPreference = "Stop"
@@ -12,9 +12,9 @@ $p = Start-Process $exe -ArgumentList "http://127.0.0.1:8098/chat" -PassThru
 Start-Sleep 20
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/f/a.zip" -Wait
 Start-Sleep 25
-if ($p.HasExited) { throw "Ferrox stopped" }
+if ($p.HasExited) { throw "Bumpyerion stopped" }
 $p.CloseMainWindow() | Out-Null
-if (-not $p.WaitForExit(15000)) { throw "Ferrox did not close" }
+if (-not $p.WaitForExit(15000)) { throw "Bumpyerion did not close" }
 Stop-Process $srv -Force
 $files = Get-ChildItem $dl | ForEach-Object { "$($_.Name):$($_.Length)" }
 $tabs = Get-Content "$cfg\session.json" -Raw

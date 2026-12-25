@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Ferrox
+Name=Bumpyerion
 GenericName=Web Browser
 Comment=A fast, lightweight browser built with Rust
 Exec=@EXEC@ %U

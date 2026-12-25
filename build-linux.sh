@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Ferrox on Linux (Ubuntu/Debian) and packages Ferrox-linux-x86_64.tar.gz
+# Builds Bumpyerion on Linux (Ubuntu/Debian) and packages Ferrox-linux-x86_64.tar.gz
 set -e
 cd "$(dirname "$0")"
 

@@ -1,4 +1,4 @@
-# Builds Ferrox for Windows and Linux and puts both files in a DRAFT release.
+# Builds Bumpyerion for Windows and Linux and puts both files in a DRAFT release.
 # Runs when revision.txt changes on main, or by hand (Actions > Release > Run workflow).
 # Nobody gets the update until the draft is published.
 name: Release
@@ -29,7 +29,7 @@ jobs:
         run: |
           $p = Start-Process target\release\ferrox.exe -PassThru
           Start-Sleep 25
-          if ($p.HasExited) { Get-Content "$env:APPDATA\ferrox\problems.log" -ErrorAction SilentlyContinue; throw "Ferrox stopped with code $($p.ExitCode)" }
+          if ($p.HasExited) { Get-Content "$env:APPDATA\ferrox\problems.log" -ErrorAction SilentlyContinue; throw "Bumpyerion stopped with code $($p.ExitCode)" }
           "Window: '$($p.MainWindowTitle)'  state: $(Get-Content $env:APPDATA\ferrox\running)"
           Get-Process msedgewebview2 | Measure-Object | ForEach-Object { "Web engine processes: $($_.Count)" }
           Stop-Process $p -Force
@@ -57,7 +57,13 @@ jobs:
           Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Ferrox-Setup.exe" -OutFile old.exe
           $app = "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe"
           function Install($f) { Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS' -Wait; (Get-FileHash $app).Hash }
-          $a = Install .\old.exe; $b = Install .\installer\Ferrox-Setup.exe; $c = Install .\old.exe
+          function Links { (Get-ChildItem ([Environment]::GetFolderPath("Desktop")), ([Environment]::GetFolderPath("Programs")) -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Ferrox|Bumpyerion" } | ForEach-Object Name) -join ", " }
+          $a = Install .\old.exe; "Shortcuts before: $(Links)"
+          New-Item -ItemType Directory -Force "$app.WebView2" | Out-Null; Set-Content "$app.WebView2\logins" "kept"
+          $b = Install .\installer\Ferrox-Setup.exe; $links = Links; "Shortcuts after: $links"
+          "Installed apps: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object { $_.DisplayName -match "Ferrox|Bumpyerion" }).DisplayName -join ", ")"
+          if ($links -match "Ferrox" -or $links -notmatch "Bumpyerion" -or -not (Test-Path "$app.WebView2\logins")) { throw "The new name did not replace the old one" }
+          $c = Install .\old.exe
           "old $a`nnew $b`nback $c"
           if ($b -ne (Get-FileHash target\release\ferrox.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
       - name: Ask the real services (for information)
@@ -91,7 +97,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2).$(tr -d '[:space:]' < revision.txt)"
-          # The notes come from news.json, the same list Ferrox shows.
+          # The notes come from news.json, the same list Bumpyerion shows.
           python3 - "$v" > NOTES.md <<'PY'
           import json, sys
           top = json.load(open("news.json"))[0]
@@ -103,4 +109,4 @@ jobs:
           extra=""
           # Already released: this is only a test build. A pre-release is never offered as an update.
           if gh release view "$v" >/dev/null 2>&1; then v="$v-test"; extra="--prerelease"; fi
-          gh release create "$v" out/Ferrox-Setup.exe out/Ferrox-linux-x86_64.tar.gz --draft $extra --target "$GITHUB_SHA" --title "Ferrox $v" --notes-file NOTES.md
+          gh release create "$v" out/Ferrox-Setup.exe out/Ferrox-linux-x86_64.tar.gz --draft $extra --target "$GITHUB_SHA" --title "Bumpyerion $v" --notes-file NOTES.md

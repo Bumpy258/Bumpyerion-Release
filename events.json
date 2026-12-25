@@ -1,5 +1,5 @@
 {
-  "about": "Steam events shown on the Ferrox start page. Dates come from https://partner.steamgames.com/doc/marketing/upcoming_events and start and end at 10 am Pacific. Ferrox reads this file from the main branch, so a change here reaches everyone without a new version. look: winter, spring, summer, autumn, spooky or fest. big: a main sale, shown before other events.",
+  "about": "Steam events shown on the Bumpyerion start page. Dates come from https://partner.steamgames.com/doc/marketing/upcoming_events and start and end at 10 am Pacific. Bumpyerion reads this file from the main branch, so a change here reaches everyone without a new version. look: winter, spring, summer, autumn, spooky or fest. big: a main sale, shown before other events.",
   "events": [
     { "name": "Steam Winter Sale", "from": "2026-12-17", "to": "2027-01-04", "look": "winter", "big": true },
     { "name": "Desktop Companion Fest", "from": "2027-01-14", "to": "2027-01-18", "look": "fest" },

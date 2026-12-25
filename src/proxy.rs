@@ -317,7 +317,7 @@ fn split_host_port(s: &str, default: u16) -> (String, u16) {
 }
 
 fn deny(stream: &mut TcpStream) {
-    let body = "Blocked by Ferrox ad blocker";
+    let body = "Blocked by Bumpyerion ad blocker";
     let _ = write!(
         stream,
         "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
