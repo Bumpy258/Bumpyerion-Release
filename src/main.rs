@@ -1036,6 +1036,27 @@ mod fgwatch {
     }
 }
 
+/// Seconds a page has been out of sight. After `Rest::AFTER` the web engine is asked to use less
+/// memory for it; the page keeps running. As soon as it is shown it gets all it wants again.
+#[derive(Default)]
+struct Rest(u32);
+
+impl Rest {
+    const AFTER: u32 = 15;
+
+    /// Once a second. Some(true): ask for less now, Some(false): back to normal, None: no change.
+    fn tick(&mut self, hidden: bool) -> Option<bool> {
+        if !hidden {
+            return (std::mem::take(&mut self.0) >= Self::AFTER).then_some(false);
+        }
+        if self.0 >= Self::AFTER {
+            return None;
+        }
+        self.0 += 1;
+        (self.0 == Self::AFTER).then_some(true)
+    }
+}
+
 struct Tab {
     id: u32,
     /// The tab that was in front when a link opened this one.
@@ -1060,6 +1081,7 @@ struct Tab {
     vol: f64,
     /// Script memory the page reports (MB), only while Fer Control is open.
     mem: u64,
+    rest: Rest,
 }
 
 impl Tab {
@@ -1270,6 +1292,7 @@ struct DownloadInfo<'a> {
 struct App {
     window: Window,
     chrome: WebView,
+    chrome_rest: Rest,
     proxy_port: u16,
     proxy: Arc<ProxyState>,
     events: Events,
@@ -1397,6 +1420,7 @@ struct Win {
     panel_view: Option<WebView>,
     head_view: Option<WebView>,
     chrome: WebView,
+    chrome_rest: Rest,
     window: Window,
     events: Events,
     active: Option<u32>,
@@ -1557,6 +1581,7 @@ struct SideState {
     name: String,
     /// Where the panel currently is (it can navigate away from `site`).
     url: String,
+    rest: Rest,
 }
 
 /// A sign-in the user hasn't decided about yet. The password stays in Rust and
@@ -1584,7 +1609,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side kept toast_view menu_view shot_view panel_view head_view chrome window events active split mru cyc cycling
+            swap!(wid tabs side kept toast_view menu_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act status status_ttl focused hold place);
         }
         self.others = others;
@@ -1803,6 +1828,7 @@ impl App {
             panel_view: None,
             head_view: None,
             chrome,
+            chrome_rest: Rest::default(),
             window,
             events,
             active: None,
@@ -2352,6 +2378,7 @@ impl App {
             audible: false,
             vol: 1.0,
             mem: 0,
+            rest: Rest::default(),
         });
         id
     }
@@ -2409,6 +2436,7 @@ impl App {
             t.last_active = Instant::now();
         }
         self.active = Some(id);
+        self.rest_pages();
         if !self.cycling {
             self.cyc = None;
             self.mru.retain(|x| *x != id);
@@ -2430,6 +2458,30 @@ impl App {
         }
         self.restack();
         self.push_state();
+    }
+
+    /// Pages nobody sees use less memory. Called every second, and when another page is shown.
+    fn rest_pages(&mut self) {
+        let away = self.window.is_minimized();
+        let (active, split) = (self.active, self.split);
+        for t in self.tabs.iter_mut() {
+            let hidden = !t.audible && (away || (Some(t.id) != active && Some(t.id) != split));
+            match &t.view {
+                Some(v) => if let Some(low) = t.rest.tick(hidden) { save_memory(v, low) },
+                None => t.rest = Rest::default(),
+            }
+        }
+        if let Some(low) = self.side.as_mut().and_then(|s| s.rest.tick(away)) {
+            save_memory(&self.side.as_ref().unwrap().view, low);
+        }
+        for k in self.kept.iter_mut() {
+            if let Some(low) = k.rest.tick(true) {
+                save_memory(&k.view, low);
+            }
+        }
+        if let Some(low) = self.chrome_rest.tick(away) {
+            save_memory(&self.chrome, low);
+        }
     }
 
     fn close_tab(&mut self, id: u32) {
@@ -3601,6 +3653,7 @@ impl App {
             let _ = sp.view.set_visible(true);
             let _ = sp.view.focus();
             self.side = Some(sp);
+            self.rest_pages();
             self.restack(); // pages opened since then are in front of it
             self.make_head();
             self.relayout();
@@ -3623,6 +3676,7 @@ impl App {
                     site: url.to_string(),
                     name: name.to_string(),
                     url: url.to_string(),
+                    rest: Rest::default(),
                 });
                 self.make_head();
                 self.relayout();
@@ -5689,6 +5743,7 @@ impl App {
             let s = self.window.inner_size();
             self.place = Some(store::Place { x: p.x, y: p.y, w: s.width, h: s.height, max: false });
         }
+        self.rest_pages();
         let mut changed = false;
         if self.cyc.as_ref().map_or(false, |c| c.last.elapsed() >= Duration::from_millis(1400)) {
             self.cyc = None;
@@ -5785,8 +5840,12 @@ impl App {
         // Fer Control: RAM limiter.
         let cap = self.settings.ram_limit_mb;
         if cap > 0 && self.stats.mem_mb > cap && self.limiter_cooldown == 0 {
-            if !self.kept.is_empty() {
-                self.kept.remove(0);
+            let mut freed = false;
+            self.each_window(|a| if !freed && !a.kept.is_empty() {
+                a.kept.remove(0);
+                freed = true;
+            });
+            if freed {
                 self.limiter_cooldown = 4;
                 self.set_status(format!("RAM limit ({cap} MB) hit - unloaded a kept side panel"));
             } else if { let mut slept = false; self.each_window(|a| slept = slept || a.hibernate_lru()); slept } {
@@ -5868,6 +5927,17 @@ fn percent_encode(s: &str) -> String {
     }
     out
 }
+
+/// Ask the web engine to use less memory for a page (it keeps running), or as much as it likes.
+#[cfg(windows)]
+fn save_memory(v: &WebView, low: bool) {
+    use wry::WebViewExtWindows;
+    // Not in very old WebView2 versions: nothing happens there.
+    let _ = v.set_memory_usage_level(if low { wry::MemoryUsageLevel::Low } else { wry::MemoryUsageLevel::Normal });
+}
+
+#[cfg(not(windows))]
+fn save_memory(_v: &WebView, _low: bool) {}
 
 /// Mute everything a webview plays, also sounds that are not on the page as a player (chat pings).
 #[cfg(windows)]
@@ -6598,6 +6668,7 @@ fn main() -> wry::Result<()> {
         ext,
         window,
         chrome,
+        chrome_rest: Rest::default(),
         proxy_port,
         proxy: proxy_state,
         events: own,
@@ -7158,6 +7229,19 @@ fn main() -> wry::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hidden_pages_save_memory_once() {
+        let mut r = Rest::default();
+        assert_eq!(r.tick(false), None);
+        let said: Vec<bool> = (0..60).filter_map(|_| r.tick(true)).collect();
+        assert_eq!(said, [true]);
+        assert_eq!(r.tick(false), Some(false));
+        assert_eq!(r.tick(false), None);
+        // Seen again in time: nothing was asked, so nothing is taken back.
+        r.tick(true);
+        assert_eq!(r.tick(false), None);
+    }
+
     #[test]
     fn events_find_their_window() {
         assert_eq!(UserEvent::OpenUrl(7, String::new()).page(), Some(7));

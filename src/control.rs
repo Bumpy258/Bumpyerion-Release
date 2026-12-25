@@ -594,7 +594,7 @@ impl Monitor {
                 continue;
             }
             if let Some(p) = self.sys.process(pid) {
-                mem += p.memory();
+                mem += own_memory(pid.as_u32()).unwrap_or(p.memory());
                 cpu += p.cpu_usage();
             }
             if let Some(kids) = children.get(&pid) {
@@ -610,9 +610,65 @@ impl Monitor {
     }
 }
 
+/// Memory only this program uses, in bytes: the number Task Manager shows. What the web engine's
+/// programs share would otherwise be counted once for each of them.
+#[cfg(windows)]
+fn own_memory(pid: u32) -> Option<u64> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Counters {
+        cb: u32,
+        faults: u32,
+        sizes: [usize; 8],
+        private_commit: usize,
+        private_working_set: usize,
+        shared_commit: u64,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+        fn CloseHandle(h: isize) -> i32;
+        fn K32GetProcessMemoryInfo(h: isize, c: *mut Counters, cb: u32) -> i32;
+    }
+    unsafe {
+        let h = OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        if h == 0 {
+            return None;
+        }
+        let mut c = Counters::default();
+        c.cb = std::mem::size_of::<Counters>() as u32;
+        let ok = K32GetProcessMemoryInfo(h, &mut c, c.cb); // fails before Windows 10 22H2
+        CloseHandle(h);
+        (ok != 0 && c.private_working_set > 0).then_some(c.private_working_set as u64)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn own_memory(pid: u32) -> Option<u64> {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let n: Vec<u64> = s.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+    // Pages in memory, minus the shared ones.
+    Some(n.get(1)?.saturating_sub(*n.get(2)?) * 4096)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn own_memory(_pid: u32) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_memory_follows_what_the_program_takes() {
+        let me = std::process::id();
+        let Some(before) = own_memory(me) else { return };
+        let block = std::hint::black_box(vec![7u8; 200 << 20]);
+        let with = own_memory(me).unwrap();
+        assert!(with > before + (150 << 20), "{before} became {with}");
+        drop(block);
+    }
 
     #[test]
     fn threads_are_not_counted_as_programs() {

@@ -1,0 +1,27 @@
+name: Measure
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+jobs:
+  memory:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test own_memory -- --nocapture
+      - run: cargo build --release
+      - name: Measure
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download --pattern Ferrox-Setup.exe --output old.exe
+          Start-Process .\old.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          Copy-Item "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe" old-ferrox.exe
+          ./tests/windows/memory.ps1 -exe .\old-ferrox.exe -name before
+          Start-Sleep 5
+          ./tests/windows/memory.ps1 -name after
+          Start-Sleep 5
+          ./tests/windows/memory.ps1 -exe .\old-ferrox.exe -name before2
+          Start-Sleep 5
+          ./tests/windows/memory.ps1 -name after2
