@@ -16,6 +16,19 @@ class H(http.server.BaseHTTPRequestHandler):
             p = {"/login": "<title>Sign in</title><h3>Step 1</h3><p><input type=email name=identifier autocomplete=username style='position:fixed;left:10px;top:60px;width:300px;height:30px;box-sizing:border-box'></p><p><button type=button style='position:fixed;left:10px;top:200px;width:120px;height:40px' onclick=\"location.href='/login2'\">Next</button></p>",
                  "/login2": "<title>Password</title><h3>Step 2</h3><p><input type=password name=pw autocomplete=current-password style='position:fixed;left:10px;top:60px;width:300px;height:30px;box-sizing:border-box'></p><p><button type=button style='position:fixed;left:10px;top:200px;width:120px;height:40px' onclick=\"location.href='/inside'\">Next</button></p><p id=o style='position:fixed;left:10px;top:260px'></p><script>setInterval(function(){var v=document.querySelector('input').value;if(v&&v!==window.v0){window.v0=v;fetch('/got-'+v)};o.textContent='typed: '+v},300)</script>", "/inside": "<title>In</title><h1>Signed in</h1>"}[key]
             b = p.encode(); s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key in ("/video", "/vid"):
+            # A video player, alone or in a box from another site, under the layers that ad pages put on top.
+            t = s.path.split("?")[1]; where, trap = t.split("-")
+            traps = {"plain": "", "link": "var a=lay('a');a.target='_blank';a.href=ad;a.onclick=function(){a.remove()}",
+                     "layer": "var d=lay('div');d.onclick=function(){if(window.open(ad))d.remove()}",
+                     "hold": "var done=0;document.addEventListener('click',function(e){if(!done){e.preventDefault();e.stopPropagation();if(window.open(ad))done=1}},true)",
+                     "stay": "var d=lay('div');d.onclick=function(){window.open(ad)}"}
+            js = "<script>var ad='http://127.0.0.3:8098/ad-T';function lay(t){var e=document.createElement(t);e.style='position:fixed;inset:0;z-index:99';document.body.append(e);return e};" + traps[trap] + "</script>"
+            player = "<canvas id=c width=64 height=36 hidden></canvas><video id=v muted style='position:fixed;inset:0;width:100%;height:100%;background:#050'></video><script>var x=c.getContext('2d'),n=0;setInterval(function(){x.fillStyle='hsl('+(n+=9)+',80%,40%)';x.fillRect(0,0,64,36)},50);v.srcObject=c.captureStream();v.onclick=function(){fetch('/click-T');if(v.paused)v.play();else v.pause()};v.onplaying=function(){fetch('/playing-T')}</script>"
+            box = "<iframe allowfullscreen allow='autoplay; fullscreen' src='http://127.0.0.2:8098/vid?" + t + "' style='position:fixed;left:0;top:0;width:560px;height:320px;border:0'></iframe>"
+            top = {"in": box, "over": box.replace(t, "in-plain") + js, "page": player + js}[where] if key == "/video" else player + (js if where == "in" else "")
+            b = ("<title>Video</title><body style='margin:0;background:#223'>" + top).replace("in-plain'" if where == "over" else "~", "over-" + trap + "'").replace("-T", "-" + t).encode()
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key == "/hop":
             s.send_response(302); s.send_header("Location","/refused"); s.send_header("Content-Length","0"); s.end_headers()
         elif key in ("/boxes", "/player", "/refused", "/gone", "/raw"):

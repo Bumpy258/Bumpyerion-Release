@@ -4793,7 +4793,10 @@ impl App {
             }
         }
         match cmd {
-            "ready" => self.push_state(),
+            "ready" => {
+                step("toolbar ready");
+                self.push_state()
+            }
             "new_tab" => {
                 let url = msg["url"].as_str().unwrap_or("");
                 let u = self.resolve_input(url);
@@ -7238,7 +7241,22 @@ fn move_view(_v: &WebView, _to: &Window) -> bool {
     false
 }
 
+/// How long the start took so far, in steps.
+static STEPS: std::sync::Mutex<Vec<(&str, u128)>> = std::sync::Mutex::new(Vec::new());
+static BEGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+fn step(name: &'static str) {
+    let ms = BEGIN.get_or_init(Instant::now).elapsed().as_millis();
+    if let Ok(mut s) = STEPS.lock() {
+        if !s.iter().any(|x| x.0 == name) {
+            s.push((name, ms));
+            eprintln!("step {name} {ms}");
+        }
+    }
+}
+
 fn main() -> wry::Result<()> {
+    step("main");
     // The updater runs this to see whether a new version starts on this computer.
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("Ferrox {}", full_version()); // versions before v0.2.0.28 look for this name before they install an update
@@ -7260,6 +7278,7 @@ fn main() -> wry::Result<()> {
     if forward_to_running(&launch_url) {
         return Ok(());
     }
+    step("alone");
     #[cfg(target_os = "linux")]
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         update::new_name(&home.join(".local/share"), gtk::glib::user_special_dir(gtk::glib::UserDirectory::Desktop).as_deref());
@@ -7294,6 +7313,7 @@ fn main() -> wry::Result<()> {
     let proxy_state = ProxyState::new(settings.adblock, settings.net_limit_kbps);
     let proxy_port = proxy::start(proxy_state.clone()).expect("failed to start local proxy");
 
+    step("settings");
     let event_loop = EventLoopBuilder::<(u32, UserEvent)>::with_user_event().build();
     let placed = store::load_json::<Session>("session.json").place.filter(|p| p.on_screen(&screens(event_loop.available_monitors())));
     let window = WindowBuilder::new()
@@ -7309,6 +7329,7 @@ fn main() -> wry::Result<()> {
     let events = Events { proxy: event_loop.create_proxy(), win: 0 };
     listen_for_links(events.clone());
 
+    step("window");
     let own = Events { win: 1, ..events.clone() };
     let chrome = build_chrome(&window, ext, proxy_port, own.clone()).or_else(|e| {
         if !ext {
@@ -7318,6 +7339,7 @@ fn main() -> wry::Result<()> {
         build_chrome(&window, false, proxy_port, own.clone())
     })?;
 
+    step("toolbar made");
     #[cfg(windows)]
     fgwatch::spawn(events.clone());
 
@@ -7468,6 +7490,7 @@ fn main() -> wry::Result<()> {
         closing: Vec::new(),
         stale: std::cell::Cell::new(false),
     };
+    step("files");
     app.sync_allow();
     app.load_blocklist(false);
     if app.locked {
@@ -7479,6 +7502,7 @@ fn main() -> wry::Result<()> {
         app.new_tab("");
     }
 
+    step("tab made");
     if !launch_url.is_empty() {
         let _ = app.events.send_event(UserEvent::External(launch_url.clone()));
     }
@@ -7668,6 +7692,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Loaded(id, _) if is_side(id) => {}
+                UserEvent::Loaded(id, _) if { step("page loaded"); let _ = id; false } => {}
                 UserEvent::Load(id, url) if is_side(id) => {
                     if let Some(sp) = app.side_by_id(id) {
                         let _ = sp.view.load_url(&url);
