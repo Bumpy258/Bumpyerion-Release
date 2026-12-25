@@ -18,7 +18,7 @@ function Press($name) {
   "no button $name"
 }
 function Part { $f = Get-ChildItem $dl | Where-Object { $_.Name -like "*b.zip*" -or $_.Extension -in ".crdownload", ".partial" }; ($f | ForEach-Object { "$($_.Name):$($_.Length)" }) -join ", " }
-function Good { (Test-Path "$dl\b.zip") -and (Get-FileHash "$dl\b.zip").Hash -eq $want }
+function Good { (Test-Path "$dl\b.zip") -and (Get-FileHash "$dl\b.zip" -ErrorAction SilentlyContinue).Hash -eq $want }
 python -c "open('want.bin','wb').write(bytes((i // 1000) % 251 for i in range(3000000)))"; $want = (Get-FileHash want.bin).Hash
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru
 Start-Sleep 3
@@ -32,11 +32,10 @@ $ok = foreach ($close in $false, $true) {
   Start-Sleep 35; $s2 = Part
   $b = Press "Resume"; Start-Sleep 30; $g = Good
   $r = (Invoke-RestMethod "http://127.0.0.1:8098/hits").range
-  Write-Host "Paused (tab closed: $close): $a, $s1, 35 seconds later $s2, $b, whole file: $g, went on from byte: $r"
+  Write-Host "Paused (tab closed: $close): $a, $s1, 35 seconds later $s2, $b, 30 seconds later $(Part), whole file: $g, went on from byte: $r"
   $g -and $s1 -eq $s2 -and $a -like "pressed*" -and $b -like "pressed*"
   Remove-Item "$dl\b.zip" -ErrorAction SilentlyContinue
 }
-if ($ok -contains $false) { Look $h }
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Ferrox stopped" }
