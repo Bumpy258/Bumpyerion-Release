@@ -1,4 +1,11 @@
 [
+  { "v": "0.2.0.25", "date": "December 25, 2026", "items": [
+    ["better", "🪶", "Uses a lot less memory", "On Windows, tabs and side panels you aren't looking at give memory back. They keep running and open just as fast. About half in our test with four sites and a kept panel."],
+    ["fixed", "📊", "Honest memory number", "Fer Control counted shared memory several times, so it showed too much and the RAM limit put tabs to sleep too early."],
+    ["fixed", "🔒", "App lock on Linux", "The lock screen didn't get the keyboard, so you couldn't type your password. Side panel names no longer show while Ferrox is locked."],
+    ["fixed", "⌨️", "Shortcuts work in side panels", "Ctrl+T, Ctrl+Tab, Ctrl+Shift+L and others did nothing while you typed in a panel. Ctrl+W closes the panel."],
+    ["fixed", "🪟", "Every window counts", "Sleep all background tabs and Unload panels now work for all your windows."]
+  ] },
   { "v": "0.2.0.24", "date": "December 25, 2026", "items": [
     ["better", "🖱️", "The tab follows your mouse", "Drag a tab out and it floats beside your mouse, on every screen. A Ferrox window lights up when the tab would join it. Esc cancels."],
     ["new", "📑", "Move several tabs", "Hold Ctrl and click some tabs, then drag them out together."],

@@ -884,6 +884,8 @@ const SIDE_BASE: u32 = 1_000_000_000;
 fn is_side(id: u32) -> bool {
     id >= SIDE_BASE
 }
+/// Shortcuts that also work while typing in a side panel. The others are about the page beside it.
+const SIDE_KEYS: [&str; 13] = ["newtab", "new_window", "private_tab", "close", "reopen", "next_tab", "prev_tab", "focus_url", "history", "downloads", "palette", "tab_search", "lock_app"];
 const SIDE_HEAD_H: f64 = 36.0;
 /// Gap between the two halves of a split view.
 const SPLIT_GAP: f64 = 4.0;
@@ -3750,7 +3752,13 @@ impl App {
                 let _ = s.view.set_visible(false);
             }
         });
+        self.focus_lock();
         self.push_state();
+    }
+
+    fn focus_lock(&mut self) {
+        self.focused.clear();
+        self.focus_view("chrome");
     }
 
     fn unlock_app(&mut self) {
@@ -4342,8 +4350,12 @@ impl App {
         }
         // Shortcuts are only honoured from the tab the user is looking at, and
         // rate-limited so a hostile page can't spam them via window.ipc.
-        if self.active == Some(id) && self.last_tab_shortcut.elapsed() > Duration::from_millis(120) {
+        let in_side = self.side.as_ref().map_or(false, |s| s.id == id);
+        if (self.active == Some(id) || in_side && SIDE_KEYS.contains(&k)) && self.last_tab_shortcut.elapsed() > Duration::from_millis(120) {
             self.last_tab_shortcut = Instant::now();
+            if in_side && k == "close" {
+                return self.close_side();
+            }
             self.run_action(k);
         }
     }
@@ -4354,8 +4366,14 @@ impl App {
         let Ok(msg) = serde_json::from_str::<Value>(raw) else { return };
         let cmd = msg["cmd"].as_str().unwrap_or("");
         let id = msg["id"].as_u64().map(|v| v as u32);
-        if self.locked && cmd != "ready" && cmd != "vault_unlock" {
-            return;
+        if self.locked {
+            // The lock screen needs the keyboard (Linux only gives it when asked).
+            if cmd == "ready" || cmd == "focus_view" {
+                self.focus_lock();
+            }
+            if cmd != "ready" && cmd != "vault_unlock" {
+                return;
+            }
         }
         match cmd {
             "ready" => self.push_state(),

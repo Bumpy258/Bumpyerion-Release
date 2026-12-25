@@ -45,6 +45,9 @@ jobs:
       - name: Tabs in their own window
         shell: pwsh
         run: ./tests/windows/tab_windows.ps1
+      - name: Hidden pages run on and come back
+        shell: pwsh
+        run: ./tests/windows/wake.ps1
       - name: Install over the last release, and back
         shell: pwsh
         run: |
