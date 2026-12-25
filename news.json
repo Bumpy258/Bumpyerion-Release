@@ -1,4 +1,9 @@
 [
+  { "v": "0.2.0.32", "date": "December 25, 2026", "items": [
+    ["fixed", "🎬", "No more white error boxes", "When a video box on a page is stopped, you now see a dark box that says why, with Try again. If the ad blocker did it, press Allow."],
+    ["better", "🧹", "Empty ad boxes are gone", "Blocked ads inside a page no longer leave a white square with an error."],
+    ["new", "📋", "Allowed addresses", "Bumpy Cleaner lists what you allowed, so you can block it again."]
+  ] },
   { "v": "0.2.0.31", "date": "December 25, 2026", "items": [
     ["new", "🛑", "No more junk tabs", "When a page tries to open another site by itself, like a fake download page, Bumpyerion stops it. Links you click still open. A small note lets you open it anyway, and the shield can allow a site."],
     ["new", "🔑", "Passwords button", "A key at the top opens your saved logins. You can hide it in Settings > Look."],
