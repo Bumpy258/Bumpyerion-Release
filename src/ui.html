@@ -256,6 +256,7 @@
   .setp .card .box > .txt { width: calc(100% - 24px) !important; margin: 4px 12px; } .setp .card .box > button, .setp .card .box > .themes, .setp .card .box > .warn { margin: 6px 12px; padding-left: 9px; padding-right: 9px; } .setp .card .box > .themes { padding: 0; }
   .setp textarea, .setp input.txt { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; } .setp select { max-width: 160px; } .setp .card .box > .meter { margin: 0 12px 6px; padding: 0; }
   .setp .card .box > .chips { padding-top: 6px; padding-bottom: 6px; } .setp .card .box > .row > span:first-child { min-width: 0; }
+  .setp .card .box > .pwr { padding: 4px 12px; border-radius: 0; } .setp .card { margin-bottom: 8px; }
   .setp .card .box > h3 { padding: 0 12px; margin: 8px 0 2px; }
   .setp .card .box > p { padding-top: 5px; } .setp .card .box > small.dim { display: block; padding-top: 3px; padding-bottom: 6px; }
   .srow { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 0 12px; } .srow > span { flex: 1; min-width: 0; display: flex; align-items: center; } .srow small { color: var(--dim); }
@@ -1336,7 +1337,7 @@
       if (pend) body += `<div class="card"><div class="row"><span>${pend.update ? "Update" : "Save"} the password for <b>${esc(siteName(pend.origin))}</b>?</span><button class="act primary" data-panelgo="pwbox">Show</button></div></div>`;
       if (!v.exists) {
         body += `<div class="card"><h3>Create your password vault</h3>
-          <p class="dim" style="margin-bottom:8px">Saved passwords are encrypted with a master password you choose. It is never stored, so <b>if you forget it, your saved passwords can't be recovered</b>.</p>
+          <p class="dim keep" style="margin-bottom:8px">Saved passwords are encrypted with a master password you choose. It is never stored, so <b>if you forget it, your saved passwords can't be recovered</b>.</p>
           <input class="txt" id="pwm1" type="password" placeholder="Master password (8+ characters)" autocomplete="off">
           <input class="txt" id="pwm2" type="password" placeholder="Type it again" autocomplete="off">
           <div class="row"><span class="err" id="pwmsg"></span><button class="act primary" id="pwcreate">Create vault</button></div></div>`;
@@ -2105,7 +2106,7 @@
   const setCat = () => SET_CATS[(S.settings || {}).set_cat] ? S.settings.set_cat : "";
   const setHome = () => { setFind = ""; post({ cmd: "set", set_cat: "" }); };
   // Long help texts wait behind a small "?" on the row they belong to.
-  const TIDY = ["settings", "control", "cleaner", "privacy", "sitedata"], helpOpen = new Set();
+  const TIDY = ["settings", "passwords", "control", "cleaner", "privacy", "sitedata"], helpOpen = new Set();
   function tidyCards(el) {
     { const order = Object.values(SET_CATS).flat(), at = (c) => order.indexOf(c.querySelector("h3").textContent);
       if (panel === "settings") [...el.querySelectorAll(".card")].sort((a, b) => at(a) - at(b)).forEach(c => el.appendChild(c)); }
@@ -2114,7 +2115,7 @@
       let row = null;
       [...c.children].forEach(n => {
         if (n === h) return;
-        const help = n.matches("small.dim, p.dim") && !n.id && !n.matches(".keep") && n.textContent.length > 45 && (row || n.tagName === "P");
+        const help = n.matches("small.dim, p.dim") && !n.id && !n.matches(".keep") && n.textContent.length > 45 && (row || h && n.tagName === "P");
         if (!help) { box.appendChild(n); if (n.classList.contains("row") && n.firstElementChild && !n.firstElementChild.id && !n.firstElementChild.matches("button, .chip, select, .dim") && n.firstElementChild.textContent.trim()) row = n; return; }
         const key = n.textContent.slice(0, 40), to = row && n.tagName !== "P" ? row.firstElementChild : h, b = document.createElement("button");
         b.className = "qm"; b.type = "button"; b.textContent = "?"; b.title = "What is this?"; b.setAttribute("aria-label", "Help");
