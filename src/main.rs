@@ -1299,6 +1299,8 @@ struct DownloadInfo<'a> {
 }
 
 struct App {
+    /// How tall the little download list wants to be.
+    dlbox_h: f64,
     window: Window,
     chrome: WebView,
     chrome_rest: Rest,
@@ -1948,7 +1950,7 @@ impl App {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         // Big panels float over the page (like the Menu); only small chrome-only menus still dock.
-        let panel = if self.panel_open && (self.panel_local || self.settings.panel_pinned && !self.big_panel()) { PANEL_W } else { 0.0 };
+        let panel = if self.panel_open && (self.panel_local || self.settings.panel_pinned && !self.never_docks()) { PANEL_W } else { 0.0 };
         let top = self.top_h();
         let spw = self.side_panel_w();
         // The side panel floats over the page unless it is pinned, then the page makes room for it.
@@ -4173,7 +4175,7 @@ impl App {
         if self.panel_name == "welcome" {
             return; // only its own buttons close the tour, not a stray click
         }
-        if self.panel_open && !self.panel_local && (!self.settings.panel_pinned || self.big_panel()) {
+        if self.panel_open && !self.panel_local && (!self.settings.panel_pinned || self.never_docks()) {
             self.panel_open = false;
             self.panel_view = None;
             self.focused.clear();
@@ -4190,6 +4192,11 @@ impl App {
         }
     }
 
+    /// Floats over the page, also when panels are pinned.
+    fn never_docks(&self) -> bool {
+        self.big_panel() || self.panel_name == "dlbox"
+    }
+
     fn big_panel(&self) -> bool {
         BIG_PANELS.contains(&self.panel_name.as_str())
     }
@@ -4204,6 +4211,10 @@ impl App {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         let top = self.top_h();
+        if self.panel_name == "dlbox" {
+            let w = 360.0_f64.min(size.width);
+            return Self::mk_rect((size.width - w - 10.0).max(0.0), top + 4.0, w, self.dlbox_h.min(size.height - top - 16.0).max(60.0));
+        }
         Self::mk_rect((size.width - PANEL_W).max(0.0), top, PANEL_W.min(size.width), (size.height - top).max(1.0))
     }
 
@@ -4212,6 +4223,7 @@ impl App {
         if let Some(p) = &self.panel_view {
             let js = format!("window.ferrox && window.ferrox.panelSet({}, {})", Value::from(name), ask.map_or(Value::Null, Value::from));
             let _ = p.evaluate_script(&js);
+            self.relayout();
             return;
         }
         let ev = self.events.clone();
@@ -4474,6 +4486,10 @@ impl App {
                 msg["step"].as_i64().unwrap_or(0).clamp(-1, 1) as i32,
             ),
             "find_clear" => self.clear_find(),
+            "dlbox_h" => {
+                self.dlbox_h = msg["h"].as_f64().unwrap_or(200.0).clamp(60.0, 700.0);
+                self.relayout();
+            }
             "panel" => {
                 let open = msg["open"].as_bool().unwrap_or(false);
                 let name: String = msg["name"].as_str().unwrap_or("").chars().filter(|c| c.is_ascii_lowercase() || *c == '_').take(24).collect();
@@ -6896,6 +6912,7 @@ fn main() -> wry::Result<()> {
 
     let session: Session = store::load_json("session.json");
     let mut app = App {
+        dlbox_h: 200.0,
         ext,
         window,
         chrome,
@@ -7356,7 +7373,7 @@ fn main() -> wry::Result<()> {
                     app.leave_empty_tab(tab);
                     app.set_status(format!("Downloading {name}"));
                     app.push_state();
-                    app.chrome_cmd("downloads");
+                    app.chrome_cmd("dlbox");
                 }
                 UserEvent::DlTotal(id, n) => {
                     if let Some(d) = app.downloads.iter_mut().find(|d| d.id == id) {

@@ -337,10 +337,16 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 These keep the old name on purpose:
 
 - The settings folder `ferrox`, the program file `ferrox.exe`/`ferrox` and its folder on computers that had Ferrox. WebView2 keeps cookies and logins in `ferrox.exe.WebView2` beside the program.
-- `Ferrox-Setup.exe` and `Ferrox-linux-x86_64.tar.gz`, the folder in that archive, the repo name, and the answer to `--version`. Versions before this one only accept updates that match them. **Don't rename the repo** before everyone has v0.2.0.28.
+- `Ferrox-Setup.exe` and `Ferrox-linux-x86_64.tar.gz`, the folder in that archive, the repo name, and the answer to `--version`. Versions before this one only accept updates that match them. **Don't rename the repo** before everyone has v0.2.0.29.
 - The registry keys and `ferrox.desktop`: the default browser choice points to them.
 
 The installer removes the old shortcuts. On Linux `update::new_name` gives the menu entry, its icon and the desktop icon the new name at the first start.
+
+## v0.2.0.29: download box, both repo names
+
+- `dlbox` is a panel that never docks (`never_docks`). The floating copy of the page reports how tall it is (`dlbox_h`). `dlState`, `dlClick` and `dlRun` are shared with the big list.
+- `update::names`: for our own repo both the old and the new name are asked and trusted in download links. GitHub forwards the old name, but the links carry the current one.
+- The installer sets `ChangesAssociations`, which makes Windows reload icons, and gives the shortcuts their own `bumpyerion.ico`.
 
 ## Releases
 

@@ -20,6 +20,8 @@
   #tabtip b { display: block; font-size: 12px; max-height: 32px; overflow: hidden; }
   #tabtip small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nbtn.busy { position: relative; }
+  #dlbtn { padding: 0; display: grid; place-items: center; } #dlbtn.fresh { color: var(--accent); }
+  #dlbtn .dlr { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 0 100; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .5s; }
   .nbtn.busy::after { content: ""; position: absolute; inset: 3px; border: 2px solid transparent; border-top-color: var(--accent); border-radius: 50%; animation: dlspin .8s linear infinite; }
   @keyframes dlspin { to { transform: rotate(360deg); } }
   .tab .kp { font-size: 10px; margin-left: 2px; opacity: .8; }
@@ -191,6 +193,14 @@
   @keyframes dlslide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
   .dlc .acts { display: flex; flex-direction: column; gap: 4px; }
   .dlc .acts .act { padding: 4px 10px; }
+  .dlb { display: flex; gap: 12px; align-items: center; padding: 9px 14px; min-height: 52px; } .dlb.go { cursor: pointer; } .dlb:hover { background: var(--bg3); }
+  .dlb .ic { flex: 0 0 34px; height: 34px; border-radius: 9px; background: var(--bg3); display: grid; place-items: center; font-size: 17px; }
+  .dlb .bd { flex: 1; min-width: 0; } .dlb .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dlb .st { color: var(--dim); font-size: 11.5px; margin-top: 2px; }
+  .dlb .bar { height: 4px; border-radius: 3px; background: var(--bg3); margin-top: 6px; overflow: hidden; } .dlb .bar i { display: block; height: 100%; background: var(--accent); transition: width .5s; }
+  .dlb .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; } .dlb.gone .nm { text-decoration: line-through; color: var(--dim); } .dlb .acts { display: flex; gap: 4px; } .dlb .act { padding: 4px 9px; font-size: 11.5px; }
+  #panel.dlbox { padding: 0 !important; border: 1px solid var(--line) !important; border-top: 3px solid var(--accent) !important; } #panel.dlbox h2 { margin: 0; padding: 12px 14px 8px; font-size: 14px; }
+  .dlall { display: flex; justify-content: space-between; padding: 12px 14px; border-top: 1px solid var(--line); cursor: pointer; font-weight: 600; font-size: 12.5px; } .dlall:hover { background: var(--bg3); }
+  .dlc .nm[data-open], .dlc .nm[data-show] { cursor: pointer; } .dlc .nm[data-open]:hover, .dlc .nm[data-show]:hover { color: var(--accent); }
   .dlgrp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 12px 0 6px; }
   .item { display: flex; gap: 8px; align-items: center; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
   .item:hover { background: var(--bg3); }
@@ -317,11 +327,11 @@
       <button class="nbtn" id="fclose" title="Close">&#10005;</button>
     </div>
     <button class="nbtn" id="shield" title="Ad blocker"></button>
+    <button class="nbtn" id="dlbtn" title="Downloads" data-panel="dlbox" style="display:none"><svg viewBox="0 0 32 32" width="26" height="26"><circle class="dlr" cx="16" cy="16" r="13"/><path d="M16 9v10m-4.5-4L16 19.5 20.5 15M11 23h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="tools">
       <button class="nbtn" title="AI assist (optional)" data-panel="ai">&#10024;</button>
       <button class="nbtn" title="Passwords" data-panel="passwords">&#128273;</button>
       <button class="nbtn" title="History (Ctrl+H)" data-panel="history">&#128337;</button>
-      <button class="nbtn" title="Downloads (Ctrl+J)" data-panel="downloads">&#11015;</button>
       <button class="nbtn" title="Bookmarks" data-panel="bookmarks">&#9733;</button>
       <button class="nbtn" title="New private tab (Ctrl+Shift+N)" id="privtab">&#128374;</button>
       <button class="nbtn" title="Settings and themes" data-panel="settings">&#9881;</button>
@@ -970,6 +980,7 @@
 
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
+  const FLOATS = ["dlbox"]; // small box under its button, can't be pinned
   const BIG = ["whatsnew", "welcome"]; // cards in the middle of the window
   let tour = 0;
 
@@ -986,9 +997,27 @@
   function bindItems(root) {
     root.querySelectorAll("[data-go]").forEach(d => d.onclick = () => post({ cmd: "navigate", text: d.dataset.go }));
     root.querySelectorAll("[data-del]").forEach(d => d.onclick = (e) => { e.stopPropagation(); post({ cmd: "del_bookmark", url: d.dataset.del }); });
-    root.querySelectorAll("[data-open]").forEach(d => d.onclick = () => post({ cmd: "open_download", id: +d.dataset.open }));
-    root.querySelectorAll("[data-show]").forEach(d => d.onclick = () => post({ cmd: "show_download", id: +d.dataset.show }));
+    root.querySelectorAll("[data-open]").forEach(d => d.onclick = (e) => { e.stopPropagation(); post({ cmd: "open_download", id: +d.dataset.open }); });
+    root.querySelectorAll("[data-show]").forEach(d => d.onclick = (e) => { e.stopPropagation(); post({ cmd: "show_download", id: +d.dataset.show }); });
   }
+
+  // ---- downloads ----
+  const fmtB = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+  const fmtT = (s) => s >= 3600 ? Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min" : s >= 60 ? Math.round(s / 60) + " min" : Math.max(1, Math.round(s)) + " s";
+  const icon = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz)$/.test(e) ? "&#128230;" : /^(exe|msi|msix|bat)$/.test(e) ? "&#9881;" : /^(png|jpe?g|gif|webp|bmp|svg)$/.test(e) ? "&#128444;" : /^(mp4|mkv|mov|avi|webm)$/.test(e) ? "&#127910;" : /^(mp3|wav|flac|ogg|m4a)$/.test(e) ? "&#127925;" : /^(pdf|docx?|xlsx?|pptx?|txt|md)$/.test(e) ? "&#128196;" : "&#128190;"; };
+  // How far it is: in words and as a bar.
+  function dlState(d) {
+    if (d.done) return { st: d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? [d.size ? fmtB(d.size) : "", "Done"].filter(Boolean).join(" · ") : d.cancelled ? "Cancelled" : "Failed", bar: "" };
+    if (d.cancelled) return { st: "Cancelling...", bar: "" };
+    const known = d.total > 0 && d.size > 0, pct = known ? Math.min(99, Math.round(d.size / d.total * 100)) : 0, amount = known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size);
+    const eta = known && d.speed > 0 ? fmtT((d.total - d.size) / d.speed) + " left" : "";
+    return { st: d.paused ? "Paused · " + amount : d.size ? [amount, d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...",
+      bar: known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : d.paused ? "" : `<div class="bar ind"><i></i></div>` };
+  }
+  // A click opens the file. Programs only show their folder, so a stray click can't run one.
+  const dlClick = (d) => d.done && d.ok && !d.gone ? (d.risky ? `data-show="${d.id}" title="Show in its folder"` : `data-open="${d.id}" title="Open"`) : "";
+  const dlRun = (d) => (d.pause ? `<button class="act${d.paused ? " primary" : ""}" data-dlpause="${d.id}">${d.paused ? "Resume" : "Pause"}</button>` : "") +
+    (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "");
 
   function renderPanel() {
     const el = $("#panel");
@@ -1350,25 +1379,19 @@
         <input class="txt" id="hq" placeholder="Search history" value="${esc(histFilter)}">
         <div class="row"><small class="dim" id="hcount"></small><span><select id="hrange"><option value="hour">Last hour</option><option value="day">Last day</option><option value="week">Last 7 days</option><option value="all">All time</option></select> <button class="act" id="hclear">Clear</button></span></div>
         <div id="hlist">${historyItems()}</div>`;
+    } else if (panel === "dlbox") {
+      html = `<h2>Recent downloads <span id="xp">&#10005;</span></h2><div>` + ((S.downloads || []).slice(0, 5).map(d => {
+        const { st, bar } = dlState(d), go = dlClick(d);
+        return `<div class="dlb ${go ? "go" : ""} ${d.gone ? "gone" : ""}" ${go}><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm">${esc(d.name)}</div><div class="st">${st}</div>${bar}</div><div class="acts">${dlRun(d)}${go && !d.risky ? `<button class="act" data-show="${d.id}" title="Show in its folder">Folder</button>` : d.done && d.retry && (!d.ok || d.gone) ? `<button class="act" data-retry="${d.id}">Again</button>` : ""}</div></div>`;
+      }).join("") || `<p class="dim" style="padding:4px 14px 14px">No downloads yet.</p>`) + `</div><div class="dlall" id="dlall"><span>Full download history</span><span>&#8599;</span></div>`;
     } else if (panel === "downloads") {
       const dl = S.downloads || [];
-      const fmtB = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(2) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
-      const fmtT = (s) => s >= 3600 ? Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min" : s >= 60 ? Math.round(s / 60) + " min" : Math.max(1, Math.round(s)) + " s";
-      const icon = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz)$/.test(e) ? "&#128230;" : /^(exe|msi|msix|bat)$/.test(e) ? "&#9881;" : /^(png|jpe?g|gif|webp|bmp|svg)$/.test(e) ? "&#128444;" : /^(mp4|mkv|mov|avi|webm)$/.test(e) ? "&#127910;" : /^(mp3|wav|flac|ogg|m4a)$/.test(e) ? "&#127925;" : /^(pdf|docx?|xlsx?|pptx?|txt|md)$/.test(e) ? "&#128196;" : "&#128190;"; };
       const card = (d) => {
-        let st, bar = "";
-        if (!d.done) {
-          const known = d.total > 0 && d.size > 0, pct = known ? Math.min(99, Math.round(d.size / d.total * 100)) : 0;
-          const eta = known && d.speed > 0 ? fmtT((d.total - d.size) / d.speed) + " left" : "";
-          if (d.cancelled) { st = "Cancelling..."; bar = ""; } else if (d.paused) st = ["Paused", known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size)].join(" · "); else
-          st = d.size ? [known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size), d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...";
-          if (!d.cancelled) bar = known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : d.paused ? "" : `<div class="bar ind"><i></i></div>`;
-        } else st = d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? "Done" + (d.size ? " · " + fmtB(d.size) : "") : d.cancelled ? "Cancelled" : "Failed";
+        const { st, bar } = dlState(d);
         const acts = (d.gone ? (d.retry ? `<button class="act" data-retry="${d.id}">Download again</button>` : "") : d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
-          (d.pause ? `<button class="act${d.paused ? " primary" : ""}" data-dlpause="${d.id}">${d.paused ? "Resume" : "Pause"}</button>` : "") +
-          (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "") +
+          dlRun(d) +
           (d.done ? `<button class="act" data-dlrm="${d.id}" title="Remove from the list">&#10005;</button>` : "");
-        return `<div class="dlc ${!d.done ? "run" : d.gone ? "gone" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="st">${st}</div>${bar}${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="st">You already have ${esc(d.same)}</div><div class="acts" style="justify-content:flex-start;margin-top:4px"><button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
+        return `<div class="dlc ${!d.done ? "run" : d.gone ? "gone" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" ${dlClick(d) || `title="${esc(d.name)}"`}>${esc(d.name)}</div><div class="st">${st}</div>${bar}${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="st">You already have ${esc(d.same)}</div><div class="acts" style="justify-content:flex-start;margin-top:4px"><button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
       };
       const run = dl.filter(d => !d.done), fin = dl.filter(d => d.done);
       html = `<h2>Downloads <span id="xp">&#10005;</span></h2>` + (dl.length
@@ -1512,10 +1535,11 @@
 
     if (html === lastHtml) return;
     lastHtml = html;
-    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel));
+    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("dlbox", panel === "dlbox");
+    if (OV && panel === "dlbox") post({ cmd: "dlbox_h", h: Math.ceil([...el.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0)) + 4 });
     // Pin button: pinned panels dock (the page shrinks) and stay open; unpinned ones float and close when you click elsewhere.
     { const x = el.querySelector("#xp"), pp = (S.settings || {}).panel_pinned === true;
-      if (x && !LOCALP.includes(panel) && !BIG.includes(panel)) {
+      if (x && !LOCALP.includes(panel) && !BIG.includes(panel) && !FLOATS.includes(panel)) {
         const wrap = document.createElement("span"); wrap.className = "hb";
         const pn = document.createElement("span"); pn.id = "ppin"; pn.className = "plk" + (pp ? " on" : "");
         pn.title = pp ? "Pinned: docked, the page makes room and the panel stays open. Click to unpin." : "Unpinned: floats over the page and closes when you click elsewhere. Click to pin.";
@@ -1541,6 +1565,7 @@
     el.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = () => post({ cmd: "unfollow", id: +b.dataset.unfollow }));
     el.querySelectorAll("[data-alert]").forEach(b => b.onclick = () => post({ cmd: "alert_kind", k: b.dataset.alert, on: !b.classList.contains("on") }));
     el.querySelectorAll("[data-past]").forEach(b => b.onclick = () => post({ cmd: "alert_open", i: +b.dataset.past }));
+    if (q("#dlall")) q("#dlall").onclick = () => togglePanel("downloads");
     if (q("#pastclear")) q("#pastclear").onclick = () => post({ cmd: "alerts_clear" });
     if (q("#alerthrs")) q("#alerthrs").onchange = (e) => post({ cmd: "set", alert_hours: +e.target.value });
     el.querySelectorAll("[data-free]").forEach(b => b.onclick = () => { const on = se.free_alerts || [], k = b.dataset.free; post({ cmd: "set", free_alerts: on.includes(k) ? on.filter(x => x !== k) : [...on, k] }); });
@@ -2172,12 +2197,18 @@
   if (window.matchMedia) { try { window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyAppearance); } catch (e) {} }
   $("#zoombadge").onclick = () => post({ cmd: "shortcut", k: "zoom_reset" });
 
+  let dlSeen = 0;
+  const se0 = () => S.settings || {};
   function render() {
     applyAppearance();
     { const a = S.tabs.find(t => t.active), zb = $("#zoombadge"), z = a ? Math.round((a.zoom || 1) * 100) : 100;
       zb.style.display = z !== 100 ? "inline-block" : "none"; zb.textContent = z + "%";
-      const db = document.querySelector('[data-panel="downloads"]'); db.classList.toggle("busy", (S.dl_active || 0) > 0);
-      db.title = (S.dl_active || 0) > 0 ? S.dl_active + " download" + (S.dl_active > 1 ? "s" : "") + " in progress" : "Downloads (Ctrl+J)"; }
+      const db = $("#dlbtn"), dl = S.downloads || [], run = dl.filter(d => !d.done && !d.cancelled), sum = (k) => run.reduce((n, d) => n + (d[k] || 0), 0), known = run.length > 0 && run.every(d => d.total > 0);
+      if (panel === "dlbox") dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id));
+      db.style.display = dl.length || se0().toolbar_icons ? "" : "none";
+      db.classList.toggle("busy", run.some(d => !d.paused) && !known); db.classList.toggle("fresh", run.length > 0 || dl.some(d => d.done && d.id > dlSeen));
+      db.querySelector(".dlr").style.strokeDasharray = known ? Math.round(sum("size") / sum("total") * 81.7) + " 100" : "0 100";
+      db.title = run.length ? run.length + " download" + (run.length > 1 ? "s" : "") + " in progress" : "Downloads"; }
     document.body.dataset.theme = (S.settings && S.settings.theme) || "crimson";
     document.body.classList.toggle("noicons", !(S.settings && S.settings.toolbar_icons));
     { const n = news(); $("#menubtn").classList.toggle("badge", upd().st === "ready" || n.updates || n.passwords || n.downloads); }
@@ -2203,7 +2234,7 @@
     hideTabTip();
     // Clicking anywhere in the main window (not on a panel button) closes an unlocked floating panel.
     // The app decides (it knows which panel is really open), so a stale `panel` here can't make this miss.
-    if (!OV && (!((S.settings || {}).panel_pinned === true) || BIG.includes(panel)) && !e.target.closest("[data-panel], #menubtn, #sug, #pal")) post({ cmd: "outside_click" });
+    if (!OV && (!((S.settings || {}).panel_pinned === true) || BIG.includes(panel) || FLOATS.includes(panel)) && !e.target.closest("[data-panel], #menubtn, #sug, #pal")) post({ cmd: "outside_click" });
   }, true);
   window.ferrox = {
     state: (s) => {
@@ -2250,6 +2281,7 @@
       else if (name === "find") { showFind(); }
       else if (name === "palette") { openPalette(); }
       else if (name === "tab_search") { openPalette("tabs"); }
+      else if (name === "dlbox") { if (!panel) togglePanel("dlbox"); } // a download began: don't replace a panel that is in use
       else if (PANEL_ACTIONS.includes(name)) { if (panel !== name) togglePanel(name); }
     },
   };

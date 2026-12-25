@@ -27,4 +27,18 @@ d.querySelector("[data-dlcancel='1']").click();ok(sent.some(m=>m.cmd==="dl_cance
   S({paused:true});b().click();ok(last().on===false&&b().textContent==="Resume"&&/Paused · 50 B of 100 B \(50%\)/.test(d.querySelector(".dlc").textContent)&&!d.querySelector(".bar.ind"),"resume, and how far it is");
   S({pause:false});ok(!b(),"no button where it can't be paused");
 }
+{
+  const w=dom.window,D=(id,name,o)=>({id,name,done:true,ok:true,retry:true,size:22016,total:22016,...o}),S=(downloads)=>w.ferrox.state({tabs:[],settings:{},stats:{},blocked:0,awake:0,status:"",version:"1",downloads});
+  w.ferrox.panelSet(null);S([D(26,"run.zip",{done:false,ok:false,size:25,total:100,speed:25,pause:true}),D(25,"<b>cat</b>.jpg"),D(24,"setup.exe",{risky:true}),D(23,"old.pdf",{gone:true}),D(22,"x.iso",{ok:false}),D(21,"sixth.txt")]);w.ferrox.cmd("dlbox");
+  const p=d.querySelector("#panel"),rows=[...p.querySelectorAll(".dlb")],n=()=>sent[sent.length-1];
+  ok(rows.length===5&&/22 KB · Done/.test(rows[1].textContent)&&/<b>cat<\/b>/.test(rows[1].textContent),"the last five, names as plain text");
+  ok(sent.some(m=>m.cmd==="dlbox_h")&&!p.querySelector("#ppin"),"tells its height, no pin");
+  rows[1].click();ok(n().cmd==="open_download"&&n().id===25,"a click opens the file");
+  const at=sent.length;rows[1].querySelector("[data-show]").click();ok(sent.length===at+1&&n().cmd==="show_download","Folder does not open the file too");
+  rows[2].click();ok(n().cmd==="show_download"&&n().id===24,"a program only shows its folder");
+  const b4=sent.length;rows[3].click();rows[4].click();rows[0].click();ok(sent.length===b4,"nothing to open for deleted, failed and running ones");
+  ok(rows[0].querySelector("[data-dlpause]")&&rows[0].querySelector(".bar i").style.width==="25%"&&rows[4].querySelector("[data-retry]"),"pause, bar and again");
+  ok(d.querySelector("#dlbtn .dlr").style.strokeDasharray.startsWith("20")&&d.querySelector("#dlbtn").style.display==="","ring on the button");
+  p.querySelector("#dlall").click();ok(/In progress/.test(p.textContent)&&p.querySelector('.nm[data-open="25"]')&&p.querySelector('.nm[data-show="24"]'),"the whole list, names open files too");
+}
 process.exit(0);

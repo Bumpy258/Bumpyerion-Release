@@ -25,6 +25,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=yes
+; Tells Windows to look at the icons again: without it the old one stays on the desktop and the taskbar.
+ChangesAssociations=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -32,10 +34,11 @@ Name: "startmenuicon"; Description: "Create a &Start menu shortcut"; GroupDescri
 
 [Files]
 Source: "target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "assets\ferrox.ico"; DestDir: "{app}"; DestName: "bumpyerion.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: startmenuicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\bumpyerion.ico"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\bumpyerion.ico"; Tasks: startmenuicon
 
 [InstallDelete]
 Type: files; Name: "{autodesktop}\Ferrox.lnk"
@@ -44,11 +47,11 @@ Type: files; Name: "{autoprograms}\Ferrox.lnk"
 [Registry]
 ; Lets Windows list Bumpyerion under Settings > Default apps, so links from other apps can open here.
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox"; ValueType: string; ValueData: "{#AppName}"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\DefaultIcon"; ValueType: string; ValueData: "{app}\bumpyerion.ico"
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"""
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "{#AppName} web browser"
-Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\bumpyerion.ico"
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities\URLAssociations"; ValueType: string; ValueName: "http"; ValueData: "FerroxURL"
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities\URLAssociations"; ValueType: string; ValueName: "https"; ValueData: "FerroxURL"
 Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities\FileAssociations"; ValueType: string; ValueName: ".htm"; ValueData: "FerroxHTML"
@@ -56,10 +59,10 @@ Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Ferrox\Capabilities\FileA
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Ferrox"; ValueData: "Software\Clients\StartMenuInternet\Ferrox\Capabilities"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\FerroxURL"; ValueType: string; ValueData: "{#AppName} URL"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\FerroxURL"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKA; Subkey: "Software\Classes\FerroxURL\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\FerroxURL\DefaultIcon"; ValueType: string; ValueData: "{app}\bumpyerion.ico"
 Root: HKA; Subkey: "Software\Classes\FerroxURL\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\FerroxHTML"; ValueType: string; ValueData: "{#AppName} HTML Document"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\FerroxHTML\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\FerroxHTML\DefaultIcon"; ValueType: string; ValueData: "{app}\bumpyerion.ico"
 Root: HKA; Subkey: "Software\Classes\FerroxHTML\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""
 
 [Run]

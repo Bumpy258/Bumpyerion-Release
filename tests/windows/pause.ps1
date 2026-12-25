@@ -30,6 +30,7 @@ $ok = foreach ($close in $false, $true) {
   $a = Press "Pause"; Start-Sleep 3; $s1 = Part
   if ($close) { [W]::Click($h, 300, 500); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^w") }
   Start-Sleep 35; $s2 = Part
+  if ($close) { [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3 } # the click on the page closed the little box
   $b = Press "Resume"; Start-Sleep 30; $g = Good
   $r = (Invoke-RestMethod "http://127.0.0.1:8098/hits").range
   Write-Host "Paused (tab closed: $close): $a, $s1, 35 seconds later $s2, $b, 30 seconds later $(Part), whole file: $g, went on from byte: $r"

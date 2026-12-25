@@ -92,6 +92,16 @@ fn number(rel: &Value) -> Option<String> {
 /// Versions before this one can't update themselves, so going back to them would be a dead end.
 const OLDEST: &str = "0.2.0.15";
 
+/// Our own repo was renamed. GitHub forwards the old name, but its download links carry the name of the
+/// day, so both are tried and trusted.
+const OURS: [&str; 2] = ["Bumpy258/Ferrox-Release", "Bumpy258/Bumpyerion-Release"];
+
+/// The repo itself, then its other names.
+fn names(repo: &str) -> Vec<&str> {
+    let ours = OURS.iter().any(|o| o.eq_ignore_ascii_case(repo));
+    std::iter::once(repo).chain(OURS.into_iter().filter(|o| ours && !o.eq_ignore_ascii_case(repo))).collect()
+}
+
 /// The newest release before `current`.
 fn pick_previous(json: &str, repo: &str, site: &str, current: &str, linux: bool) -> Result<Found, ()> {
     let all: Vec<Value> = serde_json::from_str(json).map_err(|_| ())?;
@@ -112,7 +122,7 @@ pub fn go_back(repo: &str, current: &str) -> Option<String> {
         return None;
     }
     let (api, site) = web();
-    let f = pick_previous(&crate::fetch_text(&format!("{api}/repos/{repo}/releases?per_page=30"), 20), repo, &site, current, cfg!(not(windows))).ok()?;
+    let f = names(repo).into_iter().find_map(|r| pick_previous(&crate::fetch_text(&format!("{api}/repos/{r}/releases?per_page=30"), 20), r, &site, current, cfg!(not(windows))).ok())?;
     fetch(&f, true).then_some(f.version)
 }
 
@@ -121,7 +131,7 @@ fn file_of(rel: &Value, version: String, repo: &str, site: &str, linux: bool) ->
     let asset = rel["assets"].as_array().and_then(|l| l.iter().find(|a| want(&a["name"].as_str().unwrap_or("").to_lowercase()))).ok_or(())?;
     let url = asset["browser_download_url"].as_str().unwrap_or("").to_string();
     // The address goes into a download command: only this repo's release files, only plain characters.
-    if !url.to_lowercase().starts_with(&format!("{site}/{repo}/releases/download/").to_lowercase()) || url.len() > 500 || !url.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/%".contains(c)) {
+    if !names(repo).iter().any(|r| url.to_lowercase().starts_with(&format!("{site}/{r}/releases/download/").to_lowercase())) || url.len() > 500 || !url.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/%".contains(c)) {
         return Err(());
     }
     let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("").to_lowercase();
@@ -133,7 +143,8 @@ pub fn check(repo: &str, current: &str) -> Result<Option<Found>, ()> {
         return Err(());
     }
     let (api, site) = web();
-    pick(&crate::fetch_text(&format!("{api}/repos/{repo}/releases/latest"), 20), repo, &site, current, cfg!(not(windows)))
+    let ask = |r: &str| pick(&crate::fetch_text(&format!("{api}/repos/{r}/releases/latest"), 20), r, &site, current, cfg!(not(windows)));
+    names(repo).into_iter().map(ask).find(|a| a.is_ok()).unwrap_or(Err(()))
 }
 
 fn dir() -> PathBuf {
@@ -345,6 +356,10 @@ mod tests {
         let f = p("v0.2.0.13", good, true).unwrap().unwrap();
         assert_eq!((f.version.as_str(), f.size, f.sha256.as_str()), ("0.2.0.13", 5, "ab"));
         assert_eq!(p("v0.2.0.13", good, false).unwrap().unwrap().size, 9);
+        let new = good.replace("Ferrox", "Bumpyerion");
+        assert!(p("v0.2.0.13", &new, false).is_ok(), "our repo under its new name");
+        assert!(pick(&release("v0.2.0.13", &new), "a/b", SITE, "0.2.0.12", false).is_err(), "not for other repos");
+        assert_eq!((names("bumpy258/bumpyerion-release"), names("a/b")), (vec!["bumpy258/bumpyerion-release", OURS[0]], vec!["a/b"]));
         for bad in ["https://evil.com/f", "https://github.com/other/repo/releases/download/v1/f", "https://github.com/Bumpy258/Ferrox-Release/releases/download/v1/f'; calc", ""] {
             assert!(p("v0.2.0.13", bad, true).is_err(), "{bad}");
         }

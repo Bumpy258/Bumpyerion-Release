@@ -23,7 +23,7 @@ const st={tabs:[{id:1,title:"Alpha page",url:"https://a.com/x",active:true,zoom:
 w.ferrox.state(st);
 ok(d.body.classList.contains("light"),"appearance light applied");
 ok(d.getElementById("zoombadge").style.display!=="none"&&d.getElementById("zoombadge").textContent==="125%","zoom badge shows 125%");d.getElementById("zoombadge").click();ok(last().k==="zoom_reset","zoom badge resets");
-ok(d.querySelector('[data-panel=downloads]').classList.contains("busy"),"downloads button busy while downloading");
+ok(d.querySelector('#dlbtn').classList.contains("busy")&&d.querySelector('#dlbtn').style.display==="","downloads button busy while downloading");
 // tab search
 w.ferrox.cmd("tab_search");ok(d.getElementById("palq").placeholder==="Search your open tabs","tab search opens");
 d.getElementById("palq").value="beta";d.getElementById("palq").dispatchEvent(new w.Event("input"));ok(d.querySelectorAll("#pallist .pr").length===1&&d.querySelector("#pallist .pr").textContent.includes("sleeping"),"finds sleeping tab by title");
@@ -49,7 +49,7 @@ d.querySelector("[data-sreset]").click();ok(last().cmd==="site_reset"&&last().ho
 d.querySelector("[data-awake]").click();ok(last().cmd==="awake_toggle"&&last().host==="b.com","remove awake site");
 d.querySelector("#awnew").value="https://music.com/x";d.querySelector("#awadd").click();ok(last().cmd==="awake_toggle"&&last().host==="music.com","add awake site");
 // downloads retry
-w.ferrox.cmd("downloads");ok(true,"x");d.querySelector('[data-panel=downloads]').click();const rb=d.querySelector("[data-retry]");ok(!!rb,"retry button on failed download");rb&&rb.click();ok(last().cmd==="dl_retry"&&last().id===1,"retry posts");
+w.ferrox.cmd("downloads");w.ferrox.cmd("dlbox");ok(d.querySelector("#panel h2").textContent.startsWith("Downloads"),"a new download leaves an open panel alone");const rb=d.querySelector("[data-retry]");ok(!!rb,"retry button on failed download");rb&&rb.click();ok(last().cmd==="dl_retry"&&last().id===1,"retry posts");
 // history range
 d.querySelector('[data-panel=history]').click();d.querySelector("#hrange").value="day";d.querySelector("#hclear").click();ok(last().cmd==="history_clear_range"&&last().range==="day","history clear range");
 // presets

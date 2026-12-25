@@ -62,7 +62,7 @@ jobs:
           New-Item -ItemType Directory -Force "$app.WebView2" | Out-Null; Set-Content "$app.WebView2\logins" "kept"
           $b = Install .\installer\Ferrox-Setup.exe; $links = Links; "Shortcuts after: $links"
           "Installed apps: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object { $_.DisplayName -match "Ferrox|Bumpyerion" }).DisplayName -join ", ")"
-          if ($links -match "Ferrox" -or $links -notmatch "Bumpyerion" -or -not (Test-Path "$app.WebView2\logins")) { throw "The new name did not replace the old one" }
+          if ($links -match "Ferrox" -or $links -notmatch "Bumpyerion" -or -not (Test-Path "$app.WebView2\logins") -or -not (Test-Path "$(Split-Path $app)\bumpyerion.ico")) { throw "The new name did not replace the old one" }
           $c = Install .\old.exe
           "old $a`nnew $b`nback $c"
           if ($b -ne (Get-FileHash target\release\ferrox.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
