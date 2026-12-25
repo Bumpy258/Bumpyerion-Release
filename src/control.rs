@@ -42,7 +42,7 @@ pub struct KeyBind {
 
 /// Actions a shortcut or the command palette may trigger.
 pub const ACTIONS: &[&str] = &[
-    "palette", "tab_search", "workspaces", "sitedata", "scripts", "notes", "themes", "screenshot_area", "strip_next", "strip_prev", "newtab", "private_tab", "reopen", "lock_app", "history", "downloads", "bookmarks",
+    "palette", "tab_search", "workspaces", "sitedata", "scripts", "notes", "themes", "screenshot_area", "strip_next", "strip_prev", "newtab", "new_window", "private_tab", "reopen", "lock_app", "history", "downloads", "bookmarks",
     "settings", "privacy", "control", "cleaner", "passwords", "sites", "reader", "dark",
     "mute_all", "print", "reading", "reading_add", "screenshot", "split", "home", "find", "focus_url", "bookmark", "reload",
 ];

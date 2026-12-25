@@ -42,6 +42,9 @@ jobs:
       - name: Back, Forward and the download folder
         shell: pwsh
         run: ./tests/windows/back_forward.ps1
+      - name: Tabs in their own window
+        shell: pwsh
+        run: ./tests/windows/tab_windows.ps1
       - name: Install over the last release, and back
         shell: pwsh
         run: |

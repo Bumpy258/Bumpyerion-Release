@@ -19,6 +19,12 @@ sent.length=0;tabs=[...d.querySelectorAll("#tabs .tab")];tabs.forEach((t,i)=>t.g
 drag(tabs[0],[10,10],[290,10],tabs[2]);ok(sent.some(m=>m.cmd==="tab_move"&&m.id===1&&m.before===0),"tab dropped on right half of last -> end");
 ok(!sent.some(m=>m.cmd==="activate"),"drag doesn't activate/click");
 sent.length=0;drag(tabs[0],[10,10],[12,11],tabs[0]);ok(!sent.some(m=>m.cmd==="tab_move"),"tiny move is not a drag");
+// out of the bar: its own window
+const live=()=>{const l=[...d.querySelectorAll("#tabs .tab")];l.forEach((t,i)=>t.getBoundingClientRect=()=>rect(i*100,0,100,30));return l;};
+sent.length=0;drag(live()[0],[10,10],[150,60],d.body);ok(!sent.some(m=>m.cmd==="tab_out"),"a little below the bar does nothing");
+sent.length=0;drag(live()[1],[110,10],[150,300],d.body);ok(sent.some(m=>m.cmd==="tab_out"&&m.id===2)&&!sent.some(m=>m.cmd==="tab_move"),"dragged down into the page -> own window");
+sent.length=0;drag(live()[1],[110,10],[-80,10],null);ok(sent.some(m=>m.cmd==="tab_out"),"dragged out of the side of the window too");
+d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"n",ctrlKey:true,bubbles:true}));ok(sent.some(m=>m.k==="new_window"),"Ctrl+N");
 // sidebar
 let sb=[...d.querySelectorAll("#sites .sbtn")];sb.forEach((b,i)=>b.getBoundingClientRect=()=>rect(0,i*50,48,48));
 sent.length=0;drag(sb[0],[10,10],[10,140],sb[2]);const sm=sent.find(m=>m.cmd==="sites_set");ok(sm&&sm.sites.map(x=>x.name).join()==="S2,S3,S1","sidebar icon moved to end");

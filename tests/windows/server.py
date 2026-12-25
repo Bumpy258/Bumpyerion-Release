@@ -1,7 +1,13 @@
 import http.server,time
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a): pass
+    hits = {}
     def do_GET(s):
+        key = s.path.split("?")[0]; H.hits[key] = H.hits.get(key, 0) + 1
+        if key in ("/live", "/hits", "/beat"):
+            import json
+            b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
+            s.send_response(200); s.send_header("Content-Type","application/json" if key == "/hits" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
         if s.path.startswith("/chat"):
             b=b'<title>Chat</title><body style="background:'+(b"#fff" if s.path=="/chat" else b"#bfe3ff")+b';font:26px sans-serif"><h1>Chat page</h1><p><a target=_blank rel=noopener href="/f/a.zip">a.zip</a></p><p><a target=_blank href="/chat3">link</a></p>'
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)

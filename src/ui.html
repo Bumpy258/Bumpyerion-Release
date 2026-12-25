@@ -118,7 +118,7 @@
   #panel input { background: var(--bg3); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px; outline: none; box-sizing: border-box; }
   #panel input:focus { border-color: var(--accent); }
   body.dragging, body.dragging * { cursor: grabbing !important; user-select: none !important; }
-  .dragghost { position: fixed; pointer-events: none; z-index: 99999; opacity: .85; max-width: 220px; box-shadow: 0 6px 18px #0008; }
+  .ghostout { outline: 2px solid var(--accent); opacity: 1 !important; } .dragghost { position: fixed; pointer-events: none; z-index: 99999; opacity: .85; max-width: 220px; box-shadow: 0 6px 18px #0008; }
   .dsrc { opacity: .4; }
   .dropL { box-shadow: inset 3px 0 0 var(--accent); } .dropR { box-shadow: inset -3px 0 0 var(--accent); }
   .dropT { box-shadow: inset 0 3px 0 var(--accent); } .dropB { box-shadow: inset 0 -3px 0 var(--accent); }
@@ -461,8 +461,9 @@
   function startDrag(e, src, cfg) {
     if (e.button !== 0 || e.target.closest("select,input,textarea,[data-x],[data-del],[data-edit],[data-mute]")) return;
     const sx = e.clientX, sy = e.clientY;
-    let on = false, ghost = null, tgt = null, sr = null, dx = 0, dy = 0, capId = null;
+    let on = false, out = false, ghost = null, tgt = null, sr = null, dx = 0, dy = 0, capId = null;
     const move = (ev) => {
+      if (on && ev.buttons === 0) { end(ev, false); return; } // let go where we could not see it
       if (!on) {
         if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 7) return;
         on = true; document.body.classList.add("dragging");
@@ -480,6 +481,10 @@
       ghost.style.left = gx + "px"; ghost.style.top = gy + "px";
       clearMarks(); tgt = cfg.at(ev.clientX, ev.clientY);
       if (tgt && tgt.el && tgt.cls) tgt.el.classList.add(tgt.cls);
+      // Well away from the bar: letting go there takes it out of the window.
+      const was = out, y = ev.clientY, x = ev.clientX;
+      out = !!cfg.out && (y > sr.bottom + 45 || y < -30 || x < -30 || x > innerWidth + 30);
+      if (out !== was) { ghost.classList.toggle("ghostout", out); const t = ghost.querySelector(".tt"); if (t) { t.dataset.was = t.dataset.was || t.textContent; t.textContent = out ? "Let go: own window" : t.dataset.was; } }
     };
     const end = (ev, cancel) => {
       document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", up, true);
@@ -488,7 +493,7 @@
       if (capId !== null) { try { document.body.releasePointerCapture(capId); } catch (x) {} }
       clearMarks(); document.body.classList.remove("dragging"); src.classList.remove("dsrc"); if (ghost) ghost.remove();
       suppressClick = true; setTimeout(() => { suppressClick = false; }, 60);
-      if (!cancel && tgt) cfg.drop(tgt);
+      if (!cancel && out) cfg.out(); else if (!cancel && tgt) cfg.drop(tgt);
     };
     const up = (ev) => end(ev, false), blur = () => end(null, true), key = (ev) => { if (ev.key === "Escape") end(ev, true); };
     document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", up, true);
@@ -720,7 +725,7 @@
     if (c && !e.altKey) {
       if (!e.shiftKey) {
         k = { t: "newtab", w: "close", l: "focus_url", f: "find", d: "bookmark", h: "history", j: "downloads",
-              r: "reload", p: "print", pagedown: "strip_next", pageup: "strip_prev", "=": "zoom_in", "+": "zoom_in", "-": "zoom_out", "0": "zoom_reset", tab: "next_tab" }[key] || null;
+              r: "reload", p: "print", n: "new_window", pagedown: "strip_next", pageup: "strip_prev", "=": "zoom_in", "+": "zoom_in", "-": "zoom_out", "0": "zoom_reset", tab: "next_tab" }[key] || null;
       } else if (key === "tab") { k = "prev_tab"; }
       else if (key === "n") k = "private_tab";
       else if (key === "l") k = "lock_app";
@@ -820,7 +825,8 @@
           if (t && t.id === "tabs") return { el: null, before: 0 };
           return null;
         },
-        drop: (t) => post({ cmd: "tab_move", id: +d.dataset.id, before: t.before })
+        drop: (t) => post({ cmd: "tab_move", id: +d.dataset.id, before: t.before }),
+        out: () => post({ cmd: "tab_out", id: +d.dataset.id })
       });
       d.onmouseenter = () => showTabTip(d);
       d.onmouseleave = hideTabTip; d.onpointerdown = ((prev) => (e) => { hideTabTip(); prev(e); })(d.onpointerdown || (() => {}));
@@ -1181,6 +1187,7 @@
         ${/^https?:/.test(t.url) ? `<button class="act tmb" data-tm="sitemute">${(se.muted_sites || []).includes(hostOf(t.url).replace(/^www\./, "")) ? "Stop always muting " : "Always mute "}${esc(hostOf(t.url))}</button>` : ""}
         <div class="row"><span>Volume</span><input type="range" id="tvol" min="0" max="100" step="5" value="${Math.round((t.vol == null ? 1 : t.vol) * 100)}" style="width:150px" title="Volume for this tab"></div>
         <button class="act tmb" data-tm="dup">Duplicate tab</button>
+        ${S.tabs.length > 1 ? `<button class="act tmb" data-tm="win">Move to new window</button>` : ""}
         ${/^https?:/.test(t.url) ? `<button class="act tmb" data-tm="side">Move to side panel</button><button class="act tmb" data-tm="keep">${t.keep ? "Let this site sleep again" : "Never sleep this site"}</button>` : ""}
         ${S.split === t.id ? `<button class="act tmb" data-tm="splitoff">Close split view</button>`
           : t.active ? (S.split ? `<button class="act tmb" data-tm="splitoff">Close split view</button>` : `<small class="dim">To split: right-click another tab.</small>`)
@@ -1631,6 +1638,7 @@
         if (k === "pin") post({ cmd: "tab_pin", id: tabMenuId, pinned: !(t && t.pinned) });
         else if (k === "mute") post({ cmd: "tab_mute", id: tabMenuId });
         else if (k === "dup") post({ cmd: "tab_dup", id: tabMenuId });
+        else if (k === "win") { post({ cmd: "tab_window", id: tabMenuId }); closeCtx("tabmenu"); }
         else if (k === "side") { post({ cmd: "tab_to_side", id: tabMenuId }); closeCtx("tabmenu"); }
         else if (k === "keep") post({ cmd: "awake_toggle", host: hostOf(t.url) });
         else if (k === "split") post({ cmd: "split_with", id: tabMenuId });
@@ -1838,7 +1846,7 @@
   }
 
   // ---- command palette (Ctrl+K) ----
-  const CMDS = [["themes", "Themes and animations"], ["mute_all", "Mute or unmute all tabs"], ["print", "Print or save as PDF"], ["reading", "Reading list"], ["reading_add", "Add this page to the reading list"], ["notes", "Fer Notes"], ["screenshot_area", "Screenshot an area"], ["scripts", "Page scripts"], ["tab_search", "Search open tabs"], ["workspaces", "Workspaces"], ["sitedata", "Site settings"], ["newtab", "New tab"], ["private_tab", "New private tab"], ["reopen", "Reopen closed tab"], ["home", "Go home (Fer Corner)"],
+  const CMDS = [["themes", "Themes and animations"], ["mute_all", "Mute or unmute all tabs"], ["print", "Print or save as PDF"], ["reading", "Reading list"], ["reading_add", "Add this page to the reading list"], ["notes", "Fer Notes"], ["screenshot_area", "Screenshot an area"], ["scripts", "Page scripts"], ["tab_search", "Search open tabs"], ["workspaces", "Workspaces"], ["sitedata", "Site settings"], ["newtab", "New tab"], ["new_window", "New window"], ["private_tab", "New private tab"], ["reopen", "Reopen closed tab"], ["home", "Go home (Fer Corner)"],
     ["bookmark", "Bookmark this page"], ["history", "History"], ["downloads", "Downloads"], ["bookmarks", "Bookmarks"], ["settings", "Settings"],
     ["privacy", "Privacy and security"], ["control", "Fer Control"], ["cleaner", "Fer Cleaner"], ["passwords", "Passwords"], ["sites", "Sidebar sites"],
     ["reader", "Reader mode"], ["dark", "Dark mode for this site"], ["screenshot", "Take a screenshot"], ["split", "Split view on/off"],
@@ -1955,7 +1963,7 @@
       { l: "Fer Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
     const n = news();
     return [
-      { l: "New tab", k: "Ctrl+T", run: act("newtab") }, { l: "New private tab", k: "Ctrl+Shift+N", run: act("private_tab") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }, { sep: 1 },
+      { l: "New tab", k: "Ctrl+T", run: act("newtab") }, { l: "New window", k: "Ctrl+N", run: act("new_window") }, { l: "New private tab", k: "Ctrl+Shift+N", run: act("private_tab") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }, { sep: 1 },
       { zoom: z }, { l: "Find in page", k: "Ctrl+F", run: act("find") }, sub("This page", "page"), { sep: 1 },
       { l: "History", k: "Ctrl+H", run: pnl("history") }, { l: "Downloads", k: "Ctrl+J", d: n.downloads, run: pnl("downloads") }, { l: "Bookmarks", run: pnl("bookmarks") }, { l: "Passwords", d: n.passwords, run: pnl("passwords") }, { sep: 1 },
       { l: "Fer Control", run: pnl("control") }, { l: "Fer Cleaner", run: pnl("cleaner") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"), { sep: 1 },

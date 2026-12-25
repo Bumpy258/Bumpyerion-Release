@@ -294,6 +294,15 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - **Back and Forward** ask the web engine (`can_go`). The page's own `navigation.canGoBack` only knows its own site, so the buttons went grey after changing sites.
 - `tests/windows/back_forward.ps1` checks both on GitHub.
 
+## v0.2.0.23: several windows
+
+- All windows run in one program and share settings, passwords, history and downloads. `Win` holds what each window has for itself (tabs, panels, menu, toolbar); `App::enter` swaps one window's parts into `App`, so all other code works on "the" window as before.
+- Every event carries the window it came from (`Events`). Events about a page go to the window that has the page **now** (`window_of`). `settle` runs after each event: it opens and closes windows and refreshes the other ones.
+- Something that must reach all windows needs `each_window`. A new per-window field must be added to `Win`, to `swap!` and to `open_window`.
+- On Windows a page moves live (`move_view`). On Linux it loads again in the new window.
+- `session.json` keeps extra windows in `more`; older versions only see the first window.
+- `tests/windows/tab_windows.ps1` drags tabs with a real mouse on GitHub.
+
 ## Releases
 
 GitHub Actions also starts Ferrox on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

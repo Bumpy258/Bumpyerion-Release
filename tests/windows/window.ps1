@@ -15,6 +15,25 @@ public class W {
     P p = new P(); p.X = x; p.Y = y; ClientToScreen(h, ref p); SetForegroundWindow(h); SetCursorPos(p.X, p.Y);
     System.Threading.Thread.Sleep(300); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
   }
+  [DllImport("user32.dll")] static extern bool EnumWindows(CB cb, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr a, IntPtr b);
+  delegate bool CB(IntPtr h, IntPtr l);
+  // The windows of a program, the one in front first.
+  public static IntPtr[] Windows(int pid) {
+    var l = new List<IntPtr>();
+    EnumWindows((h, x) => { uint p; GetWindowThreadProcessId(h, out p); var s = new System.Text.StringBuilder(99); GetWindowText(h, s, 99); if (p == pid && IsWindowVisible(h) && s.ToString() == "Ferrox") l.Add(h); return true; }, IntPtr.Zero);
+    return l.ToArray();
+  }
+  // Drag with the mouse from a point in one window to a point in another (or the same) one.
+  public static void Drag(IntPtr a, int x, int y, IntPtr b, int tx, int ty) {
+    P p = new P(); p.X = x; p.Y = y; ClientToScreen(a, ref p); P q = new P(); q.X = tx; q.Y = ty; ClientToScreen(b, ref q);
+    SetForegroundWindow(a); System.Threading.Thread.Sleep(400); SetCursorPos(p.X, p.Y); System.Threading.Thread.Sleep(300); mouse_event(2, 0, 0, 0, IntPtr.Zero);
+    for (int i = 1; i <= 20; i++) { SetCursorPos(p.X + (q.X - p.X) * i / 20, p.Y + (q.Y - p.Y) * i / 20); mouse_event(1, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); }
+    System.Threading.Thread.Sleep(400); mouse_event(4, 0, 0, 0, IntPtr.Zero);
+  }
   // Visible windows inside h, front to back, as "width x height".
   public static string[] Order(IntPtr h) {
     var l = new List<string>();

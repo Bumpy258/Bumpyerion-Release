@@ -1,4 +1,9 @@
 [
+  { "v": "0.2.0.23", "date": "December 25, 2026", "items": [
+    ["new", "🪟", "Tabs in their own window", "Drag a tab down or out of Ferrox and let go. Drag it onto another Ferrox window's tab bar to join it."],
+    ["new", "➕", "New window", "Press Ctrl+N, or right-click a tab and pick Move to new window. All windows share your logins, bookmarks and downloads."],
+    ["better", "💾", "All windows come back", "Ferrox reopens every window with its tabs when you start it again."]
+  ] },
   { "v": "0.2.0.22", "date": "December 24, 2026", "items": [
     ["new", "📁", "Choose where downloads go", "Pick a folder, on any drive, or let Ferrox ask for each file.", "settings:Browsing"],
     ["fixed", "↩️", "Back and Forward remember every site", "They went grey after jumping from one site to another, for example with a sidebar button."]

@@ -165,6 +165,9 @@ impl Default for SessionTab {
 pub struct Session {
     pub tabs: Vec<SessionTab>,
     pub active: usize,
+    /// More windows, when there were several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Session>,
 }
 
 pub fn now_secs() -> u64 {

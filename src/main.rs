@@ -36,7 +36,7 @@ use store::{Bookmark, HistoryItem, Session, SessionTab};
 use vault::Vault;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder};
 use wry::dpi::{LogicalPosition, LogicalSize as WLogicalSize};
 use wry::{
@@ -701,6 +701,7 @@ const TAB_SCRIPT: &str = r#"
     if (c && !e.shiftKey && !e.altKey) {
       switch (e.key.toLowerCase()) {
         case "t": k = "newtab"; break;
+        case "n": k = "new_window"; break;
         case "w": k = "close"; break;
         case "l": k = "focus_url"; break;
         case "f": k = "find"; break;
@@ -890,7 +891,7 @@ enum UserEvent {
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
     Load(u32, String),
     /// A tab asked to open a new window (target=_blank / window.open).
-    OpenUrl(String),
+    OpenUrl(u32, String),
     /// A download started: (source url, destination path).
     /// A folder was picked: for this download, or (None) for all of them.
     Folder(Option<u32>, PathBuf),
@@ -943,13 +944,42 @@ enum UserEvent {
     Blocklist(bool, bool),
 }
 
+impl UserEvent {
+    /// The tab or side panel this is about. It can have moved to another window since.
+    fn page(&self) -> Option<u32> {
+        use UserEvent::*;
+        match self {
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// From a window's own toolbar, menu or pop-up: means nothing once that window is gone.
+    fn from_ui(&self) -> bool {
+        use UserEvent::*;
+        matches!(self, Ipc(_) | MenuMsg(_) | HeadMsg(_) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
+    }
+}
+
+/// Sends events, marked with the window they come from. 0: no window in particular.
+#[derive(Clone)]
+struct Events {
+    proxy: EventLoopProxy<(u32, UserEvent)>,
+    win: u32,
+}
+
+impl Events {
+    fn send_event(&self, e: UserEvent) -> Result<(), ()> {
+        self.proxy.send_event((self.win, e)).map_err(|_| ())
+    }
+}
+
 /// Watches the real Windows foreground window, so an unpinned panel closes when you switch to
 /// another app, and every view is re-synced when you come back.
 #[cfg(windows)]
 mod fgwatch {
-    use super::UserEvent;
+    use super::{Events, UserEvent};
     use std::time::Duration;
-    use tao::event_loop::EventLoopProxy;
 
     #[link(name = "user32")]
     extern "system" {
@@ -969,7 +999,7 @@ mod fgwatch {
         }
     }
 
-    pub fn spawn(tx: EventLoopProxy<UserEvent>) {
+    pub fn spawn(tx: Events) {
         std::thread::spawn(move || {
             let mut was_ours = true;
             loop {
@@ -1227,7 +1257,7 @@ struct App {
     chrome: WebView,
     proxy_port: u16,
     proxy: Arc<ProxyState>,
-    events: EventLoopProxy<UserEvent>,
+    events: Events,
     settings: Settings,
     monitor: Monitor,
     stats: Stats,
@@ -1319,6 +1349,59 @@ struct App {
     closed: Vec<ClosedTab>,
     /// The tab shown in the right half of a split view.
     split: Option<u32>,
+    /// Which window's parts are in here now.
+    wid: u32,
+    /// The other windows.
+    others: Vec<Win>,
+    next_wid: u32,
+    /// The window used last: links from other programs and pop-ups go there.
+    front: u32,
+    /// Windows to open and to close once the current event is done.
+    want: Vec<WantWindow>,
+    closing: Vec<u32>,
+    /// Something changed that the other windows may show too.
+    stale: std::cell::Cell<bool>,
+}
+
+/// The parts of `App` that every window has for itself. `App` holds those of one window at a time;
+/// `App::enter` swaps in another window's. Everything else (settings, passwords, downloads...) is shared.
+/// The views come before the window, so they are gone when it closes.
+struct Win {
+    wid: u32,
+    tabs: Vec<Tab>,
+    side: Option<SideState>,
+    kept: Vec<SideState>,
+    toast_view: Option<WebView>,
+    menu_view: Option<WebView>,
+    shot_view: Option<WebView>,
+    panel_view: Option<WebView>,
+    head_view: Option<WebView>,
+    chrome: WebView,
+    window: Window,
+    events: Events,
+    active: Option<u32>,
+    split: Option<u32>,
+    mru: Vec<u32>,
+    cyc: Option<Cycle>,
+    cycling: bool,
+    panel_open: bool,
+    panel_name: String,
+    panel_local: bool,
+    menu_at: Option<(f64, f64, f64, f64)>,
+    toast_act: Option<alerts::Go>,
+    status: String,
+    status_ttl: u32,
+    focused: String,
+    hold: bool,
+}
+
+/// A window to open: with this tab, or these saved tabs, or a start page.
+#[derive(Default)]
+struct WantWindow {
+    tab: Option<Tab>,
+    session: Option<Session>,
+    /// Where the mouse let go of the tab.
+    at: Option<(i32, i32)>,
 }
 
 struct ClosedTab {
@@ -1352,6 +1435,238 @@ struct Pending {
 }
 
 impl App {
+    // ---- windows --------------------------------------------------------
+
+    /// Make this window the one `App` works on. False when there is no such window.
+    fn enter(&mut self, wid: u32) -> bool {
+        if self.wid == wid {
+            return true;
+        }
+        let mut others = std::mem::take(&mut self.others);
+        let found = others.iter_mut().find(|w| w.wid == wid);
+        let ok = found.is_some();
+        if let Some(w) = found {
+            macro_rules! swap {
+                ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
+            }
+            swap!(wid tabs side kept toast_view menu_view shot_view panel_view head_view chrome window events active split mru cyc cycling
+                panel_open panel_name panel_local menu_at toast_act status status_ttl focused hold);
+        }
+        self.others = others;
+        ok
+    }
+
+    /// Do something in every window, and end up in the same one.
+    fn each_window(&mut self, mut f: impl FnMut(&mut App)) {
+        let now = self.wid;
+        let rest: Vec<u32> = self.others.iter().map(|w| w.wid).collect();
+        f(self);
+        for w in rest {
+            if self.enter(w) {
+                f(self);
+            }
+        }
+        self.enter(now);
+    }
+
+    /// The window that has this tab or side panel.
+    fn window_of(&self, page: u32) -> Option<u32> {
+        let has = |tabs: &[Tab], side: &Option<SideState>, kept: &[SideState]| {
+            tabs.iter().any(|t| t.id == page) || side.iter().chain(kept).any(|s| s.id == page)
+        };
+        if has(&self.tabs, &self.side, &self.kept) {
+            return Some(self.wid);
+        }
+        self.others.iter().find(|w| has(&w.tabs, &w.side, &w.kept)).map(|w| w.wid)
+    }
+
+    fn window_by_id(&self, id: tao::window::WindowId) -> Option<u32> {
+        if self.window.id() == id {
+            return Some(self.wid);
+        }
+        self.others.iter().find(|w| w.window.id() == id).map(|w| w.wid)
+    }
+
+    /// Take a tab out of this window, page and all.
+    fn take_tab(&mut self, id: u32) -> Option<Tab> {
+        let idx = self.tabs.iter().position(|t| t.id == id)?;
+        let mut t = self.tabs.remove(idx);
+        t.from = None;
+        t.group = 0;
+        t.pinned = false;
+        self.mru.retain(|x| *x != id);
+        if self.split == Some(id) {
+            self.split = None;
+            self.relayout();
+        }
+        if self.tabs.is_empty() {
+            self.active = None;
+            self.closing.push(self.wid);
+        } else if self.active == Some(id) {
+            self.active = None;
+            let next = self.tabs[idx.min(self.tabs.len() - 1)].id;
+            self.activate(next);
+        } else {
+            self.push_state();
+        }
+        Some(t)
+    }
+
+    /// Put a tab from another window into this one. The page keeps running where the system allows it.
+    fn put_tab(&mut self, mut t: Tab) {
+        if t.view.as_ref().map_or(false, |v| !move_view(v, &self.window)) {
+            t.view = None; // it loads again when it is shown
+        }
+        let id = t.id;
+        self.tabs.push(t);
+        self.relayout();
+        self.activate(id);
+        self.window.set_focus();
+        self.front = self.wid;
+    }
+
+    /// A tab was let go outside the tab bar: join the window under the mouse, or open a new one.
+    fn tab_out(&mut self, id: u32) {
+        let Ok(at) = self.window.cursor_position() else { return };
+        let bar = self.top_h();
+        // This window is in front: whatever is behind it doesn't count.
+        let own = self.window.outer_position().map_or(false, |p| {
+            let s = self.window.outer_size();
+            let (x, y) = (at.x - p.x as f64, at.y - p.y as f64);
+            x >= 0.0 && x < s.width as f64 && y >= 0.0 && y < s.height as f64
+        });
+        let over = self.others.iter().filter(|_| !own).find(|w| {
+            let (Ok(p), s) = (w.window.inner_position(), w.window.inner_size()) else { return false };
+            let (x, y) = (at.x - p.x as f64, at.y - p.y as f64);
+            x >= 0.0 && x < s.width as f64 && y >= -40.0 * w.window.scale_factor() && y < bar * w.window.scale_factor() && !w.window.is_minimized()
+        });
+        if let Some(to) = over.map(|w| w.wid) {
+            if let Some(t) = self.take_tab(id) {
+                self.enter(to);
+                self.put_tab(t);
+            }
+        } else {
+            self.tab_to_window(id, Some((at.x as i32, at.y as i32)));
+        }
+    }
+
+    fn tab_to_window(&mut self, id: u32, at: Option<(i32, i32)>) {
+        if self.tabs.len() == 1 {
+            // The only tab: the window itself moves.
+            if let Some((x, y)) = at {
+                self.window.set_outer_position(place_for((x, y), self.window.scale_factor()));
+            }
+            return;
+        }
+        if let Some(tab) = self.take_tab(id) {
+            self.want.push(WantWindow { tab: Some(tab), session: None, at });
+        }
+    }
+
+    fn open_window(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>, want: WantWindow) {
+        let size = self.window.inner_size();
+        let mut b = WindowBuilder::new().with_title("Ferrox").with_inner_size(size).with_min_inner_size(LogicalSize::new(640.0, 400.0));
+        if let Some(at) = want.at {
+            b = b.with_position(place_for(at, self.window.scale_factor()));
+        } else if let Ok(p) = self.window.outer_position() {
+            b = b.with_position(tao::dpi::PhysicalPosition::new(p.x + 40, p.y + 40));
+        }
+        let wid = self.next_wid;
+        let events = Events { proxy: self.events.proxy.clone(), win: wid };
+        let made = b.build(target).ok().and_then(|w| build_chrome(&w, self.ext, self.proxy_port, events.clone()).ok().map(|c| (w, c)));
+        let Some((window, chrome)) = made else {
+            self.set_status("Couldn't open a new window");
+            if let Some(t) = want.tab {
+                self.put_tab(t);
+            }
+            self.push_state();
+            return;
+        };
+        self.next_wid += 1;
+        set_icon(&window, self.settings.look.as_ref());
+        self.others.push(Win {
+            wid,
+            tabs: Vec::new(),
+            side: None,
+            kept: Vec::new(),
+            toast_view: None,
+            menu_view: None,
+            shot_view: None,
+            panel_view: None,
+            head_view: None,
+            chrome,
+            window,
+            events,
+            active: None,
+            split: None,
+            mru: Vec::new(),
+            cyc: None,
+            cycling: false,
+            panel_open: false,
+            panel_name: String::new(),
+            panel_local: false,
+            menu_at: None,
+            toast_act: None,
+            status: String::new(),
+            status_ttl: 0,
+            focused: String::new(),
+            hold: self.hold,
+        });
+        self.enter(wid);
+        match (want.tab, want.session) {
+            (Some(t), _) => self.put_tab(t),
+            (None, Some(s)) => self.restore(&s),
+            _ => self.new_tab(""),
+        }
+        self.front = wid;
+        self.window.set_focus();
+    }
+
+    /// Close one of several windows. Its tabs can be reopened with Ctrl+Shift+T.
+    fn close_window(&mut self, wid: u32) {
+        if self.others.is_empty() || !self.enter(wid) {
+            return;
+        }
+        for t in self.tabs.iter().filter(|t| !t.private && is_real_url(&t.url)) {
+            self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group });
+        }
+        let extra = self.closed.len().saturating_sub(20);
+        self.closed.drain(..extra);
+        let next = self.others.iter().find(|w| w.wid == self.front).or(self.others.last()).map(|w| w.wid);
+        if let Some(next) = next {
+            self.enter(next);
+            // Hidden pages of running downloads must outlive the window they started in.
+            for (_, v) in &self.parked {
+                move_view(v, &self.window);
+            }
+            self.others.retain(|w| w.wid != wid);
+            self.front = next;
+            self.restack();
+            self.push_state();
+        }
+    }
+
+    /// After every event: open and close windows, and show changes everywhere.
+    fn settle(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>) {
+        if !self.locked {
+            for w in std::mem::take(&mut self.want) {
+                self.open_window(target, w);
+            }
+        }
+        for w in std::mem::take(&mut self.closing) {
+            self.close_window(w);
+        }
+        if self.stale.take() && !self.others.is_empty() {
+            let (now, rest) = (self.wid, self.others.iter().map(|w| w.wid).collect::<Vec<_>>());
+            for w in rest {
+                self.enter(w);
+                self.push_state();
+            }
+            self.enter(now);
+            self.stale.set(false);
+        }
+    }
+
     // ---- layout ---------------------------------------------------------
 
     fn top_h(&self) -> f64 {
@@ -1782,7 +2097,7 @@ impl App {
                 }
                 // Blank windows (e.g. a Document PiP request) must not become empty tabs.
                 if !is_blank(&u) {
-                    let _ = ev_new.send_event(UserEvent::OpenUrl(u));
+                    let _ = ev_new.send_event(UserEvent::OpenUrl(id, u));
                 }
                 NewWindowResponse::Deny
             });
@@ -1796,7 +2111,7 @@ impl App {
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
-            linux_popups(&wry::WebViewExtUnix::webview(v), ev_new);
+            linux_popups(&wry::WebViewExtUnix::webview(v), id, ev_new);
         }
         self.restack(); // a new page starts out in front of everything
         built
@@ -1923,10 +2238,12 @@ impl App {
                 return;
             }
         }
-        if self.tabs.is_empty() {
+        if !self.tabs.is_empty() {
+            self.push_state();
+        } else if self.others.is_empty() {
             self.new_tab("");
         } else {
-            self.push_state();
+            self.closing.push(self.wid);
         }
     }
 
@@ -2068,6 +2385,7 @@ impl App {
                 self.open_tab("", true);
                 self.chrome_cmd("focus_url");
             }
+            "new_window" if !self.locked => self.want.push(WantWindow::default()),
             "lock_app" => self.lock_app(),
             "reopen" => self.reopen_closed(),
             "home" => self.navigate(""),
@@ -2428,8 +2746,10 @@ impl App {
     /// Tell open start pages which games are followed.
     fn push_followed(&self) {
         let js = format!("window.__followed && window.__followed({})", serde_json::json!(self.alerts.games));
-        for v in self.tabs.iter().filter(|t| t.url.is_empty()).filter_map(|t| t.view.as_ref()) {
-            let _ = v.evaluate_script(&js);
+        for t in self.tabs.iter().chain(self.others.iter().flat_map(|w| &w.tabs)).filter(|t| t.url.is_empty()) {
+            if let Some(v) = &t.view {
+                let _ = v.evaluate_script(&js);
+            }
         }
     }
 
@@ -2962,8 +3282,11 @@ impl App {
                 self.games = steam::games();
             }
             let name = self.games.iter().find(|g| g.id == id).map_or("a Steam game".to_string(), |g| g.name.clone());
-            let ids: Vec<u32> = self.tabs.iter().filter(|t| !self.keeps_awake(&t.url)).map(|t| t.id).collect();
-            let slept = ids.into_iter().filter(|t| self.hibernate(*t)).count();
+            let mut slept = 0;
+            self.each_window(|a| {
+                let ids: Vec<u32> = a.tabs.iter().filter(|t| !a.keeps_awake(&t.url)).map(|t| t.id).collect();
+                slept += ids.into_iter().filter(|t| a.hibernate(*t)).count();
+            });
             self.toast_view = None;
             self.set_status(format!("Game mode: {name}. {slept} tab(s) put to sleep"));
             self.game = Some((id, name));
@@ -3135,16 +3458,18 @@ impl App {
         }
         self.vault.lock();
         self.locked = true;
-        self.panel_view = None;
-        self.panel_open = false;
-        for t in &self.tabs {
-            if let Some(v) = &t.view {
-                let _ = v.set_visible(false);
+        self.each_window(|a| {
+            a.panel_view = None;
+            a.panel_open = false;
+            for t in &a.tabs {
+                if let Some(v) = &t.view {
+                    let _ = v.set_visible(false);
+                }
             }
-        }
-        if let Some(s) = &self.side {
-            let _ = s.view.set_visible(false);
-        }
+            if let Some(s) = &a.side {
+                let _ = s.view.set_visible(false);
+            }
+        });
         self.push_state();
     }
 
@@ -3157,12 +3482,15 @@ impl App {
             } else {
                 self.new_tab("");
             }
-        } else if let Some(id) = self.active {
-            self.activate(id);
         }
-        if let Some(s) = &self.side {
-            let _ = s.view.set_visible(true);
-        }
+        self.each_window(|a| {
+            if let Some(id) = a.active {
+                a.activate(id);
+            }
+            if let Some(s) = &a.side {
+                let _ = s.view.set_visible(true);
+            }
+        });
     }
 
     // ---- passwords ---------------------------------------------------------
@@ -3296,14 +3624,26 @@ impl App {
                 .active
                 .and_then(|id| kept.iter().position(|t| t.id == id))
                 .unwrap_or(0),
+            more: Vec::new(),
         }
+    }
+
+    /// The tabs of all windows. The first window is where older versions look, the rest is in `more`.
+    fn full_session(&mut self) -> Session {
+        let mut all = Vec::new();
+        self.each_window(|a| all.push((a.wid, a.current_session())));
+        all.sort_by_key(|w| w.0);
+        let mut all = all.into_iter().map(|w| w.1).filter(|s| !s.tabs.is_empty());
+        let mut first = all.next().unwrap_or_default();
+        first.more = all.collect();
+        first
     }
 
     fn save_session_if_changed(&mut self) {
         if self.locked || self.tabs.is_empty() {
             return;
         }
-        let s = self.current_session();
+        let s = self.full_session();
         if s != self.saved_session {
             store::save_json("session.json", &s);
             self.saved_session = s;
@@ -3312,6 +3652,7 @@ impl App {
 
     /// Reopen last time's tabs. Only the active one is loaded; the rest wait asleep.
     fn restore(&mut self, session: &Session) {
+        self.want.extend(session.more.iter().take(20).map(|s| WantWindow { session: Some(s.clone()), ..Default::default() }));
         let mut active_id = None;
         for (i, st) in session.tabs.iter().enumerate() {
             let is_active = i == session.active;
@@ -3448,6 +3789,7 @@ impl App {
     }
 
     fn push_state(&self) {
+        self.stale.set(true);
         self.push_head();
         let js = format!("window.ferrox && window.ferrox.state({});", self.state_value());
         self.ui_eval(&js);
@@ -4183,6 +4525,16 @@ impl App {
                     }
                 }
             }
+            "tab_out" => {
+                if let Some(id) = id {
+                    self.tab_out(id);
+                }
+            }
+            "tab_window" => {
+                if let Some(id) = id {
+                    self.tab_to_window(id, None);
+                }
+            }
             "tab_move" => {
                 // Reorder a tab: put it in front of tab `before` (0 = at the end).
                 if let Some(id) = id {
@@ -4233,7 +4585,7 @@ impl App {
                         self.active = None;
                         self.split = None;
                     }
-                    self.restore(&Session { tabs: w.tabs, active: 0 });
+                    self.restore(&Session { tabs: w.tabs, active: 0, more: Vec::new() });
                     self.relayout();
                 }
             }
@@ -4872,12 +5224,15 @@ impl App {
                     s.ai_daily_cap = v.min(10_000);
                 }
                 self.apply_settings();
-                self.relayout();
+                let look = msg.get("look").is_some() || msg.get("motion").is_some();
+                self.each_window(|a| {
+                    a.relayout();
+                    if look {
+                        a.push_theme();
+                        set_icon(&a.window, a.settings.look.as_ref());
+                    }
+                });
                 self.push_state();
-                if msg.get("look").is_some() || msg.get("motion").is_some() {
-                    self.push_theme();
-                    set_icon(&self.window, self.settings.look.as_ref());
-                }
             }
             "sleep_others" => {
                 let mut n = 0;
@@ -5098,9 +5453,51 @@ impl App {
         changed
     }
 
+    /// The part of the tick that each window has for itself. True when something changed.
+    fn tick_window(&mut self) -> bool {
+        self.update_hold();
+        let mut changed = false;
+        if self.cyc.as_ref().map_or(false, |c| c.last.elapsed() >= Duration::from_millis(1400)) {
+            self.cyc = None;
+            if let Some(a) = self.active {
+                self.mru.retain(|x| *x != a);
+                self.mru.insert(0, a);
+            }
+        }
+        if self.status_ttl > 0 {
+            self.status_ttl -= 1;
+            if self.status_ttl == 0 {
+                self.status.clear();
+                changed = true;
+            }
+        }
+
+        // Hot-tabs-killer style idle sleeper.
+        let idle = self.settings.idle_minutes;
+        if idle > 0 {
+            let limit = Duration::from_secs(idle * 60);
+            let before = self.kept.len();
+            self.kept.retain(|k| k.hidden_at.elapsed() <= limit);
+            if self.kept.len() != before {
+                changed = true;
+            }
+            let stale: Vec<u32> = self
+                .tabs
+                .iter()
+                .filter(|t| !t.hibernated() && !t.audible && !self.keeps_awake(&t.url) && Some(t.id) != self.active && Some(t.id) != self.split && t.last_active.elapsed() > limit)
+                .map(|t| t.id)
+                .collect();
+            for id in stale {
+                if self.hibernate(id) {
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     fn on_tick(&mut self) {
         self.ticks += 1;
-        self.update_hold();
         // Shortly after starting, then every four hours.
         if self.ticks % (4 * 3600) == 12 && self.settings.update_mode != "off" && self.game.is_none() {
             self.update_check(false, false);
@@ -5135,23 +5532,9 @@ impl App {
         if self.settings.habits {
             self.habit_flush();
         }
-        if self.cyc.as_ref().map_or(false, |c| c.last.elapsed() >= Duration::from_millis(1400)) {
-            self.cyc = None;
-            if let Some(a) = self.active {
-                self.mru.retain(|x| *x != a);
-                self.mru.insert(0, a);
-            }
-        }
         self.settings.roll_ai_day(store::now_secs());
         let mut changed = false;
-
-        if self.status_ttl > 0 {
-            self.status_ttl -= 1;
-            if self.status_ttl == 0 {
-                self.status.clear();
-                changed = true;
-            }
-        }
+        self.each_window(|a| changed |= a.tick_window());
 
         // Scanning every process is the costly part; only do it when someone
         // is looking at the numbers or the RAM limiter needs them.
@@ -5173,7 +5556,7 @@ impl App {
                 self.kept.remove(0);
                 self.limiter_cooldown = 4;
                 self.set_status(format!("RAM limit ({cap} MB) hit - unloaded a kept side panel"));
-            } else if self.hibernate_lru() {
+            } else if { let mut slept = false; self.each_window(|a| slept = slept || a.hibernate_lru()); slept } {
                 self.limiter_cooldown = 4;
                 self.set_status(format!("RAM limit ({cap} MB) hit - put a tab to sleep"));
             } else {
@@ -5181,28 +5564,6 @@ impl App {
                 self.set_status(format!("Over RAM limit ({cap} MB) but no tabs left to sleep"));
             }
             changed = true;
-        }
-
-        // Hot-tabs-killer style idle sleeper.
-        let idle = self.settings.idle_minutes;
-        if idle > 0 {
-            let limit = Duration::from_secs(idle * 60);
-            let before = self.kept.len();
-            self.kept.retain(|k| k.hidden_at.elapsed() <= limit);
-            if self.kept.len() != before {
-                changed = true;
-            }
-            let stale: Vec<u32> = self
-                .tabs
-                .iter()
-                .filter(|t| !t.hibernated() && !t.audible && !self.keeps_awake(&t.url) && Some(t.id) != self.active && Some(t.id) != self.split && t.last_active.elapsed() > limit)
-                .map(|t| t.id)
-                .collect();
-            for id in stale {
-                if self.hibernate(id) {
-                    changed = true;
-                }
-            }
         }
 
         // Password vault: lock when idle, and drop stale save prompts.
@@ -5439,14 +5800,14 @@ fn input_just_now() -> bool {
 /// Linux: the same as `is_popup`, but WebKit only tells what kind of window it is once it is ready.
 /// Popups get a small window with the address on top; everything else is handed over to a tab.
 #[cfg(target_os = "linux")]
-fn linux_popups(page: &webkit2gtk::WebView, ev: EventLoopProxy<UserEvent>) {
+fn linux_popups(page: &webkit2gtk::WebView, id: u32, ev: Events) {
     use gtk::prelude::*;
     use webkit2gtk::{NavigationType, URIRequestExt, WebViewExt, WindowPropertiesExt};
     page.connect_create(move |page, action| {
         let url = action.request().and_then(|r| r.uri()).map(|u| u.to_string()).unwrap_or_default();
         if action.navigation_type() == NavigationType::LinkClicked {
             if !is_blank(&url) {
-                let _ = ev.send_event(UserEvent::OpenUrl(url));
+                let _ = ev.send_event(UserEvent::OpenUrl(id, url));
             }
             return None;
         }
@@ -5457,7 +5818,7 @@ fn linux_popups(page: &webkit2gtk::WebView, ev: EventLoopProxy<UserEvent>) {
         if let Some(s) = WebViewExt::settings(page) {
             view.set_settings(&s);
         }
-        linux_popups(&view, ev.clone());
+        linux_popups(&view, id, ev.clone());
         let win = gtk::Window::new(gtk::WindowType::Toplevel);
         let address = gtk::Label::new(None);
         address.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -5479,7 +5840,7 @@ fn linux_popups(page: &webkit2gtk::WebView, ev: EventLoopProxy<UserEvent>) {
             if w <= 0 || (w, h) == own {
                 win.close();
                 if !is_blank(&url) {
-                    let _ = ev.send_event(UserEvent::OpenUrl(url.clone()));
+                    let _ = ev.send_event(UserEvent::OpenUrl(id, url.clone()));
                 }
                 return;
             }
@@ -5701,7 +6062,7 @@ fn forward_to_running(url: &str) -> bool {
 }
 
 /// Listen for links from later launches (loopback only; one line, web addresses only).
-fn listen_for_links(events: tao::event_loop::EventLoopProxy<UserEvent>) {
+fn listen_for_links(events: Events) {
     use std::io::{BufRead, BufReader, Read, Write};
     let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", IPC_PORT)) else { return };
     std::thread::spawn(move || {
@@ -5773,6 +6134,43 @@ fn new_view<'a>(ext: bool) -> WebViewBuilder<'a> {
     }
 }
 
+/// The toolbar, tabs and sidebar of a window.
+fn build_chrome(window: &Window, ext: bool, proxy_port: u16, events: Events) -> wry::Result<WebView> {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let b = new_view(ext);
+    #[cfg(windows)]
+    let b = {
+        use wry::WebViewBuilderExtWindows;
+        if ext { b.with_extensions_path(store::config_dir().join("extensions")) } else { b }
+    };
+    b.with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: WLogicalSize::new(size.width, size.height).into() })
+        // Same proxy config as the tabs, so WebView2 can share one browser process.
+        .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: proxy_port.to_string() }))
+        .with_html(ui_html())
+        .with_ipc_handler(move |req| {
+            let _ = events.send_event(UserEvent::Ipc(req.body().to_string()));
+        })
+        .build_as_child(window)
+}
+
+/// Where a window goes so that its first tab is under the mouse.
+fn place_for(at: (i32, i32), scale: f64) -> tao::dpi::PhysicalPosition<i32> {
+    tao::dpi::PhysicalPosition::new(at.0 - (130.0 * scale) as i32, (at.1 - (45.0 * scale) as i32).max(0))
+}
+
+/// Move a live page to another window. False: it has to be loaded again there.
+#[cfg(windows)]
+fn move_view(v: &WebView, to: &Window) -> bool {
+    use tao::platform::windows::WindowExtWindows;
+    use wry::WebViewExtWindows;
+    v.reparent(to.hwnd() as isize).is_ok()
+}
+
+#[cfg(not(windows))]
+fn move_view(_v: &WebView, _to: &Window) -> bool {
+    false
+}
+
 fn main() -> wry::Result<()> {
     // The updater runs this to see whether a new version starts on this computer.
     if std::env::args().nth(1).as_deref() == Some("--version") {
@@ -5825,7 +6223,7 @@ fn main() -> wry::Result<()> {
     let proxy_state = ProxyState::new(settings.adblock, settings.net_limit_kbps);
     let proxy_port = proxy::start(proxy_state.clone()).expect("failed to start local proxy");
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let event_loop = EventLoopBuilder::<(u32, UserEvent)>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("Ferrox")
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
@@ -5837,42 +6235,16 @@ fn main() -> wry::Result<()> {
     #[cfg(target_os = "linux")]
     survive_x_errors();
 
-    let events = event_loop.create_proxy();
+    let events = Events { proxy: event_loop.create_proxy(), win: 0 };
     listen_for_links(events.clone());
 
-    let ipc_events = events.clone();
-    let scale = window.scale_factor();
-    let size = window.inner_size().to_logical::<f64>(scale);
-    let make_chrome = |ext: bool| {
-        let ipc_events = ipc_events.clone();
-        let b = new_view(ext);
-        #[cfg(windows)]
-        let b = {
-            use wry::WebViewBuilderExtWindows;
-            if ext { b.with_extensions_path(store::config_dir().join("extensions")) } else { b }
-        };
-        b
-        .with_bounds(Rect {
-            position: LogicalPosition::new(0.0, 0.0).into(),
-            size: WLogicalSize::new(size.width, size.height).into(),
-        })
-        // Same proxy config as the tabs, so WebView2 can share one browser process.
-        .with_proxy_config(ProxyConfig::Http(ProxyEndpoint {
-            host: "127.0.0.1".into(),
-            port: proxy_port.to_string(),
-        }))
-        .with_html(ui_html())
-        .with_ipc_handler(move |req| {
-            let _ = ipc_events.send_event(UserEvent::Ipc(req.body().to_string()));
-        })
-        .build_as_child(&window)
-    };
-    let chrome = make_chrome(ext).or_else(|e| {
+    let own = Events { win: 1, ..events.clone() };
+    let chrome = build_chrome(&window, ext, proxy_port, own.clone()).or_else(|e| {
         if !ext {
             return Err(e);
         }
         ext = false;
-        make_chrome(false)
+        build_chrome(&window, false, proxy_port, own.clone())
     })?;
 
     #[cfg(windows)]
@@ -5926,7 +6298,7 @@ fn main() -> wry::Result<()> {
         chrome,
         proxy_port,
         proxy: proxy_state,
-        events,
+        events: own,
         settings,
         monitor: Monitor::new(),
         stats: Stats::default(),
@@ -6004,6 +6376,13 @@ fn main() -> wry::Result<()> {
         locked,
         closed: Vec::new(),
         split: None,
+        wid: 1,
+        others: Vec::new(),
+        next_wid: 2,
+        front: 1,
+        want: Vec::new(),
+        closing: Vec::new(),
+        stale: std::cell::Cell::new(false),
     };
     app.sync_allow();
     app.load_blocklist(false);
@@ -6028,30 +6407,63 @@ fn main() -> wry::Result<()> {
             {
                 pip = None;
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                app.shutdown();
-                app.finish_update(false);
-                *control_flow = ControlFlow::Exit;
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
+                let Some(w) = app.window_by_id(window_id) else { return };
+                if app.others.is_empty() {
+                    app.shutdown();
+                    app.finish_update(false);
+                    *control_flow = ControlFlow::Exit;
+                } else {
+                    app.close_window(w);
+                    app.settle(target);
+                }
             }
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. }
-            | Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
-                app.relayout();
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
+                if let Some(w) = app.window_by_id(window_id) {
+                    app.front = w;
+                    app.enter(w);
+                    app.focused.clear(); // the keyboard was in another window
+                    #[cfg(target_os = "linux")]
+                    if let Some(id) = app.active.filter(|_| !app.others.is_empty()) {
+                        app.focus_view(&format!("t{id}"));
+                    }
+                }
             }
-            Event::UserEvent(ue) => match ue {
+            Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. }
+            | Event::WindowEvent { window_id, event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                if app.window_by_id(window_id).map_or(false, |w| app.enter(w)) {
+                    app.relayout();
+                }
+            }
+            Event::UserEvent((from, ue)) => {
+                // Work on the window it belongs to: where the page is now, else where it was sent from.
+                let to = ue.page().and_then(|p| app.window_of(p)).unwrap_or(from);
+                if !app.enter(to) {
+                    if ue.from_ui() {
+                        return;
+                    }
+                    let front = app.front;
+                    app.enter(front);
+                }
+                match ue {
                 UserEvent::Ipc(raw) => app.on_ipc(&raw),
                 UserEvent::MenuMsg(raw) => app.on_menu_msg(&raw),
                 UserEvent::HeadMsg(raw) => app.on_head_msg(&raw),
                 // Clicking another app closes an unlocked panel.
                 UserEvent::FgBlur => {
-                    app.close_unpinned_panel();
                     app.away = true;
-                    app.update_hold();
+                    app.each_window(|a| {
+                        a.close_unpinned_panel();
+                        a.update_hold();
+                    });
                 }
                 // Coming back: re-send the state so every view agrees on what is open.
                 UserEvent::FgBack => {
-                    app.resync_after_focus();
                     app.away = false;
-                    app.update_hold();
+                    app.each_window(|a| {
+                        a.resync_after_focus();
+                        a.update_hold();
+                    });
                 }
                 UserEvent::Blocklist(ok, asked) => {
                     if asked {
@@ -6238,7 +6650,7 @@ fn main() -> wry::Result<()> {
                         app.history_dirty = true;
                     }
                 }
-                UserEvent::OpenUrl(url) => app.new_tab(&url),
+                UserEvent::OpenUrl(_, url) => app.new_tab(&url),
                 UserEvent::External(url) => {
                     app.window.set_minimized(false);
                     app.window.set_focus();
@@ -6430,7 +6842,9 @@ fn main() -> wry::Result<()> {
                     *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::Tick => app.on_tick(),
-            },
+                }
+                app.settle(target);
+            }
             _ => {}
         }
     })
@@ -6438,6 +6852,24 @@ fn main() -> wry::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn events_find_their_window() {
+        assert_eq!(UserEvent::OpenUrl(7, String::new()).page(), Some(7));
+        assert_eq!(UserEvent::DlStart(8, String::new(), PathBuf::new(), None).page(), Some(8));
+        assert!(UserEvent::Tick.page().is_none() && !UserEvent::Tick.from_ui() && UserEvent::Ipc(String::new()).from_ui());
+        let p = place_for((500, 20), 1.0);
+        assert!(p.x == 370 && p.y == 0, "never above the screen, or the window can't be grabbed");
+    }
+
+    #[test]
+    fn sessions_of_older_versions() {
+        let one: Session = serde_json::from_str(r#"{"tabs":[{"url":"https://a.com"}],"active":0}"#).unwrap();
+        assert!(one.tabs.len() == 1 && one.more.is_empty());
+        assert!(!serde_json::to_string(&one).unwrap().contains("more"), "one window looks the same as before");
+        let two = Session { more: vec![one.clone()], ..one.clone() };
+        assert_eq!(serde_json::from_str::<Session>(&serde_json::to_string(&two).unwrap()).unwrap(), two);
+    }
+
     #[test]
     fn popups_and_tabs() {
         let g = "https://accounts.google.com/gsi/transform";
