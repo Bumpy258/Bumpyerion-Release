@@ -25,3 +25,16 @@ jobs:
           ./tests/windows/memory.ps1 -exe .\old-ferrox.exe -name before2
           Start-Sleep 5
           ./tests/windows/memory.ps1 -name after2
+  downloads:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download --pattern Ferrox-Setup.exe --output old.exe
+          Start-Process .\old.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          Copy-Item "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe" old-ferrox.exe
+          "--- old"; try { ./tests/windows/close_download.ps1 -exe .\old-ferrox.exe } catch { "RESULT old: $_" }
+          "--- new"; ./tests/windows/close_download.ps1; "RESULT new: fine"

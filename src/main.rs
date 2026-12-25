@@ -885,7 +885,6 @@ fn is_side(id: u32) -> bool {
     id >= SIDE_BASE
 }
 const SIDE_HEAD_H: f64 = 36.0;
-const HANDLE_W: f64 = 6.0;
 /// Gap between the two halves of a split view.
 const SPLIT_GAP: f64 = 4.0;
 
@@ -1092,6 +1091,8 @@ impl Tab {
 
 struct Download {
     id: u32,
+    /// The page it started in. The web engine stops a download when its page goes away.
+    tab: u32,
     url: String,
     name: String,
     path: PathBuf,
@@ -1870,6 +1871,14 @@ impl App {
         }
         let extra = self.closed.len().saturating_sub(20);
         self.closed.drain(..extra);
+        // Before another window is picked: these pages move there if something still downloads.
+        for t in std::mem::take(&mut self.tabs) {
+            self.park(t.id, t.view);
+        }
+        if let Some(s) = self.side.take() {
+            self.park(s.id, Some(s.view));
+        }
+        self.drop_kept(|_, _| false);
         let next = self.others.iter().find(|w| w.wid == self.front).or(self.others.last()).map(|w| w.wid);
         if let Some(next) = next {
             self.enter(next);
@@ -2446,7 +2455,7 @@ impl App {
         let split = self.split;
         for t in &self.tabs {
             if let Some(v) = &t.view {
-                let show = t.id == id || Some(t.id) == split;
+                let show = !self.locked && (t.id == id || Some(t.id) == split);
                 let _ = v.set_visible(show);
                 if t.id == id {
                     let _ = v.set_bounds(self.content_rect());
@@ -2484,9 +2493,32 @@ impl App {
         }
     }
 
+    /// A page that is closed while it still downloads something lives on, hidden and silent, until that is done.
+    fn park(&mut self, id: u32, view: Option<WebView>) {
+        if let Some(v) = view.filter(|_| self.downloads.iter().any(|d| !d.done && d.tab == id)) {
+            let _ = v.set_visible(false);
+            mute_view(&v, true);
+            self.parked.push((id, v));
+        }
+    }
+
+    /// Close kept side panels, except the ones `stay` wants.
+    fn drop_kept(&mut self, stay: impl Fn(usize, &SideState) -> bool) -> bool {
+        let before = self.kept.len();
+        for (i, k) in std::mem::take(&mut self.kept).into_iter().enumerate() {
+            if stay(i, &k) {
+                self.kept.push(k);
+            } else {
+                self.park(k.id, Some(k.view));
+            }
+        }
+        self.kept.len() != before
+    }
+
     fn close_tab(&mut self, id: u32) {
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
-        let t = self.tabs.remove(idx);
+        let mut t = self.tabs.remove(idx);
+        self.park(id, t.view.take());
         if !t.private && is_real_url(&t.url) {
             self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group });
             if self.closed.len() > 20 {
@@ -2551,7 +2583,7 @@ impl App {
         }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             // A private tab can't be put to sleep: its contents would be lost.
-            if t.private || t.audible {
+            if t.private || t.audible || self.downloads.iter().any(|d| !d.done && d.tab == id) {
                 return false;
             }
             if t.view.take().is_some() {
@@ -2632,7 +2664,10 @@ impl App {
     /// One entry point for keyboard shortcuts, from the chrome and from pages.
     /// Only these fixed names are accepted, so a web page can't do more than this.
     fn handle_shortcut(&mut self, key: &str) {
-        if self.settings.habits && !self.locked && key.len() < 30 {
+        if self.locked {
+            return;
+        }
+        if self.settings.habits && key.len() < 30 {
             self.habits.feature(key);
             self.habit_dirty = true;
         }
@@ -2652,7 +2687,7 @@ impl App {
                 self.open_tab("", true);
                 self.chrome_cmd("focus_url");
             }
-            "new_window" if !self.locked => self.want.push(WantWindow::default()),
+            "new_window" => self.want.push(WantWindow::default()),
             "lock_app" => self.lock_app(),
             "reopen" => self.reopen_closed(),
             "home" => self.navigate(""),
@@ -3618,11 +3653,12 @@ impl App {
             if self.settings.keep_sites.contains(&sp.site) {
                 let _ = sp.view.set_visible(false);
                 sp.hidden_at = Instant::now();
-                self.kept.retain(|k| k.site != sp.site);
+                self.drop_kept(|_, k| k.site != sp.site);
                 self.kept.push(sp);
-                if self.kept.len() > 8 {
-                    self.kept.remove(0);
-                }
+                let extra = self.kept.len().saturating_sub(8);
+                self.drop_kept(|i, _| i >= extra);
+            } else {
+                self.park(sp.id, Some(sp.view));
             }
         }
         // Keyboard focus was in the closed panel: give it back to the page.
@@ -3727,9 +3763,17 @@ impl App {
         }
         self.vault.lock();
         self.locked = true;
+        self.ghost_end();
         self.each_window(|a| {
             a.panel_view = None;
             a.panel_open = false;
+            a.close_menu(true);
+            a.shot_view = None;
+            a.toast_view = None;
+            a.toast_act = None;
+            if let Some(h) = &a.head_view {
+                let _ = h.set_visible(false);
+            }
             for t in &a.tabs {
                 if let Some(v) = &t.view {
                     let _ = v.set_visible(false);
@@ -3758,6 +3802,9 @@ impl App {
             }
             if let Some(s) = &a.side {
                 let _ = s.view.set_visible(true);
+            }
+            if let Some(h) = &a.head_view {
+                let _ = h.set_visible(true);
             }
         });
     }
@@ -4584,7 +4631,7 @@ impl App {
                 }
             }
             "side_unload_all" => {
-                self.kept.clear();
+                self.each_window(|a| { a.drop_kept(|_, _| false); });
                 self.set_status("Unloaded all kept side panels");
                 self.push_state();
             }
@@ -4692,7 +4739,7 @@ impl App {
                         self.relayout();
                     }
                     let sites = self.settings.sidebar_sites.clone();
-                    self.kept.retain(|k| sites.iter().any(|x| x.url == k.site));
+                    self.each_window(|a| { a.drop_kept(|_, k| sites.iter().any(|x| x.url == k.site)); });
                     self.apply_settings();
                     self.push_state();
                 }
@@ -5516,12 +5563,10 @@ impl App {
             }
             "sleep_others" => {
                 let mut n = 0;
-                let ids: Vec<u32> = self.tabs.iter().map(|t| t.id).collect();
-                for id in ids {
-                    if self.hibernate(id) {
-                        n += 1;
-                    }
-                }
+                self.each_window(|a| {
+                    let ids: Vec<u32> = a.tabs.iter().map(|t| t.id).collect();
+                    n += ids.into_iter().filter(|id| a.hibernate(*id)).count();
+                });
                 self.set_status(format!("Put {n} background tab(s) to sleep"));
                 self.push_state();
             }
@@ -5597,13 +5642,9 @@ impl App {
     /// "finished" signal never arrived.
     /// A link that only started a download leaves an empty tab: go back to the page it came from.
     /// The page behind it stays, hidden, until the download is done, so that nothing cuts it off.
-    fn leave_empty_tab(&mut self, tab: u32, download: u32) {
-        let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab && !t.shown) else { return };
+    fn leave_empty_tab(&mut self, tab: u32) {
+        let Some(t) = self.tabs.iter().find(|t| t.id == tab && !t.shown) else { return };
         let Some(from) = t.from else { return };
-        if let Some(v) = t.view.take() {
-            let _ = v.set_visible(false);
-            self.parked.push((download, v));
-        }
         let front = self.active == Some(tab);
         self.close_tab(tab);
         self.closed.retain(|c| c.url != self.downloads.last().map_or("", |d| d.url.as_str()));
@@ -5764,11 +5805,7 @@ impl App {
         let idle = self.settings.idle_minutes;
         if idle > 0 {
             let limit = Duration::from_secs(idle * 60);
-            let before = self.kept.len();
-            self.kept.retain(|k| k.hidden_at.elapsed() <= limit);
-            if self.kept.len() != before {
-                changed = true;
-            }
+            changed |= self.drop_kept(|_, k| k.hidden_at.elapsed() <= limit);
             let stale: Vec<u32> = self
                 .tabs
                 .iter()
@@ -5803,7 +5840,7 @@ impl App {
         if self.ext && self.ticks == 10 {
             let _ = std::fs::remove_file(store::config_dir().join("extensions-starting"));
         }
-        let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.id).collect();
+        let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.tab).collect();
         self.parked.retain(|(id, _)| busy.contains(id));
         if self.track_downloads() {
             let done: Vec<u32> = self.downloads.iter().filter(|d| d.done && (d.old.is_some() || d.to.is_some())).map(|d| d.id).collect();
@@ -5841,10 +5878,7 @@ impl App {
         let cap = self.settings.ram_limit_mb;
         if cap > 0 && self.stats.mem_mb > cap && self.limiter_cooldown == 0 {
             let mut freed = false;
-            self.each_window(|a| if !freed && !a.kept.is_empty() {
-                a.kept.remove(0);
-                freed = true;
-            });
+            self.each_window(|a| freed = freed || a.drop_kept(|i, _| i > 0));
             if freed {
                 self.limiter_cooldown = 4;
                 self.set_status(format!("RAM limit ({cap} MB) hit - unloaded a kept side panel"));
@@ -7075,6 +7109,7 @@ fn main() -> wry::Result<()> {
                     let snap = app.proxy.snapshot();
                     app.downloads.push(Download {
                         id,
+                        tab,
                         url,
                         name: name.clone(),
                         path,
@@ -7117,7 +7152,7 @@ fn main() -> wry::Result<()> {
                         });
                     }
                     app.dl_probe_total(id, &fetch_url);
-                    app.leave_empty_tab(tab, id);
+                    app.leave_empty_tab(tab);
                     app.set_status(format!("Downloading {name}"));
                     app.push_state();
                     app.chrome_cmd("downloads");
