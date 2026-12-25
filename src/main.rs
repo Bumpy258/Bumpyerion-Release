@@ -1095,6 +1095,8 @@ impl Tab {
 
 struct Download {
     id: u32,
+    /// The page it started in. Without that page it can't be paused or continued.
+    tab: u32,
     url: String,
     name: String,
     path: PathBuf,
@@ -1880,6 +1882,13 @@ impl App {
         }
         let extra = self.closed.len().saturating_sub(20);
         self.closed.drain(..extra);
+        // Before another window is picked: pages that still download something move there.
+        for t in std::mem::take(&mut self.tabs) {
+            self.park(t.id, t.view);
+        }
+        if let Some(s) = self.side.take() {
+            self.park(s.id, Some(s.view));
+        }
         let next = self.others.iter().find(|w| w.wid == self.front).or(self.others.last()).map(|w| w.wid);
         if let Some(next) = next {
             self.enter(next);
@@ -2504,9 +2513,19 @@ impl App {
         }
     }
 
+    /// A page that is closed while it still downloads something lives on, hidden and silent, until that is done.
+    fn park(&mut self, id: u32, view: Option<WebView>) {
+        if let Some(v) = view.filter(|_| self.downloads.iter().any(|d| !d.done && d.tab == id)) {
+            let _ = v.set_visible(false);
+            mute_view(&v, true);
+            self.parked.push((id, v));
+        }
+    }
+
     fn close_tab(&mut self, id: u32) {
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
-        let t = self.tabs.remove(idx);
+        let mut t = self.tabs.remove(idx);
+        self.park(id, t.view.take());
         if !t.private && is_real_url(&t.url) {
             self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group });
             if self.closed.len() > 20 {
@@ -2571,7 +2590,7 @@ impl App {
         }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             // A private tab can't be put to sleep: its contents would be lost.
-            if t.private || t.audible {
+            if t.private || t.audible || self.downloads.iter().any(|d| !d.done && d.tab == id) {
                 return false;
             }
             if t.view.take().is_some() {
@@ -3675,6 +3694,8 @@ impl App {
                 if self.kept.len() > 8 {
                     self.kept.remove(0);
                 }
+            } else {
+                self.park(sp.id, Some(sp.view));
             }
         }
         // Keyboard focus was in the closed panel: give it back to the page.
@@ -5718,13 +5739,9 @@ impl App {
     /// "finished" signal never arrived.
     /// A link that only started a download leaves an empty tab: go back to the page it came from.
     /// The page behind it stays, hidden, until the download is done, so that nothing cuts it off.
-    fn leave_empty_tab(&mut self, tab: u32, download: u32) {
-        let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab && !t.shown) else { return };
+    fn leave_empty_tab(&mut self, tab: u32) {
+        let Some(t) = self.tabs.iter().find(|t| t.id == tab && !t.shown) else { return };
         let Some(from) = t.from else { return };
-        if let Some(v) = t.view.take() {
-            let _ = v.set_visible(false);
-            self.parked.push((download, v));
-        }
         let front = self.active == Some(tab);
         self.close_tab(tab);
         self.closed.retain(|c| c.url != self.downloads.last().map_or("", |d| d.url.as_str()));
@@ -5928,7 +5945,7 @@ impl App {
         if self.ext && self.ticks == 10 {
             let _ = std::fs::remove_file(store::config_dir().join("extensions-starting"));
         }
-        let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.id).collect();
+        let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.tab).collect();
         self.parked.retain(|(id, _)| busy.contains(id));
         if self.track_downloads() {
             let done: Vec<u32> = self.downloads.iter().filter(|d| d.done && (d.old.is_some() || d.to.is_some())).map(|d| d.id).collect();
@@ -7286,6 +7303,7 @@ fn main() -> wry::Result<()> {
                     let snap = app.proxy.snapshot();
                     app.downloads.push(Download {
                         id,
+                        tab,
                         url,
                         name: name.clone(),
                         path,
@@ -7331,7 +7349,7 @@ fn main() -> wry::Result<()> {
                         });
                     }
                     app.dl_probe_total(id, &fetch_url);
-                    app.leave_empty_tab(tab, id);
+                    app.leave_empty_tab(tab);
                     app.set_status(format!("Downloading {name}"));
                     app.push_state();
                     app.chrome_cmd("downloads");
