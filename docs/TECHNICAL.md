@@ -384,6 +384,13 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - Closed tabs carry `win`, the number of the window they were closed with.
 - **Windows Hello** (`hello.rs`): a `KeyCredentialManager` key signs a fixed random text. RSA PKCS#1 gives the same answer each time; its SHA-256 locks a copy of the vault key in `hello.json` (not in backups). Turning it off or deleting the vault removes the file and the key. The GitHub computers have no PIN, so signing itself is only tested by hand.
 
+## v0.2.0.35: lists beside the menu
+
+- `sub_view` is a second small web view with the same page as the menu (`fly`). The menu sends `sub` with the row; the toolbar makes the rows (`openSub`) and the view tells its height (`h`). It is hidden, not closed, between lists. On Linux it is made anew, because one that starts hidden stays black.
+- An item with `sub` opens a list, `sw` is a switch that keeps the menu open.
+- `edit_page`: Windows presses Ctrl+X, C or V in the page; Linux uses WebKit's editing commands.
+- Full screen keeps the toolbar. The size of the window is not remembered while it is on.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

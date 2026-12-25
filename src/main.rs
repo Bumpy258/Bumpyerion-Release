@@ -199,7 +199,7 @@ const ICONS: &str = r#"{
     clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 4.800V8l2.300 1.500', down: 'M8 2.500v7M5 7l3 3 3-3M3 13h10', star: 'M8 2.200l1.800 3.700 4 .500-2.900 2.800.700 4L8 11.300l-3.600 1.900.700-4L2.200 6.400l4-.500z', key: 'M5.500 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7.700 7.800 13 2.500M11 4.500l2 2', globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c4 4 4 8 0 12M8 2C4 6 4 10 8 14',
     bolt: 'M9 1.800 3.500 9H8l-1 5.200L12.500 7H8z', brush: 'M13.500 2.500 8 8M5 7.500 8.500 11 5 14c-1.500 0-3-1-3-3z', shield: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z', grid: 'M2.500 2.500h4v4h-4zM9.500 2.500h4v4h-4zM2.500 9.500h4v4h-4zM9.500 9.500h4v4h-4z', drop: 'M8 2c2.500 3 4 5 4 7.200a4 4 0 0 1-8 0C4 7 5.500 5 8 2z',
     gear: 'M8 10.200A2.200 2.200 0 1 0 8 5.800a2.200 2.200 0 0 0 0 4.400zM8 1.800v2M8 12.200v2M1.800 8h2M12.200 8h2M3.600 3.600 5 5M11 11l1.400 1.400M12.400 3.600 11 5M5 11l-1.400 1.400', exit: 'M6.500 2.500h-4v11h4M10 5l3 3-3 3M13 8H6', cam: 'M2 5h3l1-1.700h4L11 5h3v8H2zM8 11a2.200 2.200 0 1 0 0-4.400A2.200 2.200 0 0 0 8 11z', lines: 'M3 4h10M3 8h10M3 12h6',
-    moon: 'M13 9.500A5.500 5.500 0 0 1 6.500 3 5.500 5.500 0 1 0 13 9.500z', mute: 'M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6.500l3 3M13.500 6.500l-3 3', bell: 'M4 11V7a4 4 0 0 1 8 0v4l1 1H3zM7 14h2', code: 'M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500', play: 'M2.500 3.500h11v9h-11zM6.800 6v4L10 8z', keys: 'M1.500 4.500h13v7h-13zM4 7h.1M6.700 7h.1M9.400 7h.1M12 7h.1M5 9.300h6', box: 'M2.500 5.500h11V13h-11zM2 3h12v2.500H2zM6.500 8h3', help: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM6.200 6.300a1.900 1.900 0 1 1 2.600 1.900c-.6.300-.8.600-.8 1.300M8 11.600h.1', pad: 'M5 5h6a3.500 3.500 0 0 1 3.300 4.500l-.600 2a1.500 1.500 0 0 1-2.600.500L10 10.500H6L4.900 12a1.500 1.500 0 0 1-2.600-.500l-.600-2A3.500 3.500 0 0 1 5 5zM5.500 7v2M4.500 8h2M10.500 8h.1', puzzle: 'M3 5.500h3a1.600 1.600 0 1 1 3 0h3.500V9a1.600 1.600 0 1 0 0 3v1.500H3z' }"#;
+    moon: 'M13 9.500A5.500 5.500 0 0 1 6.500 3 5.500 5.500 0 1 0 13 9.500z', mute: 'M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6.500l3 3M13.500 6.500l-3 3', bell: 'M4 11V7a4 4 0 0 1 8 0v4l1 1H3zM7 14h2', code: 'M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500', play: 'M2.500 3.500h11v9h-11zM6.800 6v4L10 8z', keys: 'M1.500 4.500h13v7h-13zM4 7h.1M6.700 7h.1M9.400 7h.1M12 7h.1M5 9.300h6', box: 'M2.500 5.500h11V13h-11zM2 3h12v2.500H2zM6.500 8h3', help: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM6.200 6.300a1.900 1.900 0 1 1 2.600 1.900c-.6.300-.8.600-.8 1.300M8 11.600h.1', pad: 'M5 5h6a3.500 3.500 0 0 1 3.300 4.500l-.600 2a1.500 1.500 0 0 1-2.600.500L10 10.500H6L4.900 12a1.500 1.500 0 0 1-2.600-.500l-.600-2A3.500 3.500 0 0 1 5 5zM5.500 7v2M4.500 8h2M10.500 8h.1', full: 'M2.500 6V2.500H6M10 2.500h3.500V6M13.500 10v3.500H10M6 13.500H2.500V10', scis: 'M4.500 6.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4.500 13.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.200 5.600 13.500 11M6.200 10.400 13.500 5', copy: 'M5.500 5.500h8v8h-8zM3.500 10.500h-1v-8h8v1', clip: 'M4 3.500h8v10.500H4zM6 2h4v2.500H6z', puzzle: 'M3 5.500h3a1.600 1.600 0 1 1 3 0h3.500V9a1.600 1.600 0 1 0 0 3v1.500H3z' }"#;
 const MENU_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
 #w{height:100%;box-sizing:border-box;overflow-y:auto;padding:4px 0;border-left:1px solid var(--line,#2a2a3a);animation:var(--glide,none)}
@@ -224,13 +224,19 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
 .mi svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--dim,#8a8aa0);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;margin-right:10px;vertical-align:-3px}.mi:hover svg{stroke:var(--accent,#ff2d55)}
 .mz button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:6px;min-width:24px;height:20px;cursor:pointer}
 .mz button:hover{border-color:var(--accent,#ff2d55);color:var(--accent,#ff2d55)}
+.mz b{min-width:42px;text-align:center;font-weight:500;cursor:pointer}.main .mz button{border-radius:50%;width:25px;height:25px;min-width:0;padding:0;font-size:15px;line-height:1;background:var(--bg,#0d0d12)}.main .mz svg{margin:0;width:13px;height:13px;vertical-align:-2px}.vb{width:1px;height:18px;background:var(--line,#2a2a3a);margin:0 6px}
+.main .zm{padding:8px 12px}.main .zm:hover{background:none}.main .zm:hover>span svg{stroke:var(--dim,#8a8aa0)}
+.grp .mi.open{background:color-mix(in srgb,var(--accent,#ff2d55) 16%,transparent)}
+.sw{flex:none;width:30px;height:16px;border-radius:9px;background:var(--line,#2a2a3a);position:relative}.sw:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff}.sw.on{background:var(--accent,#ff2d55)}.sw.on:after{left:16px}
+.fly{border:1px solid var(--line,#2a2a3a)!important;border-right:0!important;animation:none!important;padding:8px 8px 4px!important}.fly .mi>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fly .gh{margin-top:6px}
 </style><div id="w"></div><script>
 (function () {
   var D = window.__init || { items: [], vars: {} }, send = function (o) { window.ipc.postMessage(JSON.stringify(o)); };
-  Object.keys(D.vars || {}).forEach(function (k) {
+  var paint = function () { Object.keys(D.vars || {}).forEach(function (k) {
     var v = String(D.vars[k]);
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
-  });
+  }); };
+  paint();
   if (D.vars && D.vars.glide) document.documentElement.style.setProperty('--glide', 'glide .2s ease-out');
   var w = document.getElementById('w'), zl = null, IC = __IC__;
   if (D.vars && D.vars.drop) w.className = 'drop';
@@ -240,14 +246,16 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
     g.setAttribute('viewBox', '0 0 16 16'); p.setAttribute('d', IC[n]); g.appendChild(p); return g;
   };
   var main = !(D.vars && D.vars.drop), box = null;
-  if (main) w.className = 'main';
+  // fly: a list that opened beside the menu.
+  var fly = !!(D.vars && D.vars.fly), wait = 0, openRow = null;
+  if (main) w.className = fly ? 'main fly' : 'main';
   // Rows go straight into a dropdown; in the main menu they go into the box they belong to.
   var put = function (d, kind) {
     if (!main) { w.appendChild(d); return; }
     if (!box || box.className !== kind) { box = document.createElement('div'); box.className = kind; w.appendChild(box); }
     box.appendChild(d);
   };
-  (D.items || []).forEach(function (it, i) {
+  var draw = function () { (D.items || []).forEach(function (it, i) {
     var d = document.createElement('div'), ic;
     if (main && it.sep) { box = null; return; }
     if (it.h) { d.className = 'gh'; d.textContent = it.h; box = null; w.appendChild(d); return; }
@@ -259,13 +267,15 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
     }
     if (it.sep) { d.className = 'sep'; }
     else if (it.zoom) {
-      d.className = 'mi'; d.style.cursor = 'default';
-      var l = document.createElement('span'); l.textContent = 'Zoom'; d.appendChild(l);
+      d.className = 'mi zm'; d.style.cursor = 'default';
+      var l = document.createElement('span'); l.textContent = 'Zoom'; ic = svg('find'); if (ic) l.insertBefore(ic, l.firstChild); d.appendChild(l);
       var z = document.createElement('span'); z.className = 'mz';
       var mk = function (t, a, title) { var b = document.createElement('button'); b.textContent = t; if (title) b.title = title; b.onclick = function (e) { e.stopPropagation(); send({ k: 'zoom', a: a }); }; z.appendChild(b); };
-      mk('-', 'zoom_out');
-      zl = document.createElement('b'); zl.style.cssText = 'min-width:44px;text-align:center'; zl.textContent = it.zoom + '%'; z.appendChild(zl);
-      mk('+', 'zoom_in'); mk('\u21BA', 'zoom_reset', 'Reset');
+      mk('\u2212', 'zoom_out', 'Smaller');
+      zl = document.createElement('b'); zl.title = 'Back to 100%'; zl.onclick = function () { send({ k: 'zoom', a: 'zoom_reset' }); }; zl.textContent = it.zoom + '%'; z.appendChild(zl);
+      mk('+', 'zoom_in', 'Bigger');
+      var bar = document.createElement('i'); bar.className = 'vb'; z.appendChild(bar);
+      mk('', 'fullscreen', 'Full screen (F11)'); ic = svg('full'); if (ic) z.lastChild.appendChild(ic);
       d.appendChild(z);
     } else {
       d.className = 'mi'; d.onclick = function (e) { send({ k: 'pick', i: i, how: e.ctrlKey || e.metaKey ? 'tab' : '' }); };
@@ -282,11 +292,20 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
       d.appendChild(s);
       if (it.d) { var dt = document.createElement('i'); dt.className = 'dot'; s.appendChild(dt); }
       if (it.k) { var kb = document.createElement('kbd'); kb.textContent = it.k; d.appendChild(kb); }
+      if (it.sw !== undefined) { var sw = document.createElement('i'); sw.className = 'sw' + (it.sw ? ' on' : ''); d.appendChild(sw); }
+      if (more && !fly) {
+        // Opens beside the menu, on a click or when the mouse rests on it.
+        var show = function () { clearTimeout(wait); if (openRow === d) return; if (openRow) openRow.classList.remove('open'); openRow = d; d.classList.add('open'); send({ k: 'sub', i: i, y: d.getBoundingClientRect().top }); };
+        d.onclick = show; d.onmouseenter = function () { clearTimeout(wait); wait = setTimeout(show, openRow ? 120 : 200); };
+      } else if (main && !fly) d.onmouseenter = function () { clearTimeout(wait); wait = setTimeout(function () { if (!openRow) return; openRow.classList.remove('open'); openRow = null; send({ k: 'sub', i: -1 }); }, 250); };
       if (more) { var ch = document.createElement('i'); ch.className = 'ch'; ch.style.fontStyle = 'normal'; ch.textContent = '\u203A'; d.appendChild(ch); }
     }
     if (it.n) { d.className = 'mi nt'; box = null; w.appendChild(d); return; }
     put(d, 'grp');
-  });
+  }); if (fly) w.style.height = 'auto', send({ k: 'h', h: Math.ceil(w.getBoundingClientRect().height) }), w.style.height = ''; };
+  draw();
+  w.addEventListener('mouseleave', function () { clearTimeout(wait); });
+  window.__load = function (d) { D = d; box = null; zl = null; w.textContent = ''; w.scrollTop = 0; w.style.height = 'auto'; paint(); draw(); w.style.height = ''; };
   window.__zoom = function (p) { if (zl) zl.textContent = p + '%'; };
   window.addEventListener('keydown', function (e) { if (e.key === 'Escape') send({ k: 'close' }); }, true);
 })();
@@ -916,7 +935,9 @@ const TAB_SCRIPT: &str = r#"
       else if (kk === "t") k = "reopen";
       else if (kk === "a") k = "tab_search";
       else if (kk === "s") k = "screenshot_area";
+      else if (kk === "delete") k = "cleaner";
     }
+    else if (e.key === "F11") { k = "fullscreen"; }
     else if (e.key === "F5") { k = "reload"; }
     else if (e.key === "F6") { k = "focus_url"; }
     else if (e.altKey && e.key === "ArrowLeft") { k = "back"; }
@@ -1145,6 +1166,8 @@ enum UserEvent {
     External(String),
     /// Message from the overlay menu window.
     MenuMsg(String),
+    /// From the list beside the menu.
+    SubMsg(String),
     /// Message from the side panel's header strip.
     HeadMsg(String),
     /// A downloaded feed for the Corner page: (tab, key, text).
@@ -1187,7 +1210,7 @@ impl UserEvent {
     /// From a window's own toolbar, menu or pop-up: means nothing once that window is gone.
     fn from_ui(&self) -> bool {
         use UserEvent::*;
-        matches!(self, Ipc(_) | MenuMsg(_) | HeadMsg(_) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
+        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | HeadMsg(_) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
     }
 }
 
@@ -1515,6 +1538,8 @@ struct App {
     box_h: f64,
     /// The open menu is a list of logins: typing goes on in the page.
     menu_quiet: bool,
+    /// Where the list beside the menu goes: its row, and its height.
+    sub_at: (f64, f64),
     window: Window,
     chrome: WebView,
     chrome_rest: Rest,
@@ -1609,6 +1634,8 @@ struct App {
     tz_min: i64,
     /// The Menu, drawn as its own overlay view above the page (the page keeps its size).
     menu_view: Option<WebView>,
+    /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
+    sub_view: Option<WebView>,
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     corner_cfg: String,
@@ -1655,6 +1682,8 @@ struct Win {
     kept: Vec<SideState>,
     toast_view: Option<WebView>,
     menu_view: Option<WebView>,
+    /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
+    sub_view: Option<WebView>,
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     head_view: Option<WebView>,
@@ -1851,7 +1880,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side kept toast_view menu_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side kept toast_view menu_view sub_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2066,6 +2095,7 @@ impl App {
             kept: Vec::new(),
             toast_view: None,
             menu_view: None,
+            sub_view: None,
             shot_view: None,
             panel_view: None,
             head_view: None,
@@ -2251,6 +2281,9 @@ impl App {
         if let Some(p) = &self.panel_view {
             let _ = p.set_bounds(self.panel_rect());
         }
+        if let Some(m) = &self.sub_view {
+            let _ = m.set_bounds(self.sub_rect());
+        }
         if let Some(m) = &self.menu_view {
             let _ = m.set_bounds(self.menu_rect());
         }
@@ -2266,7 +2299,7 @@ impl App {
     /// Everything that floats goes in front of the pages, in this order.
     fn restack(&self) {
         let side = self.side.as_ref().map(|s| &s.view);
-        for v in [side, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref()].into_iter().flatten() {
+        for v in [side, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref()].into_iter().flatten() {
             raise(v);
         }
     }
@@ -2368,6 +2401,112 @@ impl App {
         Self::mk_rect((size.width - PANEL_W).max(0.0), top, PANEL_W.min(size.width), (size.height - top).max(1.0))
     }
 
+    /// Beside the menu, next to its row, and never outside the window.
+    fn sub_rect(&self) -> Rect {
+        let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+        let (top, w) = (self.top_h(), 330.0_f64.min(size.width));
+        let h = self.sub_at.1.min(size.height - top - 8.0).max(40.0);
+        let y = (top + self.sub_at.0 - 12.0).min(size.height - h - 8.0).max(top);
+        Self::mk_rect((size.width - PANEL_W - w).max(0.0), y, w, h)
+    }
+
+    /// Show a list beside the menu.
+    fn open_sub(&mut self, msg: &Value) {
+        if self.menu_view.is_none() {
+            return;
+        }
+        if let Some(y) = msg["y"].as_f64() {
+            self.sub_at.0 = y;
+        }
+        // A good guess, so it does not have to grow when it is first shown.
+        self.sub_at.1 = msg["h"].as_f64().unwrap_or(200.0);
+        let init = serde_json::json!({ "items": msg["items"], "vars": msg["vars"] });
+        if let Some(v) = &self.sub_view {
+            let _ = v.evaluate_script(&format!("window.__load({init})"));
+            return; // it says how high it is, and is shown then
+        }
+        let ev = self.events.clone();
+        self.sub_view = new_view(self.ext)
+            .with_bounds(self.sub_rect())
+            .with_visible(cfg!(target_os = "linux")) // one that starts hidden stays black there
+            .with_focused(false)
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(MENU_HTML.replace("__IC__", ICONS))
+            .with_initialization_script_for_main_only(format!("window.__init = {init};"), true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::SubMsg(req.body().to_string()));
+            })
+            .build_as_child(&self.window)
+            .ok();
+        self.relayout(); // Linux: the first placement can be off
+        self.restack();
+    }
+
+    fn on_sub_msg(&mut self, raw: &str) {
+        let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
+        match m["k"].as_str() {
+            Some("h") => {
+                self.sub_at.1 = m["h"].as_f64().unwrap_or(200.0);
+                let rect = self.sub_rect();
+                if let Some(v) = &self.sub_view {
+                    let _ = v.set_bounds(rect);
+                    let _ = v.set_visible(true);
+                }
+                self.restack();
+            }
+            Some("pick") => {
+                if let Some(i) = m["i"].as_u64() {
+                    let how = m["how"].as_str().filter(|h| *h == "tab").unwrap_or("");
+                    let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.subPick({i}, '{how}')"));
+                }
+            }
+            Some("close") => self.close_menu(true),
+            _ => {}
+        }
+    }
+
+    /// The window fills the screen, or not any more.
+    fn toggle_fullscreen(&mut self) {
+        let on = self.window.fullscreen().is_none();
+        self.window.set_fullscreen(on.then_some(tao::window::Fullscreen::Borderless(None)));
+        self.set_status(if on { "Full screen. Press F11 to go back" } else { "Full screen is off" });
+        self.push_state();
+    }
+
+    /// Cut, copy or paste in the page, as if its keys were pressed there.
+    fn edit_page(&mut self, what: &str) {
+        let Some(id) = self.active else { return };
+        self.focused.clear();
+        self.focus_view(&format!("t{id}"));
+        #[cfg(windows)]
+        {
+            #[link(name = "user32")]
+            extern "system" {
+                fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
+            }
+            let key = match what {
+                "cut" => b'X',
+                "copy" => b'C',
+                _ => b'V',
+            };
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150)); // the page has the keyboard by then
+                for (k, up) in [(0x11, 0), (key, 0), (key, 2), (0x11, 2)] {
+                    unsafe { keybd_event(k, 0, up, 0) };
+                }
+            });
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(v) = self.active_view() {
+            use webkit2gtk::WebViewExt;
+            wry::WebViewExtUnix::webview(v).execute_editing_command(match what {
+                "cut" => "Cut",
+                "copy" => "Copy",
+                _ => "Paste",
+            });
+        }
+    }
+
     fn open_menu(&mut self, items: &Value, vars: &Value) {
         let init = serde_json::json!({ "items": items, "vars": vars });
         let ev = self.events.clone();
@@ -2425,6 +2564,7 @@ impl App {
         if self.menu_view.is_some() {
             self.focused.clear();
         }
+        self.sub_view = None;
         if self.menu_view.take().is_some() && tell_chrome {
             let _ = self.chrome.evaluate_script("window.ferrox && window.ferrox.menuClosed()");
         }
@@ -2439,6 +2579,19 @@ impl App {
                     let how = m["how"].as_str().filter(|h| ["tab", "edit"].contains(h)).unwrap_or("");
                     let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.menuPick({i}, '{how}')"));
                 }
+            }
+            Some("sub") => {
+                let i = m["i"].as_i64().unwrap_or(-1);
+                if i < 0 && cfg!(target_os = "linux") {
+                    self.sub_view = None;
+                } else if let (true, Some(v)) = (i < 0, &self.sub_view) {
+                    let _ = v.set_visible(false);
+                }
+                let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.menuSub({i}, {})", m["y"].as_f64().unwrap_or(0.0)));
+            }
+            Some("zoom") if m["a"] == "fullscreen" => {
+                self.close_menu(true);
+                self.toggle_fullscreen();
             }
             Some("zoom") => {
                 if let Some(a) = m["a"].as_str().filter(|a| ["zoom_in", "zoom_out", "zoom_reset"].contains(a)) {
@@ -3014,6 +3167,7 @@ impl App {
             "strip_prev" => self.switch_tab(-1),
             "screenshot_area" => self.screenshot_area(),
             "mute_all" => self.mute_all(),
+            "fullscreen" => self.toggle_fullscreen(),
             "print" => {
                 if let Some(v) = self.active_view() {
                     let _ = v.print();
@@ -5796,6 +5950,8 @@ impl App {
                 self.open_menu(&msg["items"], &msg["vars"]);
             }
             "menu_close" => self.close_menu(false),
+            "sub_open" => self.open_sub(&msg),
+            "edit_page" => self.edit_page(msg["what"].as_str().unwrap_or("")),
             "theme_export" => {
                 let name = msg["name"].as_str().unwrap_or("");
                 if let Some(t) = self.settings.my_themes.iter().find(|t| t.name == name) {
@@ -6426,7 +6582,7 @@ impl App {
     /// The part of the tick that each window has for itself. True when something changed.
     fn tick_window(&mut self) -> bool {
         self.update_hold();
-        if self.window.is_minimized() {
+        if self.window.is_minimized() || self.window.fullscreen().is_some() {
         } else if self.window.is_maximized() {
             self.place = Some(store::Place { max: true, ..self.place.unwrap_or(store::Place { x: 60, y: 60, w: 1280, h: 820, max: true }) });
         } else if let Ok(p) = self.window.outer_position() {
@@ -7626,6 +7782,8 @@ fn main() -> wry::Result<()> {
         habit_dirty: false,
         tz_min: 0,
         menu_view: None,
+        sub_view: None,
+        sub_at: (0.0, 200.0),
         shot_view: None,
         panel_view: None,
         corner_cfg: std::fs::read_to_string(store::config_dir().join("corner.json")).unwrap_or_default(),
@@ -7688,6 +7846,7 @@ fn main() -> wry::Result<()> {
                 } else {
                     app.close_window(w);
                     app.settle(target);
+                    app.each_window(|a| a.push_state()); // its tabs are in the "Recent tabs" of the others
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
@@ -7719,6 +7878,7 @@ fn main() -> wry::Result<()> {
                 }
                 match ue {
                 UserEvent::Ipc(raw) => app.on_ipc(&raw),
+                UserEvent::SubMsg(raw) => app.on_sub_msg(&raw),
                 UserEvent::MenuMsg(raw) => app.on_menu_msg(&raw),
                 UserEvent::HeadMsg(raw) => app.on_head_msg(&raw),
                 // Clicking another app closes an unlocked panel.

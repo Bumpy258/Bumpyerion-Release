@@ -1,4 +1,11 @@
 [
+  { "v": "0.2.0.35", "date": "December 25, 2026", "items": [
+    ["new", "☰", "Lists open beside the menu", "Rest your mouse on a row with an arrow and its list opens next to the menu, which stays open. For History, Passwords, Downloads, Bookmarks, Google and more."],
+    ["new", "⚙️", "Settings in the menu", "Go straight to any page, or turn the ad blocker, last tabs and pop-ups on or off without leaving the menu."],
+    ["new", "✂️", "Cut, copy and paste in the menu", "Under Find and edit."],
+    ["new", "⛶", "Full screen", "A button next to the zoom, or press F11. F11 also takes you back."],
+    ["better", "⌨️", "Ctrl+Shift+Del", "Opens Clean browsing data, like in other browsers."]
+  ] },
   { "v": "0.2.0.34", "date": "December 25, 2026", "items": [
     ["new", "⚙️", "New Settings", "One clear first page with groups and icons, like the menu. Click a row to open it, use the arrow to go back. Long texts are behind a small ?.", "settings"],
     ["new", "🔓", "Unlock passwords with Windows", "Use your Windows PIN, fingerprint or face in place of the master password. Turn it on in Settings, Passwords and privacy. The master password keeps working.", "settings:Passwords and privacy"],

@@ -21,7 +21,7 @@ click(bar()[1]); w.ferrox.menuPick(1, ""); ok(last().cmd === "navigate" && last(
 click(bar()[1]); w.ferrox.menuPick(1, "tab"); ok(last().cmd === "new_tab" && last().url === "https://n.com/", "middle click opens a tab");
 click(bar()[1]); w.ferrox.menuPick(0, "edit"); ok(sent.some((m) => m.cmd === "panel" && m.name === "bmmenu" && /wt\.com/.test(m.ask)), "right click edits");
 click(bar()[1]); n = sent.length; w.ferrox.menuPick(3, ""); ok(sent.slice(n).filter((m) => m.cmd === "new_tab").length === 2, "open all");
-click(d.querySelector("#menubtn")); ok(!menu().at && menu().items.some((i) => i.l === "Settings"), "the main Menu still opens in its own place"); click(d.querySelector("#menubtn"));
+click(d.querySelector("#menubtn")); ok(!menu().at && menu().items.some((i) => /^Settings/.test(i.l)), "the main Menu still opens in its own place"); click(d.querySelector("#menubtn"));
 wide.v = 260; w.dispatchEvent(new w.Event("resize")); ok(bar().filter((x) => x.classList.contains("off")).length === 2 && d.querySelector("#bmmore").style.display === "", "too many: >> button appears");
 click(d.querySelector("#bmmore")); ok(menu().items.map((i) => i.l).join() === "Shop,TV", "and lists the hidden ones"); w.ferrox.menuPick(1, ""); ok(menu().items[0].l === "<b>x</b>", "hidden folder opens too");
 n = sent.length; d.querySelector("#star").onclick(); ok(sent.slice(n)[0].k === "bookmark" && sent.slice(n).some((m) => m.name === "bmmenu"), "star adds, then opens the editor");

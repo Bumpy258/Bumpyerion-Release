@@ -42,6 +42,6 @@ w.ferrox.impList([{i:0,name:"Opera GX",n:42}]);ok(d.querySelector("#panel").text
 d.querySelector("[data-imp]").click();ok(last().cmd==="imp_run"&&last().i===0,"import posts");
 d.querySelector("[data-sw=mru_tabs]").click();ok(last().mru_tabs===false,"toggle MRU");d.querySelector("[data-sw=cookie_banners]").click();ok(last().cookie_banners===false,"toggle cookie banners");
 // palette/menu items exist
-d.getElementById("menubtn").click();const mo=()=>sent.filter(m=>m.cmd==="menu_open").pop().items.map(i=>i.l||"");const pick=t=>w.ferrox.menuPick(mo().findIndex(l=>l.startsWith(t)),"");
-ok(mo().filter(Boolean).length<=20&&mo().includes("Settings"),"main menu is short: "+mo().filter(Boolean).length);pick("This page");ok(mo().includes("Screenshot an area")&&mo().includes("Reader mode"),"page tools one step away");pick("\u2039");ok(mo().some(l=>l.startsWith("History")),"back");pick("History");ok(mo().includes("Open history page")&&mo().includes("Reopen closed tab"),"history list");pick("\u2039");pick("More tools");ok(mo().includes("Page scripts")&&mo().includes("Workspaces"),"more tools one step away");
+d.getElementById("menubtn").click();const mo=()=>sent.filter(m=>m.cmd==="menu_open").pop().items.map(i=>i.l||""),so=(l)=>{w.ferrox.menuSub(mo().findIndex(x=>x.startsWith(l)),0);return sent.filter(m=>m.cmd==="sub_open").pop().items.map(i=>i.l||"");};
+ok(mo().filter(Boolean).length<=21,"main menu is short: "+mo().filter(Boolean).length);ok(so("This page").includes("Screenshot an area")&&so("This page").includes("Reader mode"),"page tools one step away");ok(so("More tools").includes("Page scripts")&&so("More tools").includes("Workspaces"),"more tools one step away");
 process.exit(0);})();

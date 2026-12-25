@@ -779,13 +779,15 @@
       } else if (key === "tab") { k = "prev_tab"; }
       else if (key === "n") k = "private_tab";
       else if (key === "l") k = "lock_app";
-    } else if (e.key === "F5") k = "reload";
+      else if (key === "delete") k = "cleaner";
+    } else if (e.key === "F11") k = "fullscreen";
+    else if (e.key === "F5") k = "reload";
     else if (e.key === "F6") k = "focus_url";
     else if (e.altKey && e.key === "ArrowLeft") k = "back";
     else if (e.altKey && e.key === "ArrowRight") k = "forward";
     if (!k) return;
     e.preventDefault();
-    if (["focus_url", "find", "history", "downloads", "bookmarks"].includes(k)) window.ferrox.cmd(k);
+    if (["focus_url", "find", "history", "downloads", "bookmarks", "cleaner"].includes(k)) window.ferrox.cmd(k);
     else post({ cmd: "shortcut", k });
   });
 
@@ -1427,9 +1429,7 @@
         <small class="dim" id="pbmsg">${v.unlocked ? "" : esc(/password|vault|characters/i.test(S.status || "") ? S.status : "")}</small>
         <div class="row"><button class="act" id="pwnever">Never here</button><span><button class="act" id="pwnot">Not now</button> <button class="act primary" id="pbsave">${p.update ? "Update" : "Save"}</button></span></div></div>`;
     } else if (panel === "google") {
-      const n = Math.max(0, Math.min(4, se.google_user | 0)), u = "/u/" + n;
-      const G = [["Gmail", "&#9993;", "https://mail.google.com/mail" + u + "/"], ["Drive", "&#128193;", "https://drive.google.com/drive" + u + "/my-drive"], ["Calendar", "&#128197;", "https://calendar.google.com/calendar" + u + "/r"], ["Photos", "&#128444;", "https://photos.google.com" + u + "/"], ["YouTube", "&#9654;", "https://www.youtube.com/"],
-        ["Docs", "&#128196;", "https://docs.google.com/document" + u + "/"], ["Keep", "&#128221;", "https://keep.google.com" + u + "/"], ["Maps", "&#128205;", "https://www.google.com/maps?authuser=" + n], ["Meet", "&#127909;", "https://meet.google.com/?authuser=" + n], ["Translate", "&#127760;", "https://translate.google.com/"]];
+      const { n, apps: G } = googleLinks();
       const link = (l, url) => `<div class="glink" data-gurl="${esc(url)}"><span>${l}</span><span class="dim">&#8250;</span></div>`;
       html = `<h2>Google <span id="xp">&#10005;</span></h2><div class="in"><div class="ggrid">${G.map(g => `<div data-gurl="${esc(g[2])}"><span>${g[1]}</span>${g[0]}</div>`).join("")}</div>
         <div class="row"><small class="dim">Open them with account</small><span>${[0, 1, 2, 3].map(i => `<span class="chip ${i === n ? "on" : ""}" data-guser="${i}" title="The account you signed in to ${["first", "second", "third", "fourth"][i]}">${i + 1}</span>`).join(" ")}</span></div><div class="gsep"></div>
@@ -2080,6 +2080,12 @@
 
   // ---- main menu ----
   const menu = { open: false };
+  function googleLinks() {
+    const n = Math.max(0, Math.min(4, (S.settings || {}).google_user | 0)), u = "/u/" + n;
+    const apps = [["Gmail", "&#9993;", "https://mail.google.com/mail" + u + "/"], ["Drive", "&#128193;", "https://drive.google.com/drive" + u + "/my-drive"], ["Calendar", "&#128197;", "https://calendar.google.com/calendar" + u + "/r"], ["Photos", "&#128444;", "https://photos.google.com" + u + "/"], ["YouTube", "&#9654;", "https://www.youtube.com/"],
+      ["Docs", "&#128196;", "https://docs.google.com/document" + u + "/"], ["Keep", "&#128221;", "https://keep.google.com" + u + "/"], ["Maps", "&#128205;", "https://www.google.com/maps?authuser=" + n], ["Meet", "&#127909;", "https://meet.google.com/?authuser=" + n], ["Translate", "&#127760;", "https://translate.google.com/"]];
+    return { n, apps };
+  }
   const IC = "__IC__";
   const lineIcon = (n) => `<svg class="ic" viewBox="0 0 16 16"><path d="${IC[n] || IC.gear}"/></svg>`;
   // Settings: groups of pages. A page has a name, an icon, a hint and its cards (by title).
@@ -2139,7 +2145,7 @@
     return { updates: dot("settings"), passwords: !!S.pending, downloads: dot("downloads") || (S.dl_active || 0) > 0 };
   }
   // Line icons in the menus, by label (the shapes are in MENU_HTML).
-  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history page": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
+  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history page": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "Find and edit": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
     "Print or save as PDF": "page", Screenshot: "cam", "Screenshot an area": "cam", "Reader mode": "lines", "Dark mode for this site": "moon", "Site settings": "gear", "Split view": "win", "Mute or unmute all tabs": "mute", "Add to reading list": "plus", "Search open tabs": "find", Workspaces: "grid", "Reading list": "lines", "Sidebar sites": "win", Alerts: "bell", "Bumpy Notes": "lines", "Page scripts": "code", "AI assist (optional)": "bolt", "Command palette": "find", "Manage passwords": "key" };
   // The main menu holds the everyday things; the rest is one step away in two lists.
   function menuItems(which) {
@@ -2147,20 +2153,35 @@
     const z = Math.round((a.zoom || 1) * 100);
     const act = (name) => () => runAction(name);
     const pnl = (name) => () => { if (panel !== name) togglePanel(name); };
-    const sub = (l, name) => ({ l: l + "  \u203A", run: () => openMenu(menuItems(name)) });
-    const back = { l: "\u2039  Back", run: () => openMenu() };
-    if (which === "page") return [back, { sep: 1 },
+    const sub = (l, name) => ({ l: l + "  \u203A", sub: () => menuItems(name) });
+    const setCatGo = (c) => () => { post({ cmd: "set", set_cat: c }); pnl("settings")(); };
+    const sw = (l, k, on, i) => ({ l, i, sw: on, run: () => { S.settings = { ...S.settings, [k]: !on }; post({ cmd: "set", [k]: !on }); } });
+    if (which === "page") return [
       { l: "Screenshot", run: act("screenshot") }, { l: "Screenshot an area", k: "Ctrl+Shift+S", run: act("screenshot_area") }, { sep: 1 },
       { l: "Reader mode", k: "Alt+R", run: act("reader") }, { l: "Dark mode for this site", k: "Alt+D", run: act("dark") }, { l: "Site settings", run: pnl("sitedata") }, { sep: 1 },
       { l: "Split view", run: act("split") }, { l: "Mute or unmute all tabs", run: act("mute_all") }, { l: "Add to reading list", run: act("reading_add") }];
-    if (which === "tools") return [back, { sep: 1 },
+    if (which === "tools") return [
       { l: "Search open tabs", k: "Ctrl+Shift+A", run: () => openPalette("tabs") }, { l: "Workspaces", run: pnl("workspaces") }, { l: "Reading list", run: pnl("reading") }, { l: "Sidebar sites", run: pnl("sites") }, { sep: 1 },
       { l: "Alerts", run: () => { post({ cmd: "set", set_cat: "Alerts" }); pnl("settings")(); } }, { l: "Bumpy Notes", run: pnl("notes") }, { l: "Page scripts", run: pnl("scripts") }, { l: "AI assist (optional)", run: pnl("ai") }, { l: "Command palette", k: "Ctrl+K", run: () => openPalette() }];
     // Recent tabs: a closed window is one row.
     const shut = [], tabRow = (c) => ({ l: c.title || c.url, u: favUrl(c.url), t: c.url, f: (hostOf(c.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: c.url }) });
     (S.closed || []).forEach(c => { const g = shut[shut.length - 1]; if (c.win && g && g[0].win === c.win) g.push(c); else shut.push([c]); });
-    if (/^shut\d+$/.test(which || "")) { const g = shut[+which.slice(4)] || []; return [{ l: "\u2039  Back", run: () => openMenu(menuItems("history")) }, { sep: 1 }, { l: `Open all ${g.length} tabs`, i: "win", run: () => g.slice().reverse().forEach(c => post({ cmd: "new_tab", url: c.url })) }, { h: "Closed window" }].concat(g.map(tabRow)); }
-    if (which === "history") return [back, { sep: 1 },
+    if (/^shut\d+$/.test(which || "")) { const g = shut[+which.slice(4)] || []; return [{ l: "\u2039  Back", sub: () => menuItems("history") }, { sep: 1 }, { l: `Open all ${g.length} tabs`, i: "win", run: () => g.slice().reverse().forEach(c => post({ cmd: "new_tab", url: c.url })) }, { h: "Closed window" }].concat(g.map(tabRow)); }
+    if (which === "passwords") { const v = S.vault || {}; return [
+      { l: "Open passwords", i: "key", run: pnl("passwords") }, { l: "Add a login", i: "plus", run: () => { closeMenu(); panel = "passwords"; post({ cmd: "panel", open: true, name: "passwords", ask: "add" }); } }]
+      .concat(v.unlocked ? [{ l: "Lock now", i: "shield", run: () => post({ cmd: "vault_lock" }) }] : v.hello ? [{ l: "Unlock with Windows PIN", i: "shield", run: () => post({ cmd: "hello_unlock" }) }] : [], [{ sep: 1 }, { l: "Password settings", i: "gear", run: setCatGo("Passwords and privacy") }]); }
+    if (which === "downloads") { const dl = (S.downloads || []).slice().sort((a, b) => b.id - a.id).slice(0, 6); return [{ l: "Open downloads", i: "down", k: "Ctrl+J", run: pnl("downloads") }]
+      .concat(dl.length ? [{ h: "Recent files" }] : [], dl.map(d => { const go = d.done && d.ok && !d.gone; return { l: d.name, t: go ? (d.risky ? "Show in its folder" : "Open") : "", i: "page", k: go ? "" : d.done ? (d.gone ? "Deleted" : "Failed") : d.total > 0 ? Math.floor(d.size / d.total * 100) + "%" : "...", run: () => go ? post({ cmd: d.risky ? "show_download" : "open_download", id: d.id }) : pnl("downloads")() }; })); }
+    if (which === "google") { const G = googleLinks(); return G.apps.slice(0, 7).map(g => ({ l: g[0], u: "", f: g[1], run: () => post({ cmd: "new_tab", url: g[2] }) }))
+      .concat([{ sep: 1 }, { l: "Sign in or switch account", i: "undo", run: () => post({ cmd: "new_tab", url: "https://accounts.google.com/AccountChooser" }) }, { l: "All of Google", i: "globe", run: pnl("google") }]); }
+    const bmRow = (b) => ({ l: b.title || b.url, u: favUrl(b.url), t: b.url, f: (b.title || hostOf(b.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: b.url }) });
+    if (which === "bookmarks") { const bm = S.bookmarks || [], dirs = [...new Set(bm.map(b => b.folder).filter(Boolean))]; return [{ l: "Bookmark this page", i: "plus", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Open bookmarks", i: "star", run: pnl("bookmarks") }, { l: "Bring from another browser", i: "box", run: setCatGo("Import and backup") }]
+      .concat(bm.length ? [{ h: "Your bookmarks" }] : [], dirs.slice(0, 12).map(f => ({ l: f + "  \u203A", i: "grid", sub: () => [{ l: "\u2039  Back", sub: () => menuItems("bookmarks") }, { h: f }].concat(bm.filter(b => b.folder === f).slice(0, 40).map(bmRow)) })), bm.filter(b => !b.folder).slice(0, 30).map(bmRow)); }
+    if (which === "edit") { const ed = (w) => () => post({ cmd: "edit_page", what: w }); return [{ l: "Find in page", k: "Ctrl+F", run: act("find") }, { sep: 1 }, { l: "Cut", i: "scis", k: "Ctrl+X", run: ed("cut") }, { l: "Copy", i: "copy", k: "Ctrl+C", run: ed("copy") }, { l: "Paste", i: "clip", k: "Ctrl+V", run: ed("paste") }]; }
+    if (which === "settings") { const se = S.settings || {}; return [{ l: "All settings", i: "gear", run: () => { setHome(); pnl("settings")(); } }, { sep: 1 },
+      sw("Block ads and trackers", "adblock", !!se.adblock, "shield"), sw("Reopen last tabs", "restore_tabs", !!se.restore_tabs, "clock"), sw("Quiet: no pop-ups", "alerts_quiet", !!se.alerts_quiet, "bell"), { sep: 1 }]
+      .concat(SET_GROUPS.flatMap(g => g[1]).filter(p => p[0] !== "Extensions" || S.platform === "windows").map(p => ({ l: p[0], i: p[1], k: p[2](), d: p[0] === "Updates" && updNews(), run: setCatGo(p[0]) }))); }
+    if (which === "history") return [
       { l: "Open history page", k: "Ctrl+H", run: pnl("history") }, { l: "Reopen closed tab", k: "Ctrl+Shift+T", run: act("reopen") }]
       .concat(shut.length ? [{ h: "Recent tabs" }] : [], shut.slice(0, 8).map((g, i) => g.length > 1 ? { ...sub(g.length + " tabs", "shut" + i), i: "win" } : tabRow(g[0])));
     const n = news(), st = upd().st;
@@ -2168,13 +2189,13 @@
     return (st === "ready" ? [{ n: 1, l: "Restart to update", d: true, run: () => post({ cmd: "update_restart" }) }] : S.pending ? [{ n: 1, l: "Save this password?", run: pnl("pwbox") }] : []).concat([
       { b: 1, l: "New tab", t: "Ctrl+T", run: act("newtab") }, { b: 1, l: "New window", t: "Ctrl+N", run: act("new_window") }, { b: 1, l: "Private tab", t: "Ctrl+Shift+N", run: act("private_tab") },
       { h: "Your Bumpyerion" },
-      { l: "Passwords", d: n.passwords, run: pnl("passwords") }, sub("History", "history"), { l: "Downloads", k: "Ctrl+J", d: n.downloads, run: pnl("downloads") }, { l: "Bookmarks", run: pnl("bookmarks") },
-      { l: "Google", run: pnl("google") }, { l: "Themes", run: pnl("themes") }, { l: "Clean browsing data", run: pnl("cleaner") },
+      { ...sub("Passwords", "passwords"), d: n.passwords }, sub("History", "history"), { ...sub("Downloads", "downloads"), d: n.downloads }, sub("Bookmarks", "bookmarks"),
+      sub("Google", "google"), { l: "Themes", run: pnl("themes") }, { l: "Clean browsing data", k: "Ctrl+Shift+Del", run: pnl("cleaner") },
       { h: "Tools and actions" },
       { zoom: z }, { sep: 1 },
-      { l: "Print or save as PDF", k: "Ctrl+P", run: act("print") }, { l: "Find in page", k: "Ctrl+F", run: act("find") }, sub("This page", "page"), { l: "Bumpy Control", run: pnl("control") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"),
+      { l: "Print or save as PDF", k: "Ctrl+P", run: act("print") }, sub("Find and edit", "edit"), sub("This page", "page"), sub("Settings", "settings"), { l: "Bumpy Control", run: pnl("control") }, { l: "Privacy and security", run: pnl("privacy") }, sub("More tools", "tools"),
     ], st === "ready" ? [] : [{ l: st === "available" ? "Update available..." : "Updates", d: n.updates, run: () => { post({ cmd: "set", set_cat: "Updates" }); pnl("settings")(); } }], [
-      { ft: 1, l: "Settings", run: () => { setHome(); pnl("settings")(); } }, { ft: 1, l: "What's new", run: pnl("whatsnew") }, { ft: 1, l: "Exit", run: () => post({ cmd: "exit" }) },
+      { ft: 1, l: "What's new", run: pnl("whatsnew") }, { ft: 1, l: "Exit", run: () => post({ cmd: "exit" }) },
     ]);
   }
   // The menu is drawn by Bumpyerion as its own window on top of the page, so the page keeps its full size.
@@ -2182,11 +2203,22 @@
   function openMenu(items, at, key) {
     menu.open = true; menu.key = key || ""; menu.items = items || menuItems();
     if (panel) { panel = null; renderPanel(); post({ cmd: "panel", open: false }); }
-    const cs = getComputedStyle(document.body), vars = {};
-    ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
+    const vars = menuVars();
     if (document.body.classList.contains("mo")) vars.glide = "glide .2s ease-out";
     if (at) vars.drop = "1";
-    post({ cmd: "menu_open", items: menu.items.map(it => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: it.i || MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft }), vars, at, quiet: key === "login" });
+    menu.sub = null;
+    post({ cmd: "menu_open", items: menu.items.map(menuRow), vars, at, quiet: key === "login" });
+  }
+  function menuVars() {
+    const cs = getComputedStyle(document.body), vars = {};
+    ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
+    return vars;
+  }
+  const menuRow = (it) => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: it.i || MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft, sw: it.sw };
+  // A list beside the menu. `from` makes it again after a switch was pressed.
+  function openSub(from, y) {
+    menu.from = from; menu.sub = from();
+    post({ cmd: "sub_open", items: menu.sub.map(menuRow), vars: { ...menuVars(), fly: "1" }, y, h: menu.sub.reduce((h, i) => h + (i.sep ? 14 : i.h ? 31 : 28), 28) }); // about this high
   }
   function closeMenu() {
     if (!menu.open) return;
@@ -2407,7 +2439,8 @@
         if (ask) {
           if (panel === "tabmenu" || panel === "bmmenu") {
             try { const c = JSON.parse(ask); if (panel === "tabmenu") tabMenuId = +c.t || 0; else { bmMenu = c; folderArm = 0; } } catch (x) {}
-          } else askAi(ask);
+          } else if (panel === "passwords") { if (ask === "add") { pwEd = -1; pwOpen = 0; } }
+          else askAi(ask);
         }
       }
       lastHtml = ""; render();
@@ -2416,6 +2449,13 @@
       D.history = list; lastHtml = "";
       const h = $("#hlist");
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
+    },
+    menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
+    subPick: (i, how) => {
+      const it = (menu.sub || [])[i]; if (!it || !menu.open) return;
+      if (it.sub) return openSub(it.sub);
+      if (it.sw !== undefined) { it.run(); return openSub(menu.from); }
+      closeMenu(); justClosed = null; if (it.run) it.run(how);
     },
     menuPick: (i, how) => { menu.open = false; menuShut(); justClosed = null; const it = (menu.items || [])[i]; if (it && it.run) it.run(how); },
     menuClosed: () => { menu.open = false; menuShut(); },

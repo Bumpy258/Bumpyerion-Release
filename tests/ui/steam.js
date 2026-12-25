@@ -57,7 +57,7 @@ const rss = (...t) => "<rss><channel>" + t.map((x, i) => `<item><title>${x}</tit
   w.ferrox.state(S); w.ferrox.cmd("settings");
   const shown = () => [...d.querySelectorAll("#panel .card")].filter((c) => c.style.display !== "none").map((c) => c.querySelector("h3").firstChild.textContent);
   w.ferrox.state({ ...S, settings: { sidebar_sites: [], set_cat: "Updates" } }); w.ferrox.panelSet(null); w.ferrox.panelSet("settings"); ok(shown().includes("Updates") && !shown().includes("Themes"), "Settings opens on the stored group");
-  const N = (x) => { w.ferrox.panelSet(null); w.ferrox.state({ ...S, ...x }); if (d.querySelector("#menubtn").classList.contains("badge") !== null) d.querySelector("#menubtn").click(); const m = sent.filter((m) => m.cmd === "menu_open").pop().items; d.querySelector("#menubtn").click(); return m.filter((i) => i.d).map((i) => i.l); };
+  const N = (x) => { w.ferrox.panelSet(null); w.ferrox.state({ ...S, ...x }); if (d.querySelector("#menubtn").classList.contains("badge") !== null) d.querySelector("#menubtn").click(); const m = sent.filter((m) => m.cmd === "menu_open").pop().items; d.querySelector("#menubtn").click(); return m.filter((i) => i.d).map((i) => i.l.replace(/\s*\u203A$/, "")); };
   const badge = () => d.querySelector("#menubtn").classList.contains("badge");
   ok(!N({}).length && !badge(), "nothing new: no dots");
   ok(N({ pending: { origin: "https://a.com", username: "me" } }).join() === "Passwords" && badge(), "password dot");
