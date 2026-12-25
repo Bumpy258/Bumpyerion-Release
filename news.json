@@ -1,4 +1,11 @@
 [
+  { "v": "0.2.0.30", "date": "December 25, 2026", "items": [
+    ["new", "🔑", "Logins right on the page", "Click a name or password box and your saved logins show up under it. One click fills it in."],
+    ["new", "🌐", "Google button", "Gmail, Drive, Calendar, Photos and more, for any of your signed-in accounts. Plus switch account, security checkup and passkeys."],
+    ["better", "🗂️", "New password list", "Search, show, copy, edit, add and delete. Click a login to open it."],
+    ["better", "💾", "Save this password?", "A small box asks right after you sign in. You can fix the name first. Sign-ins in two steps, like Google's, are saved with the right name."],
+    ["better", "✨", "Neater and more compact", "The menu has icons, and the menu, settings, downloads, passwords and bookmarks fit more on the screen."]
+  ] },
   { "v": "0.2.0.29", "date": "December 25, 2026", "items": [
     ["new", "⬇️", "A small download box", "Downloads now show in a little box at the top right, under a button with a progress ring. Click a file to open it. Programs only show their folder, so a stray click can't run one."],
     ["fixed", "🅱️", "The new icon shows up", "Windows kept showing the old F for some of you. The installer now tells it to look again. If your taskbar still has the F, unpin it and pin Bumpyerion again."],

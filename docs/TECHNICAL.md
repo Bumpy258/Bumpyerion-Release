@@ -348,6 +348,15 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - `update::names`: for our own repo both the old and the new name are asked and trusted in download links. GitHub forwards the old name, but the links carry the current one.
 - The installer sets `ChangesAssociations`, which makes Windows reload icons, and gives the shortcuts their own `bumpyerion.ico`.
 
+## v0.2.0.30: passwords and Google
+
+- **Capture**: `submit` and Enter count as sent. A click on any other button only remembers the login (`maybe`), and `page_moved` offers it once the page goes on, before the address changes. The name from a first step is kept for ten minutes (`first_step`, same site only).
+- **Fill on the page**: the page only reports where a login box was clicked (`login_at`, real clicks only). The list is the app's own menu over the page (`menu_quiet`: the page keeps the keyboard), so the page never sees the names. `fill_login` still checks the exact site.
+- **Show and copy**: `vault_show` sends one password to the open panel when asked. It is hidden again after 20 seconds. All other states carry names only.
+- `SMALL_BOXES`: `dlbox`, `pwbox`, `google` report their height with `box_h`.
+- Google links use `/u/<n>/`: the app can't see which accounts are signed in.
+- **Tests** run side by side in GitHub (`try` in release.yml).
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

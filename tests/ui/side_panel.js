@@ -57,7 +57,7 @@ w.ferrox.cmd("control");d.querySelector('[data-preset=gaming]').click();ok(last(
 d.querySelector('[data-preset=work]').click();ok(last().idle_minutes===30&&last().ram_limit_mb===0,"work preset");
 // password health
 d.querySelector('[data-panel=passwords]').click();d.querySelector("#pwhealth").click();ok(last().cmd==="pw_health","health check posts");
-w.ferrox.pwHealth({total:3,items:[{id:1,origin:"https://a.com",username:"bob",reused:true,weak:"shorter than 8 characters"}]});ok(d.querySelector("#panel").textContent.includes("same password")&&d.querySelector("#panel").textContent.includes("1 of 3"),"health results shown");
+w.ferrox.pwHealth({total:3,items:[{id:1,origin:"https://a.com",username:"bob",reused:true,weak:"shorter than 8 characters"}]});ok(d.querySelector("#panel").textContent.includes("used on more than one site")&&d.querySelector("#panel").textContent.includes("1 of 3"),"health results shown");
 // settings: appearance, bg, default browser
 d.querySelector('[data-panel=settings]').click();
 d.querySelector("#appear").value="windows";d.querySelector("#appear").dispatchEvent(new w.Event("change"));ok(last().appearance==="windows","appearance setting");

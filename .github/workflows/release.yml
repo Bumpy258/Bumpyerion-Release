@@ -16,6 +16,8 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "win-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}", restore-keys: "win-${{ hashFiles('Cargo.lock') }}-" }
       - run: cargo test
       - name: Build the installer
         shell: pwsh
@@ -33,24 +35,41 @@ jobs:
           "Window: '$($p.MainWindowTitle)'  state: $(Get-Content $env:APPDATA\ferrox\running)"
           Get-Process msedgewebview2 | Measure-Object | ForEach-Object { "Web engine processes: $($_.Count)" }
           Stop-Process $p -Force
-      - name: Downloads (empty tab, same file name)
+      - uses: actions/upload-artifact@v4
+        with: { name: program, path: target/release/ferrox.exe, if-no-files-found: error }
+      - name: Ask the real services (for information)
+        continue-on-error: true
+        run: cargo test live -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: installer/Ferrox-Setup.exe, if-no-files-found: error }
+
+  # The real program, clicked by a real mouse. Side by side, to be done sooner.
+  try:
+    needs: windows
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [downloads, back_forward, panel_order, tab_windows, pause, wake, passwords]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: target/release }
+      - run: ./tests/windows/${{ matrix.what }}.ps1
         shell: pwsh
-        run: ./tests/windows/downloads.ps1
-      - name: Side panel in front of the page
-        shell: pwsh
-        run: ./tests/windows/panel_order.ps1
-      - name: Back, Forward and the download folder
-        shell: pwsh
-        run: ./tests/windows/back_forward.ps1
-      - name: Tabs in their own window
-        shell: pwsh
-        run: ./tests/windows/tab_windows.ps1
-      - name: Pause and resume a download
-        shell: pwsh
-        run: ./tests/windows/pause.ps1
-      - name: Hidden pages run on and come back
-        shell: pwsh
-        run: ./tests/windows/wake.ps1
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: "screen-${{ matrix.what }}", path: "*.png", if-no-files-found: ignore }
+
+  install:
+    needs: windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: target/release }
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: installer }
       - name: Install over the last release, and back
         shell: pwsh
         run: |
@@ -69,16 +88,13 @@ jobs:
           $c = Install .\old.exe
           "old $a`nnew $b`nback $c"
           if ($b -ne (Get-FileHash target\release\ferrox.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
-      - name: Ask the real services (for information)
-        continue-on-error: true
-        run: cargo test live -- --ignored --nocapture
-      - uses: actions/upload-artifact@v4
-        with: { name: windows, path: installer/Ferrox-Setup.exe, if-no-files-found: error }
 
   linux:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "lin-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}", restore-keys: "lin-${{ hashFiles('Cargo.lock') }}-" }
       - run: ./build-linux.sh
       - run: cargo test
       - run: cd tests/ui && npm install --no-audit --no-fund && npm test
@@ -87,14 +103,14 @@ jobs:
 
   draft:
     if: github.ref == 'refs/heads/main'
-    needs: [windows, linux]
+    needs: [windows, linux, try, install]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
+        with: { path: out, pattern: "{windows,linux}", merge-multiple: true }
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}

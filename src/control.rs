@@ -310,6 +310,9 @@ pub struct Settings {
     pub download_ask: bool,
     /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
     pub free_alerts: Vec<String>,
+    /// The G button, and which signed-in account its links open (0 = the first).
+    pub google_button: bool,
+    pub google_user: u64,
     /// Kinds of alerts that are switched off (`alerts::KINDS`).
     pub alerts_off: Vec<String>,
     /// No alert pops up. Games are still added to the list of past alerts.
@@ -443,6 +446,8 @@ impl Default for Settings {
             download_dir: String::new(),
             download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
+            google_button: true,
+            google_user: 0,
             alerts_off: Vec::new(),
             alerts_quiet: false,
             alert_hours: 3,

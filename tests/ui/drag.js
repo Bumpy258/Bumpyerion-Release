@@ -41,7 +41,7 @@ const fold=d.querySelector("#bmbar [data-folder]");sent.length=0;drag(bar[0],[10
 sent.length=0;drag(bar[0],[10,10],[900,10],d.querySelector("#bmbar"));ok(sent.some(m=>m.cmd==="bm_move"&&m.before===""),"drop on empty bar -> end");
 // panel
 setTimeout(()=>{d.querySelector("[data-panel=bookmarks]").click();
-const items=[...d.querySelectorAll("#panel .item[data-go]")];items.forEach((b,i)=>b.getBoundingClientRect=()=>rect(0,i*50,300,48));
+const items=[...d.querySelectorAll("#panel .bmr[data-go]")];items.forEach((b,i)=>b.getBoundingClientRect=()=>rect(0,i*50,300,48));
 sent.length=0;drag(items[0],[10,10],[10,90],items[1]);ok(sent.some(m=>m.cmd==="bm_move"&&m.url===items[0].dataset.go&&m.before===(items[2]?items[2].dataset.go:"")),"panel reorder (after second item)");
 const chip=[...d.querySelectorAll("#panel [data-bmfilter]")].find(c=>c.dataset.bmfilter==="Work");sent.length=0;drag(items[0],[10,10],[50,300],chip);ok(sent.some(m=>m.cmd==="bm_folder"&&m.folder==="Work"),"panel bookmark dropped on folder chip");
 const none=[...d.querySelectorAll("#panel [data-bmfilter]")].find(c=>c.dataset.bmfilter==="__none");sent.length=0;drag(items[2]||items[0],[10,10],[50,300],none);ok(sent.some(m=>m.cmd==="bm_folder"&&m.folder===""),"drop on No folder chip");

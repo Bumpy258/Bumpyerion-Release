@@ -42,12 +42,12 @@ d.querySelector("#palq").value="messenger"; d.querySelector("#palq").dispatchEve
 d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"K",ctrlKey:true,shiftKey:true,bubbles:true})); ok(d.querySelector("#panel h2").textContent.includes("History"),"custom key opens history");
 d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"t",ctrlKey:true,shiftKey:true,bubbles:true})); ok(last().k==="reopen","ctrl+shift+t");
 d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"r",altKey:true,bubbles:true})); ok(last().k==="reader","alt+r"); d.dispatchEvent(new w.KeyboardEvent("keydown",{key:"d",altKey:true,bubbles:true})); ok(last().k==="dark","alt+d");
-d.querySelector('[data-panel=bookmarks]').click(); ok(d.querySelectorAll("#panel .item").length===3,"3 bookmarks"); 
-d.querySelector('[data-bmfilter="News"]').click(); ok(d.querySelectorAll("#panel .item").length===1,"folder filter");
+d.querySelector('[data-panel=bookmarks]').click(); ok(d.querySelectorAll("#panel .bmr").length===3,"3 bookmarks"); 
+d.querySelector('[data-bmfilter="News"]').click(); ok(d.querySelectorAll("#panel .bmr").length===1,"folder filter");
 d.querySelector('[data-bmfilter=""]').click();
 const sel=d.querySelector('[data-bmf="https://b.com/"]'); sel.value="Speed Dial"; sel.dispatchEvent(new w.Event("change")); ok(last().cmd==="bm_folder"&&last().folder==="Speed Dial","set folder");
 ok(d.querySelectorAll("#bmbar .bm.fold").length===2,"folder chips on bar");
-d.querySelector("#bmbar .bm.fold").click(); ok(d.querySelectorAll("#panel .item").length>=1,"bar chip opens panel");
+d.querySelector("#bmbar .bm.fold").click(); ok(d.querySelectorAll("#panel .bmr").length>=1,"bar chip opens panel");
 d.querySelector("#lock").click(); ok(!!d.querySelector("#spzoom"),"site card"); ok(d.querySelector("#spzoom").value==="1.5","zoom pref shown");
 d.querySelector('[data-sp=dark]').click(); ok(last().cmd==="site_pref"&&last().dark===true,"dark pref");
 d.querySelector("#spzoom").value="2"; d.querySelector("#spzoom").dispatchEvent(new w.Event("change")); ok(last().zoom===2,"zoom pref set");

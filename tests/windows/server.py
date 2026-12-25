@@ -11,6 +11,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if s.path.startswith("/chat"):
             b=b'<title>Chat</title><body style="background:'+(b"#fff" if s.path=="/chat" else b"#bfe3ff")+b';font:26px sans-serif"><h1>Chat page</h1><p><a target=_blank rel=noopener href="/f/a.zip">a.zip</a></p><p><a target=_blank href="/chat3">link</a></p>'
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key in ("/login", "/login2", "/inside"):
+            # A sign-in in two steps with plain buttons, like Google's.
+            p = {"/login": "<title>Sign in</title><h1>Step 1</h1><p><input type=email name=identifier autocomplete=username style='width:300px;font-size:20px'></p><p><button type=button style='font-size:20px' onclick=\"location.href='/login2'\">Next</button></p>",
+                 "/login2": "<title>Password</title><h1>Step 2</h1><p><input type=password name=pw autocomplete=current-password style='width:300px;font-size:20px'></p><p><button type=button style='font-size:20px' onclick=\"location.href='/inside'\">Next</button></p><p id=o></p><script>setInterval(function(){var v=document.querySelector('input').value;if(v&&v!==window.v0){window.v0=v;fetch('/got-'+v)};o.textContent='typed: '+v},300)</script>", "/inside": "<title>In</title><h1>Signed in</h1>"}[key]
+            b = p.encode(); s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif s.path == "/dl":
             b=b"<title>Dl</title><h1>Downloading</h1><script>setTimeout(function(){location.href='/f/b.zip'},1500)</script>"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)

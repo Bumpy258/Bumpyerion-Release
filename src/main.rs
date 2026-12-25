@@ -77,6 +77,8 @@ fn default_update_repo() -> String {
 const UI_HTML: &str = include_str!("ui.html");
 /// The "What's new" list. GitHub makes the release notes from the same file.
 const NEWS: &str = include_str!("../news.json");
+/// Small boxes under the toolbar, only as tall as they need to be.
+const SMALL_BOXES: [&str; 3] = ["dlbox", "pwbox", "google"];
 /// Panels that open as a card in the middle of the window.
 const BIG_PANELS: [&str; 2] = ["whatsnew", "welcome"];
 
@@ -192,18 +194,19 @@ canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
 /// browser UI do the rest. Text goes in with textContent, never as HTML.
 const MENU_HTML: &str = r#"<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:var(--bg2,#14141c);color:var(--fg,#e8e8f0);font:13px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
-#w{height:100%;box-sizing:border-box;overflow-y:auto;padding:6px 0;border-left:1px solid var(--line,#2a2a3a);animation:var(--glide,none)}
+#w{height:100%;box-sizing:border-box;overflow-y:auto;padding:4px 0;border-left:1px solid var(--line,#2a2a3a);animation:var(--glide,none)}
 @keyframes glide{from{transform:translateX(28px);opacity:0}}
-.mi{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;cursor:pointer;gap:12px}
+.mi{display:flex;justify-content:space-between;align-items:center;padding:4px 14px;font-size:12.5px;min-height:18px;cursor:pointer;gap:12px}
 .mi:hover{background:var(--bg3,#1c1c27)}
-kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-radius:6px;padding:2px 7px;font:11px system-ui;color:var(--dim,#8a8aa0)}
-.sep{height:1px;background:var(--line,#2a2a3a);margin:6px 0}
+kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-radius:5px;padding:1px 6px;font:10.5px system-ui;color:var(--dim,#8a8aa0)}
+.sep{height:1px;background:var(--line,#2a2a3a);margin:4px 0}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent,#ff2d55);margin-left:8px;vertical-align:1px}
-.bk{justify-content:flex-start;height:32px;box-sizing:border-box}.bk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk{justify-content:flex-start;height:26px;gap:9px;box-sizing:border-box}.bk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bk img{filter:drop-shadow(0 0 1px #fff)}.bk img,.bk i{width:16px;height:16px;flex:none;border-radius:4px}.bk i{background:var(--line,#2a2a3a);font:700 10px/16px system-ui;text-align:center}
 .drop{border:1px solid var(--line,#2a2a3a)!important;animation:none!important}
 .mz{display:flex;gap:4px;align-items:center}
-.mz button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:6px;min-width:26px;height:24px;cursor:pointer}
+.mi svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--dim,#8a8aa0);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;margin-right:10px;vertical-align:-3px}.mi:hover svg{stroke:var(--accent,#ff2d55)}
+.mz button{background:var(--bg,#0d0d12);color:var(--fg,#e8e8f0);border:1px solid var(--line,#2a2a3a);border-radius:6px;min-width:24px;height:20px;cursor:pointer}
 .mz button:hover{border-color:var(--accent,#ff2d55);color:var(--accent,#ff2d55)}
 </style><div id="w"></div><script>
 (function () {
@@ -213,7 +216,12 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
   });
   if (D.vars && D.vars.glide) document.documentElement.style.setProperty('--glide', 'glide .2s ease-out');
-  var w = document.getElementById('w'), zl = null;
+  var w = document.getElementById('w'), zl = null, IC = {
+    plus: 'M8 3v10M3 8h10', win: 'M2.5 3.500h11v9h-11zM2.500 6.200h11', mask: 'M2 6h12c0 4-1.500 6-3.300 6S8.500 10.500 8 10.500 6.900 12 5.300 12 2 10 2 6z', undo: 'M13 8a5 5 0 1 1-1.600-3.700M13 2.500v3h-3', find: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM10.700 10.700 14 14', page: 'M4 2h5.500L12.500 5v9H4zM9.500 2v3h3',
+    clock: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 4.800V8l2.300 1.500', down: 'M8 2.500v7M5 7l3 3 3-3M3 13h10', star: 'M8 2.200l1.800 3.700 4 .500-2.900 2.800.700 4L8 11.300l-3.600 1.900.700-4L2.200 6.400l4-.500z', key: 'M5.500 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7.700 7.800 13 2.500M11 4.500l2 2', globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c4 4 4 8 0 12M8 2C4 6 4 10 8 14',
+    bolt: 'M9 1.800 3.500 9H8l-1 5.200L12.500 7H8z', brush: 'M13.500 2.500 8 8M5 7.500 8.500 11 5 14c-1.500 0-3-1-3-3z', shield: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z', grid: 'M2.500 2.500h4v4h-4zM9.500 2.500h4v4h-4zM2.500 9.500h4v4h-4zM9.500 9.500h4v4h-4z', drop: 'M8 2c2.500 3 4 5 4 7.200a4 4 0 0 1-8 0C4 7 5.500 5 8 2z',
+    gear: 'M8 10.200A2.200 2.200 0 1 0 8 5.800a2.200 2.200 0 0 0 0 4.400zM8 1.800v2M8 12.200v2M1.800 8h2M12.200 8h2M3.600 3.600 5 5M11 11l1.400 1.400M12.400 3.600 11 5M5 11l-1.400 1.400', exit: 'M6.500 2.500h-4v11h4M10 5l3 3-3 3M13 8H6', cam: 'M2 5h3l1-1.700h4L11 5h3v8H2zM8 11a2.200 2.200 0 1 0 0-4.400A2.200 2.200 0 0 0 8 11z', lines: 'M3 4h10M3 8h10M3 12h6',
+    moon: 'M13 9.500A5.500 5.500 0 0 1 6.500 3 5.500 5.500 0 1 0 13 9.500z', mute: 'M2.500 6v4H5l3 2.500v-9L5 6zM10.500 6.500l3 3M13.500 6.500l-3 3', bell: 'M4 11V7a4 4 0 0 1 8 0v4l1 1H3zM7 14h2', code: 'M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500' };
   if (D.vars && D.vars.drop) w.className = 'drop';
   (D.items || []).forEach(function (it, i) {
     var d = document.createElement('div');
@@ -237,7 +245,9 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
         var fb = function () { var f = document.createElement('i'); f.textContent = it.f || (it.l || '?').charAt(0).toUpperCase(); return f; };
         if (/^https?:\/\//.test(it.u)) { var im = document.createElement('img'); im.onerror = function () { im.replaceWith(fb()); }; im.src = it.u; d.appendChild(im); } else d.appendChild(fb());
       }
-      var s = document.createElement('span'); s.textContent = it.l || ''; d.appendChild(s);
+      var s = document.createElement('span'); s.textContent = it.l || '';
+      if (IC[it.i]) { var g = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), gp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); g.setAttribute('viewBox', '0 0 16 16'); gp.setAttribute('d', IC[it.i]); g.appendChild(gp); s.insertBefore(g, s.firstChild); }
+      d.appendChild(s);
       if (it.d) { var dt = document.createElement('i'); dt.className = 'dot'; s.appendChild(dt); }
       if (it.k) { var kb = document.createElement('kbd'); kb.textContent = it.k; d.appendChild(kb); }
     }
@@ -755,8 +765,10 @@ const TAB_SCRIPT: &str = r#"
   function nav() { send({ k: "nav" }); }
   // Sign-in capture: the page only reports what was typed; Rust decides what to do.
   function grab(root) {
-    var pw = root.querySelector('input[type=password]');
-    if (!pw || !pw.value) return null;
+    var ps = [].slice.call(root.querySelectorAll('input[type=password]')).filter(function (x) { return x.value; }), n = ps.length;
+    // A form to change it has the old one first and the new one twice.
+    var pw = n > 1 && ps[n - 1].value === ps[n - 2].value ? ps[n - 1] : ps[0];
+    if (!pw) return null;
     var inputs = [].slice.call(root.querySelectorAll('input'));
     var idx = inputs.indexOf(pw), user = '';
     for (var i = idx - 1; i >= 0; i--) {
@@ -765,12 +777,40 @@ const TAB_SCRIPT: &str = r#"
     }
     return { u: user, p: pw.value };
   }
-  function cred(root) { var c = grab(root); if (c) send({ k: 'cred', u: c.u, p: c.p }); }
+  var isName = function (el) {
+    var t = (el.type || 'text').toLowerCase();
+    return (t === 'text' || t === 'email' || t === 'tel') && (t === 'email' || /username|email/i.test(el.autocomplete || '') || /user|e?mail|login|identifier|account/i.test((el.name || '') + ' ' + (el.id || '')));
+  };
+  var form = function (el) { return el && (el.form || (el.closest && el.closest('form'))) || document; };
+  // `sure`: the form was sent. Otherwise it only counts once the page moves on.
+  function cred(root, sure) {
+    var c = grab(root);
+    if (c) { send({ k: 'cred', u: c.u, p: c.p, sure: !!sure }); return; }
+    // The first step of a sign-in in two steps: only the name.
+    var u = [].filter.call(root.querySelectorAll('input'), function (x) { return x.value && isName(x); })[0];
+    if (u) send({ k: 'cred_name', u: u.value });
+  }
+  // Many sign-in pages (Google's too) have a plain button and never send a form.
+  document.addEventListener('click', function (e) {
+    var b = e.isTrusted && e.target && e.target.closest && e.target.closest('button,[role=button],input[type=submit],input[type=button]');
+    if (b) { var f = form(b); cred(f.querySelector('input') ? f : document); }
+  }, true);
+  // Saved logins under the box. Bumpyerion shows the list itself, so the page can't see it.
+  var asked = null;
+  if (!CFG.side) document.addEventListener('click', function (e) {
+    var el = e.target;
+    if (!e.isTrusted || !el || el.tagName !== 'INPUT' || el.readOnly || el.disabled) return;
+    var isPw = el.type === 'password';
+    if (isPw ? newPw(el) : !(isName(el) && (form(el).querySelector('input[type=password]') || /username/i.test(el.autocomplete || '') || el.type === 'email' && /sign|log|auth|account/i.test(location.href)))) return;
+    var r = el.getBoundingClientRect(); asked = el;
+    send({ k: 'login_at', x: r.left, y: r.bottom, w: r.width });
+  }, true);
+  document.addEventListener('input', function () { if (asked) { asked = null; send({ k: 'login_off' }); } }, true);
   document.addEventListener('submit', function (e) {
-    cred(e.target && e.target.querySelector ? e.target : document);
+    cred(e.target && e.target.querySelector ? e.target : document, true);
   }, true);
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && e.target && e.target.type === 'password') cred(e.target.form || document);
+    if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT' && (e.target.type === 'password' || isName(e.target))) cred(form(e.target), e.target.type === 'password');
   }, true);
   // Handy links on Steam game pages.
   var app = CFG.steam && /^(store\.steampowered|steamcommunity)\.com$/.test(location.hostname) && /^\/app\/(\d+)/.exec(location.pathname);
@@ -1299,8 +1339,10 @@ struct DownloadInfo<'a> {
 }
 
 struct App {
-    /// How tall the little download list wants to be.
-    dlbox_h: f64,
+    /// How tall the small box under the toolbar wants to be.
+    box_h: f64,
+    /// The open menu is a list of logins: typing goes on in the page.
+    menu_quiet: bool,
     window: Window,
     chrome: WebView,
     chrome_rest: Rest,
@@ -1369,6 +1411,10 @@ struct App {
     ext: bool,
     vault: Vault,
     pending: Option<Pending>,
+    /// A password typed before a button was pressed: page, name, password. Offered once the page moves on.
+    maybe: Option<(u32, String, String, Instant)>,
+    /// The name from the first page of a sign-in: site and name.
+    first_step: Option<(String, String, Instant)>,
     pw_never: Vec<String>,
     flags: Arc<privacy::Flags>,
     side: Option<SideState>,
@@ -2147,13 +2193,16 @@ impl App {
             .with_bounds(self.menu_rect())
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
             .with_html(MENU_HTML)
+            .with_focused(!self.menu_quiet)
             .with_initialization_script_for_main_only(script, true)
             .with_ipc_handler(move |req| {
                 let _ = ev.send_event(UserEvent::MenuMsg(req.body().to_string()));
             })
             .build_as_child(&self.window);
         self.menu_view = view.ok();
-        if cfg!(target_os = "linux") {
+        if self.menu_quiet {
+            self.restack(); // the page keeps the keyboard
+        } else if cfg!(target_os = "linux") {
             // A view that was just made doesn't get the keyboard there. The toolbar closes the menu on Esc.
             self.focus_view("chrome");
             self.restack();
@@ -3881,6 +3930,8 @@ impl App {
         if !vault::is_secure_origin(&origin) || self.pw_never.contains(&origin) {
             return;
         }
+        let first = self.first_step.take().filter(|(o, _, at)| *o == origin && at.elapsed() < Duration::from_secs(600));
+        let username = if username.is_empty() { first.as_ref().map_or("", |f| f.1.as_str()) } else { username };
         let mut update = false;
         if self.vault.unlocked() {
             match self.vault.find(&origin, username) {
@@ -3897,6 +3948,33 @@ impl App {
             at: Instant::now(),
         });
         self.push_state();
+        self.chrome_cmd("pwbox");
+    }
+
+    /// The page moved on after a button was pressed: that was a sign-in.
+    fn page_moved(&mut self, id: u32) {
+        if self.maybe.as_ref().is_some_and(|m| m.0 == id) {
+            let (_, u, p, at) = self.maybe.take().unwrap();
+            if at.elapsed() < Duration::from_secs(60) {
+                self.on_credentials(id, &u, &p);
+            }
+        }
+    }
+
+    /// The saved logins of this site, right under the box that was clicked.
+    fn login_menu(&mut self, id: u32, msg: &Value) {
+        let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
+        let Some(origin) = vault::origin_of(&t.url).filter(|o| vault::is_secure_origin(o)) else { return };
+        let list: Vec<Value> = self.vault.for_origin(&origin).iter().map(|e| serde_json::json!({ "id": e.id, "u": e.username })).collect();
+        if !self.vault.exists() || self.vault.unlocked() && list.is_empty() {
+            return;
+        }
+        let zoom = t.zoom;
+        let (px, py, pw, ph) = self.page_geom();
+        let n = |k: &str| msg[k].as_f64().unwrap_or(0.0) * zoom;
+        let (x, y) = (px + n("x").clamp(0.0, (pw - 60.0).max(0.0)), py + n("y").clamp(0.0, (ph - 40.0).max(0.0)) + 3.0);
+        let js = format!("window.ferrox && window.ferrox.loginMenu({})", serde_json::json!({ "x": x, "y": y, "w": n("w").clamp(240.0, 420.0), "list": list, "locked": !self.vault.unlocked() }));
+        let _ = self.chrome.evaluate_script(&js);
     }
 
     fn save_pending(&mut self) {
@@ -4194,7 +4272,7 @@ impl App {
 
     /// Floats over the page, also when panels are pinned.
     fn never_docks(&self) -> bool {
-        self.big_panel() || self.panel_name == "dlbox"
+        self.big_panel() || SMALL_BOXES.contains(&self.panel_name.as_str())
     }
 
     fn big_panel(&self) -> bool {
@@ -4211,9 +4289,9 @@ impl App {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         let top = self.top_h();
-        if self.panel_name == "dlbox" {
+        if SMALL_BOXES.contains(&self.panel_name.as_str()) {
             let w = 360.0_f64.min(size.width);
-            return Self::mk_rect((size.width - w - 10.0).max(0.0), top + 4.0, w, self.dlbox_h.min(size.height - top - 16.0).max(60.0));
+            return Self::mk_rect((size.width - w - 10.0).max(0.0), top + 4.0, w, self.box_h.min(size.height - top - 16.0).max(60.0));
         }
         Self::mk_rect((size.width - PANEL_W).max(0.0), top, PANEL_W.min(size.width), (size.height - top).max(1.0))
     }
@@ -4267,6 +4345,7 @@ impl App {
             return;
         }
         if k == "nav" {
+            self.page_moved(id);
             if self.active == Some(id) {
                 self.push_state();
             }
@@ -4429,7 +4508,31 @@ impl App {
             return;
         }
         if k == "cred" {
-            self.on_credentials(id, msg["u"].as_str().unwrap_or(""), msg["p"].as_str().unwrap_or(""));
+            let (u, p) = (msg["u"].as_str().unwrap_or(""), msg["p"].as_str().unwrap_or(""));
+            if msg["sure"] == true {
+                self.maybe = None;
+                self.on_credentials(id, u, p);
+            } else if u.len() <= 256 && p.len() <= 1024 {
+                self.maybe = Some((id, u.into(), p.into(), Instant::now()));
+            }
+            return;
+        }
+        if k == "cred_name" {
+            if let Some(o) = self.tabs.iter().find(|t| t.id == id && !t.private).and_then(|t| vault::origin_of(&t.url)) {
+                self.first_step = Some((o, msg["u"].as_str().unwrap_or("").chars().take(256).collect(), Instant::now()));
+            }
+            return;
+        }
+        if k == "login_at" {
+            if self.active == Some(id) && !self.locked && input_just_now() {
+                self.login_menu(id, &msg);
+            }
+            return;
+        }
+        if k == "login_off" {
+            if self.menu_quiet {
+                self.close_menu(true);
+            }
             return;
         }
         // Shortcuts are only honoured from the tab the user is looking at, and
@@ -4486,8 +4589,8 @@ impl App {
                 msg["step"].as_i64().unwrap_or(0).clamp(-1, 1) as i32,
             ),
             "find_clear" => self.clear_find(),
-            "dlbox_h" => {
-                self.dlbox_h = msg["h"].as_f64().unwrap_or(200.0).clamp(60.0, 700.0);
+            "box_h" => {
+                self.box_h = msg["h"].as_f64().unwrap_or(200.0).clamp(60.0, 700.0);
                 self.relayout();
             }
             "panel" => {
@@ -4839,6 +4942,9 @@ impl App {
                     Ok(()) => self.set_status("Password vault created and unlocked"),
                     Err(e) => self.set_status(e),
                 }
+                if msg["save"] == true && self.vault.unlocked() {
+                    self.save_pending();
+                }
                 self.push_state();
             }
             "vault_unlock" => {
@@ -4846,6 +4952,9 @@ impl App {
                 match self.vault.unlock(master) {
                     Ok(()) => self.set_status("Password vault unlocked"),
                     Err(e) => self.set_status(e),
+                }
+                if msg["save"] == true && self.vault.unlocked() {
+                    self.save_pending();
                 }
                 if self.locked && self.vault.unlocked() {
                     self.unlock_app();
@@ -4857,7 +4966,46 @@ impl App {
                 self.set_status("Password vault locked");
                 self.push_state();
             }
+            "vault_name" => {
+                // The name was corrected before saving.
+                if let (Some(p), Some(u)) = (self.pending.as_mut(), msg["u"].as_str().filter(|u| u.len() <= 256)) {
+                    p.username = u.trim().to_string();
+                    p.update = self.vault.find(&p.origin, &p.username).is_some();
+                }
+            }
             "vault_save" => self.save_pending(),
+            "vault_show" => {
+                // Only the one asked for, only to the open panel.
+                let js = msg["id"].as_u64().and_then(|id| self.vault.get(id)).map(|e| format!("window.ferrox && window.ferrox.pwShow({}, {}, {})", e.id, Value::from(e.password.as_str()), msg["copy"] == true));
+                if let (Some(js), Some(p)) = (js, &self.panel_view) {
+                    let _ = p.evaluate_script(&js);
+                    self.vault.touch();
+                }
+            }
+            "vault_edit" => {
+                let (u, p) = (msg["u"].as_str().unwrap_or("").trim(), msg["p"].as_str().unwrap_or(""));
+                let r = if u.len() > 256 || p.len() > 1024 { Err("That is too long".into()) } else if let Some(id) = msg["id"].as_u64() {
+                    self.vault.edit(id, u, p).map(|_| "Login changed")
+                } else {
+                    let site = msg["site"].as_str().unwrap_or("").trim();
+                    let site = if site.contains("://") { site.to_string() } else { format!("https://{site}") };
+                    match vault::origin_of(&site).filter(|o| vault::is_secure_origin(o) && o.contains('.')) {
+                        None => Err("Type a website, like discord.com".to_string()),
+                        Some(_) if p.is_empty() => Err("Type a password".into()),
+                        Some(o) if self.vault.find(&o, u).is_some() => Err("You already have a login with that name for this site".into()),
+                        Some(o) => self.vault.upsert(&o, u, p).map(|_| "Login added"),
+                    }
+                };
+                match r {
+                    Ok(t) => self.set_status(t),
+                    Err(e) => self.set_status(e),
+                }
+                self.push_state();
+            }
+            "win_passkeys" => {
+                #[cfg(windows)]
+                let _ = std::process::Command::new("explorer").arg("ms-settings:savedpasskeys").spawn();
+            }
             "vault_never" => {
                 if let Some(p) = self.pending.take() {
                     if !self.pw_never.contains(&p.origin) {
@@ -5270,6 +5418,7 @@ impl App {
                 self.close_menu(false);
                 let n = |k: &str| msg["at"][k].as_f64().filter(|v| (0.0..20_000.0).contains(v));
                 self.menu_at = n("x").zip(n("y")).zip(n("w").zip(n("h"))).map(|((x, y), (w, h))| (x, y, w, h));
+                self.menu_quiet = msg["quiet"] == true;
                 self.open_menu(&msg["items"], &msg["vars"]);
             }
             "menu_close" => self.close_menu(false),
@@ -5515,6 +5664,12 @@ impl App {
                 }
                 if let Some(v) = msg["update_repo"].as_str() {
                     s.update_repo = v.trim().to_string();
+                }
+                if let Some(v) = msg["google_button"].as_bool() {
+                    s.google_button = v;
+                }
+                if let Some(v) = msg["google_user"].as_u64() {
+                    s.google_user = v.min(4);
                 }
                 if let Some(v) = msg["alerts_quiet"].as_bool() {
                     s.alerts_quiet = v;
@@ -6338,7 +6493,7 @@ fn input_just_now() -> bool {
     unsafe { GetLastInputInfo(&mut i) != 0 && GetTickCount().wrapping_sub(i.time) < 5000 }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(windows))]
 fn input_just_now() -> bool {
     true
 }
@@ -6912,7 +7067,8 @@ fn main() -> wry::Result<()> {
 
     let session: Session = store::load_json("session.json");
     let mut app = App {
-        dlbox_h: 200.0,
+        box_h: 200.0,
+        menu_quiet: false,
         ext,
         window,
         chrome,
@@ -6971,6 +7127,8 @@ fn main() -> wry::Result<()> {
         menu_at: None,
         vault,
         pending: None,
+        maybe: None,
+        first_step: None,
         pw_never: store::load_json("pw_never.json"),
         flags,
         side: None,
@@ -7201,6 +7359,7 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Url(id, url) if is_side(id) => {
+                    app.page_moved(id); // before the address changes: the login belongs to the old one
                     if is_real_url(&url) {
                         if let Some(sp) = app.side_by_id_mut(id) {
                             sp.url = url;
@@ -7236,6 +7395,7 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Url(id, url) => {
+                    app.page_moved(id);
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                             t.url = url;

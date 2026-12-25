@@ -207,6 +207,25 @@ impl Vault {
         Ok(Upsert::Added)
     }
 
+    /// Change a saved login. An empty password keeps the old one.
+    pub fn edit(&mut self, id: u64, username: &str, password: &str) -> Result<(), String> {
+        if !self.unlocked() {
+            return Err("Vault is locked".into());
+        }
+        self.touch();
+        let Some(i) = self.data.entries.iter().position(|e| e.id == id) else { return Err("That login is gone".into()) };
+        let origin = self.data.entries[i].origin.clone();
+        if self.data.entries.iter().any(|e| e.id != id && e.origin == origin && e.username == username) {
+            return Err("You already have a login with that name for this site".into());
+        }
+        let e = &mut self.data.entries[i];
+        e.username = username.to_string();
+        if !password.is_empty() {
+            e.password = password.to_string();
+        }
+        self.save()
+    }
+
     pub fn delete(&mut self, id: u64) -> Result<(), String> {
         if !self.unlocked() {
             return Err("Vault is locked".into());
@@ -318,6 +337,27 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn logins_can_be_edited() {
+        let p = std::env::temp_dir().join(format!("ferrox-edit-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let mut v = Vault::open(p.clone());
+        assert!(v.edit(1, "a", "").is_err(), "locked");
+        v.create("master-password-1").unwrap();
+        v.upsert("https://a.com", "bob", "one").unwrap();
+        v.upsert("https://a.com", "", "two").unwrap();
+        let id = v.find("https://a.com", "").unwrap().id;
+        assert!(v.edit(id, "bob", "").is_err(), "two with one name");
+        v.edit(id, "eve", "").unwrap();
+        assert_eq!(v.find("https://a.com", "eve").unwrap().password, "two");
+        v.edit(id, "eve", "three").unwrap();
+        assert!(v.edit(99, "x", "").is_err());
+        let mut again = Vault::open(p.clone());
+        again.unlock("master-password-1").unwrap();
+        assert_eq!(again.find("https://a.com", "eve").unwrap().password, "three");
+        let _ = std::fs::remove_file(p);
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ferrox-vault-{}-{name}", std::process::id()));
