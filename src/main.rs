@@ -576,7 +576,7 @@ const TAB_SCRIPT: &str = r#"
     };
     var me = { f: f, url: url, again: function () {
       c.remove(); f.style.removeProperty('display'); if (old[0]) f.style.setProperty('display', old[0], old[1]);
-      boxCovers.splice(boxCovers.indexOf(me), 1); f.src = url;
+      boxCovers.splice(boxCovers.indexOf(me), 1); boxAsked.delete(f); f.src = url;
     } };
     if (kind === 'ads') btn('Allow ' + host, true, function () { send({ k: 'box_allow', url: url }); });
     btn('Try again', kind !== 'ads', me.again);
@@ -594,10 +594,13 @@ const TAB_SCRIPT: &str = r#"
     });
   };
   window.__ferBoxAgain = function (host) { boxCovers.slice().forEach(function (b) { try { if (new URL(b.url).hostname === host) b.again(); } catch (e) {} }); };
-  document.addEventListener('load', function (e) {
-    var f = e.target;
-    if (f && f.tagName === 'IFRAME' && /^https?:/.test(f.src)) send({ k: 'box', url: f.src });
-  }, true);
+  // Ask once about every box. Not every engine tells when a box failed.
+  var boxAsked = new WeakMap();
+  setInterval(function () {
+    [].forEach.call(document.getElementsByTagName('iframe'), function (f) {
+      if (/^https?:/.test(f.src) && boxAsked.get(f) !== f.src) { boxAsked.set(f, f.src); send({ k: 'box', url: f.src }); }
+    });
+  }, 700);
   // Picture-in-picture: a small button over videos, and Alt+P.
   var bestVideo = function () {
     var best = null, bestScore = 0;

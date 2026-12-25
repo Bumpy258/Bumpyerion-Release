@@ -5,7 +5,7 @@ w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) };
 const shadows = [], att = w.Element.prototype.attachShadow; w.Element.prototype.attachShadow = function (o) { const s = att.call(this, o); shadows.push([o.mode, s]); return s; };
 const size = { v: [800, 450], s: [120, 60], b: [728, 300] }; for (const i in size) d.getElementById(i).getBoundingClientRect = () => ({ width: size[i][0], height: size[i][1], left: 0, top: 0 });
 w.eval(part("tab_script.js")); const f = (i) => d.getElementById(i);
-f("v").dispatchEvent(new w.Event("load")); ok(sent.some((m) => m.k === "box" && m.url === "https://video.example/e/1"), "asks about a box that loaded");
+(async () => { await new Promise((r) => setTimeout(r, 1600)); ok(sent.filter((m) => m.k === "box").length === 3 && sent.some((m) => m.k === "box" && m.url === "https://video.example/e/1"), "asks once about every box");
 w.__ferBox("https://ads.example/s", "ads", "ads.example"); w.__ferBox("https://ads.example/b", "ads", "ads.example");
 ok(f("s").style.visibility === "hidden" && f("b").style.visibility === "hidden" && !shadows.length, "small boxes and boxes that are no player just disappear");
 w.__ferBox("https://video.example/e/1", "ads", "<i>video.example"); w.__ferBox("https://video.example/e/1", "ads", "video.example");
@@ -13,4 +13,4 @@ const s = shadows[0][1]; ok(shadows.length === 1 && shadows[0][0] === "closed" &
 ok([...s.querySelectorAll("button")].map((b) => b.textContent).join() === "Allow <i>video.example,Try again", "buttons"); sent.length = 0; s.querySelector("button").click(); ok(!sent.length, "the page can't press Allow");
 w.__ferBoxAgain("other.example"); ok(f("v").style.display === "none", "another address changes nothing"); w.__ferBoxAgain("video.example"); ok(f("v").style.display === "inline-block" && !s.host.isConnected, "loads again once it is allowed");
 w.__ferBox("https://video.example/e/1", "refused", "video.example"); ok(/could not be shown/.test(shadows[1][1].textContent) && /new tab/.test(shadows[1][1].textContent) && !/Allow/.test(shadows[1][1].textContent), "refused by the site: says so");
-process.exit(0);
+process.exit(0); })();

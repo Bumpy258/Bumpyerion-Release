@@ -20,7 +20,7 @@ $ran = Hit "/player-ran"; $refused = Hit "/refused"
 [W]::Click($h, 140, 460); Start-Sleep 4
 $again = Hit "/refused"
 # "Allow" on the stopped box.
-[W]::Click($h, 170, 235); Start-Sleep 5
+[W]::Click($h, 171, 263); Start-Sleep 5
 $allowed = (Get-Content "$cfg\settings.json" -Raw) -match '"allow_hosts":\s*\[\s*"ads.doubleclick.net"'
 "After:"; Look 40 105 720 620
 $alive = -not $p.HasExited
