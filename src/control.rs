@@ -29,6 +29,8 @@ pub struct SitePref {
     pub zoom: f64,
     /// Ad blocker paused for this site's own domains.
     pub adblock_off: bool,
+    /// This site may open new tabs to other sites.
+    pub tabs_ok: bool,
     /// Force a dark look on this site.
     pub dark: bool,
 }
@@ -251,7 +253,7 @@ pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> 
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark)
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok)
         })
         .take(500)
         .collect()
@@ -312,6 +314,8 @@ pub struct Settings {
     pub free_alerts: Vec<String>,
     /// The G button, and which signed-in account its links open (0 = the first).
     pub google_button: bool,
+    /// The key at the top: the saved passwords.
+    pub pw_button: bool,
     pub google_user: u64,
     /// Kinds of alerts that are switched off (`alerts::KINDS`).
     pub alerts_off: Vec<String>,
@@ -447,6 +451,7 @@ impl Default for Settings {
             download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             google_button: true,
+            pw_button: true,
             google_user: 0,
             alerts_off: Vec::new(),
             alerts_quiet: false,
@@ -780,11 +785,12 @@ mod tests {
         ]);
         assert_eq!(ks.len(), 1);
         let mut m = HashMap::new();
-        m.insert("a.com".to_string(), SitePref { zoom: 1.5, adblock_off: false, dark: false });
+        m.insert("a.com".to_string(), SitePref { zoom: 1.5, adblock_off: false, ..Default::default() });
         m.insert("b.com".to_string(), SitePref::default());
-        m.insert("c.com".to_string(), SitePref { zoom: 9.0, adblock_off: true, dark: false });
+        m.insert("c.com".to_string(), SitePref { zoom: 9.0, adblock_off: true, ..Default::default() });
+        m.insert("d.com".to_string(), SitePref { tabs_ok: true, ..Default::default() });
         let m = clean_prefs(m);
-        assert_eq!(m.len(), 1);
+        assert!(m.len() == 2 && m["d.com"].tabs_ok);
     }
 
     #[test]

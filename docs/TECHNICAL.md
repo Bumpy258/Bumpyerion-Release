@@ -357,6 +357,13 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - Google links use `/u/<n>/`: the app can't see which accounts are signed in.
 - **Tests** run side by side in GitHub (`try` in release.yml).
 
+## v0.2.0.31: junk tabs
+
+- **In the page** (`TAB_SCRIPT`, `CFG.popups`): `window.open`, script clicks and links that cover the page may open the page's own site, the site of the link just clicked, or a sign-in address. Anything else is stopped and sent as `junk_tab`. New frames get the same `window.open`.
+- **In the app** (`is_junk_tab`): sites on the ad list, and a second tab from one click.
+- Always allowed: sites with `tabs_ok` (the shield) and your sidebar sites. Limit: an ad that is a plain link you click still opens, unless its site is on the ad list.
+- **Vault**: `commit` takes a change back when it can't be written.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

@@ -112,7 +112,10 @@ impl Vault {
         OsRng.fill_bytes(&mut self.salt);
         self.key = Some(derive_key(master, &self.salt)?);
         self.data = Data::default();
-        self.save()?;
+        if let Err(e) = self.save() {
+            self.lock();
+            return Err(e);
+        }
         self.exists = true;
         self.touch();
         Ok(())
@@ -167,6 +170,14 @@ impl Vault {
         crate::store::write_atomic(&self.path, json.as_bytes()).map_err(|e| e.to_string())
     }
 
+    /// Write the change to the disk. If that fails, take it back, so it never looks saved.
+    fn commit(&mut self, old: Data) -> Result<(), String> {
+        self.save().map_err(|e| {
+            self.data = old;
+            format!("Could not save: {e}")
+        })
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.data.entries
     }
@@ -188,12 +199,13 @@ impl Vault {
             return Err("Vault is locked".into());
         }
         self.touch();
+        let old = self.data.clone();
         if let Some(e) = self.data.entries.iter_mut().find(|e| e.origin == origin && e.username == username) {
             if e.password == password {
                 return Ok(Upsert::Unchanged);
             }
             e.password = password.to_string();
-            self.save()?;
+            self.commit(old)?;
             return Ok(Upsert::Updated);
         }
         let id = self.data.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1;
@@ -203,7 +215,7 @@ impl Vault {
             username: username.to_string(),
             password: password.to_string(),
         });
-        self.save()?;
+        self.commit(old)?;
         Ok(Upsert::Added)
     }
 
@@ -218,12 +230,13 @@ impl Vault {
         if self.data.entries.iter().any(|e| e.id != id && e.origin == origin && e.username == username) {
             return Err("You already have a login with that name for this site".into());
         }
+        let old = self.data.clone();
         let e = &mut self.data.entries[i];
         e.username = username.to_string();
         if !password.is_empty() {
             e.password = password.to_string();
         }
-        self.save()
+        self.commit(old)
     }
 
     pub fn delete(&mut self, id: u64) -> Result<(), String> {
@@ -231,8 +244,9 @@ impl Vault {
             return Err("Vault is locked".into());
         }
         self.touch();
+        let old = self.data.clone();
         self.data.entries.retain(|e| e.id != id);
-        self.save()
+        self.commit(old)
     }
 }
 
@@ -326,6 +340,32 @@ pub fn is_secure_origin(origin: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A save that fails must not look saved: the next try has to write it again.
+    #[test]
+    fn failed_save_changes_nothing() {
+        let dir = std::env::temp_dir().join(format!("ferrox-vault-fail-{}", random_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("vault.json");
+        let mut v = Vault::open(p.clone());
+        v.create("master-password-1").unwrap();
+        v.upsert("https://a.com", "bob", "one").unwrap();
+        let away = dir.with_extension("away");
+        std::fs::rename(&dir, &away).unwrap();
+        std::fs::write(&dir, "").unwrap(); // a file where the folder should be: nothing can be written
+        assert!(v.upsert("https://a.com", "eve", "two").is_err());
+        assert!(v.upsert("https://a.com", "bob", "new").is_err());
+        assert!(v.edit(1, "bobby", "").is_err());
+        assert!(v.delete(1).is_err());
+        let mut fresh = Vault::open(p.clone());
+        assert!(fresh.create("master-password-1").is_err() && !fresh.unlocked());
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::rename(&away, &dir).unwrap();
+        assert_eq!(v.entries().len(), 1);
+        assert_eq!(v.find("https://a.com", "bob").unwrap().password, "one");
+        assert_eq!(v.upsert("https://a.com", "eve", "two"), Ok(Upsert::Added));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn weakness_rules() {
         assert!(super::weakness("password", "x").is_some());

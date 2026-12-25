@@ -6,7 +6,7 @@ const src = (f) => fs.readFileSync(path.join(__dirname, "../../src", f), "utf8")
 const main = src("main.rs");
 const embedded = (name) => main.split(`const ${name}: &str = r#"`)[1].split('"#;')[0];
 const fill = (s, v) => s.replace(/__([A-Z]+)__/g, (m, k) => (k in v ? v[k] : m));
-const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, COOKIES: true, KEYS: "[]", ...o });
+const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, POPOK: "[]", COOKIES: true, KEYS: "[]", ...o });
 const parts = {
   "tab_script.js": () => tab(),
   "tab_script_nocookie.js": () => tab({ COOKIES: false }),
@@ -16,4 +16,4 @@ const parts = {
   "shot.html": () => embedded("SHOT_HTML"),
   "ui_script.js": () => src("ui.html").split("<script>")[1].split("</script>")[0],
 };
-module.exports = { src, top, part: (n) => parts[n]() };
+module.exports = { src, top, embedded, part: (n) => parts[n]() };

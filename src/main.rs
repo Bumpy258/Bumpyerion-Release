@@ -321,6 +321,7 @@ button.p{background:var(--accent,#ff2d55);border-color:transparent;color:var(--o
   if (L.accent) { var c = [1, 3, 5].map(function (i) { return parseInt(L.accent.substr(i, 2), 16); }); document.documentElement.style.setProperty('--on', c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110 ? '#000' : '#fff'); }
   $('h').textContent = D.title; $('s').textContent = D.text; $('go').textContent = D.go; $('no').textContent = D.no;
   $('go').onclick = function () { send('go'); }; $('no').onclick = function () { send('no'); };
+  if (D.kind === 'popup') setTimeout(function () { send('no'); }, 10000);
   if (D.kind) $('off').onclick = function () { send('off'); }; else $('off').remove();
 })();
 </script>"#;
@@ -388,7 +389,7 @@ const TAB_SCRIPT: &str = r#"
 (function () {
   if (window.top !== window) return;
   var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
-  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__ };
+  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__, popok: __POPOK__ };
   window.__ferKeys = __KEYS__;
   // Dark look for this page (invert, keeping pictures and video natural).
   window.__ferDark = function (on) {
@@ -506,12 +507,54 @@ const TAB_SCRIPT: &str = r#"
       Object.defineProperty(navigator, 'doNotTrack', { value: '1' });
     } catch (e) {}
   }
-  if (CFG.popups) {
-    var realOpen = window.open;
-    window.open = function () {
+  // Junk tabs: a page may open its own site, the link you clicked, or a sign-in. Any other site is stopped and asked about.
+  if (CFG.popups && !CFG.side) {
+    var realOpen = window.open, clicked = null;
+    var siteOf = function (h) { var p = h.replace(/\.$/, '').split('.'), n = p.length; return p.slice(n > 2 && p[n - 1].length === 2 && p[n - 2].length < 4 ? -3 : -2).join('.'); };
+    var own = function () { try { return top.location.hostname; } catch (e) { return location.hostname; } };
+    // The address when it is junk, else null.
+    var junk = function (u) {
+      try { u = new URL(u, document.baseURI); } catch (e) { return null; }
+      if (!/^https?:$/.test(u.protocol)) return null;
+      var from = own();
+      if (CFG.popok.indexOf(from.replace(/^www\./, '')) >= 0) return null;
+      if ([siteOf(from), siteOf(location.hostname)].indexOf(siteOf(u.hostname)) >= 0) return null;
+      if (clicked && Date.now() - clicked.t < 3000 && siteOf(clicked.h) === siteOf(u.hostname)) return null;
+      if (/(^|[.\/_-])(log-?in|sign-?in|sso|openid|oauth2?|authorize|auth|accounts?|paypal|checkout)([.\/_]|$)/i.test(u.hostname + u.pathname)) return null;
+      return u.href;
+    };
+    var ask = function (u) { var m = { k: 'junk_tab', url: u }; try { top.ipc.postMessage(JSON.stringify(m)); } catch (e) { send(m); } };
+    var newTab = function (a) { return a && a.href && a.target && !/^_(self|top|parent)$/i.test(a.target) && !a.hasAttribute('download'); };
+    window.open = function (u) {
       if (navigator.userActivation && !navigator.userActivation.isActive) { send({ k: 'popup_blocked' }); return null; }
+      var bad = u && junk(String(u));
+      if (bad) { ask(bad); return null; }
       return realOpen.apply(this, arguments);
     };
+    // A new frame has a window.open of its own: give it this one.
+    ['contentWindow', 'contentDocument'].forEach(function (k) {
+      var d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, k);
+      if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, k, { configurable: true, enumerable: d.enumerable, get: function () {
+        var v = d.get.call(this);
+        try { var w = v && (v.defaultView || v); if (w && w.open !== window.open) w.open = window.open; } catch (e) {} // another site's frame
+        return v;
+      } });
+    });
+    // A link that is not on the page can be "clicked" by a script too.
+    var realClick = HTMLElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      var bad = !this.isConnected && newTab(this) && junk(this.href);
+      if (bad) { ask(bad); return; }
+      return realClick.call(this);
+    };
+    window.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      var r = a.getBoundingClientRect(), cover = r.width * r.height > innerWidth * innerHeight * 0.6;
+      if (e.isTrusted && !cover) { clicked = { t: Date.now(), h: a.hostname }; return; } // you picked this link
+      var bad = newTab(a) && junk(a.href);
+      if (bad) { e.preventDefault(); e.stopImmediatePropagation(); ask(bad); }
+    }, true);
   }
   // Picture-in-picture: a small button over videos, and Alt+P.
   var bestVideo = function () {
@@ -925,7 +968,9 @@ const TAB_SCRIPT: &str = r#"
 /// Fills a saved login into the current page. `__U__` and `__P__` are replaced by
 /// JSON string literals. It only runs when the user clicks Fill for this exact site.
 const FILL_SCRIPT: &str = r#"
-(function (u, p) {
+(function (o, u, p) {
+  // The page may have changed since the click: only the login's own site gets it.
+  if (new URL(o).origin !== location.origin) return;
   function setv(el, v) {
     var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
     d.set.call(el, v);
@@ -933,7 +978,9 @@ const FILL_SCRIPT: &str = r#"
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
   var inputs = [].slice.call(document.querySelectorAll('input'));
-  var pw = document.querySelector('input[type=password]');
+  // Some sign-in pages have a hidden password box before the real one.
+  var pws = inputs.filter(function (x) { return x.type === 'password'; });
+  var pw = pws.filter(function (x) { return x.getClientRects().length; })[0] || pws[0];
   var user = null;
   var end = pw ? inputs.indexOf(pw) : inputs.length;
   for (var i = end - 1; i >= 0; i--) {
@@ -943,7 +990,7 @@ const FILL_SCRIPT: &str = r#"
   if (!user && !pw) user = document.querySelector('input[autocomplete=username],input[type=email],input[type=text]');
   if (user && u) setv(user, u);
   if (pw) setv(pw, p);
-})(__U__, __P__);
+})(__O__, __U__, __P__);
 "#;
 
 // Layout, in logical pixels.
@@ -1410,6 +1457,9 @@ struct App {
     last_tab_shortcut: Instant,
     /// When pages opened background tabs in the last minute.
     bg_opens: Vec<Instant>,
+    /// The last tab a page opened, and the last click on a page: one click may open one tab.
+    tab_opened: Option<(u32, Instant)>,
+    page_clicked: Option<Instant>,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -2344,7 +2394,40 @@ impl App {
             .replace("__STEAM__", b(self.settings.steam_tools))
             .replace("__PWGEN__", b(self.settings.pw_offer))
             .replace("__COOKIES__", b(self.settings.cookie_banners))
+            .replace("__POPOK__", &serde_json::to_string(&self.may_open_tabs()).unwrap_or_else(|_| "[]".into()))
             .replace("__KEYS__", &self.keys_json())
+    }
+
+    /// Sites that may open any new tab: the ones allowed in the shield, and your own sidebar sites.
+    fn may_open_tabs(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.settings.site_prefs.iter().filter(|(_, p)| p.tabs_ok).map(|(h, _)| h.clone()).collect();
+        v.extend(self.settings.sidebar_sites.iter().filter_map(|s| store::host_of(&s.url)));
+        v
+    }
+
+    /// The second check, for tabs a page did manage to ask for: bad sites, and more than one tab per click.
+    fn is_junk_tab(&mut self, from: u32, url: &str) -> bool {
+        let host = self.tabs.iter().find(|t| t.id == from).and_then(|t| store::host_of(&t.url));
+        if !self.settings.block_popups || is_side(from) || host.is_some_and(|h| self.may_open_tabs().contains(&h)) {
+            return false;
+        }
+        let (last, now) = (self.tab_opened, Instant::now());
+        self.tab_opened = Some((from, now));
+        store::host_of(url).is_some_and(|h| self.proxy.is_blocked(&h))
+            || last.is_some_and(|(id, at)| id == from && now.duration_since(at) < Duration::from_millis(1500) && !self.page_clicked.is_some_and(|c| c > at))
+    }
+
+    /// Say that a tab was stopped, with a button to open it after all.
+    fn junk_note(&mut self, from: u32, url: &str) {
+        let host = store::host_of(url).unwrap_or_default();
+        self.set_status(format!("Blocked a new tab: {host}"));
+        self.push_state();
+        // A private page must not end up in a normal tab, and other notes are not pushed away.
+        let private = self.tabs.iter().any(|t| t.id == from && t.private);
+        if private || self.hold || self.locked || !self.wants("popup") || self.toast_view.is_some() && self.toast_kind != "popup" {
+            return;
+        }
+        self.show_toast(alerts::Note { title: "Blocked a new tab".into(), text: host, go: "Open it", no: "Close", act: alerts::Go::Page(url.into()), kind: "popup" });
     }
 
     fn keys_json(&self) -> String {
@@ -4033,9 +4116,8 @@ impl App {
             return;
         }
         self.vault.touch();
-        let js = FILL_SCRIPT
-            .replace("__U__", &Value::from(entry.username.as_str()).to_string())
-            .replace("__P__", &Value::from(entry.password.as_str()).to_string());
+        let args = format!("({}, {}, {})", Value::from(entry.origin.as_str()), Value::from(entry.username.as_str()), Value::from(entry.password.as_str()));
+        let js = FILL_SCRIPT.replace("(__O__, __U__, __P__)", &args);
         if let Some(v) = self.active_view() {
             let _ = v.evaluate_script(&js);
             let _ = v.focus();
@@ -4522,6 +4604,7 @@ impl App {
             return;
         }
         if k == "page_click" {
+            self.page_clicked = Some(Instant::now());
             if self.active == Some(id) {
                 self.close_menu(true);
             }
@@ -4532,6 +4615,19 @@ impl App {
             self.close_unpinned_panel();
             self.focused.clear();
             self.focus_view(&format!("t{id}"));
+            return;
+        }
+        if k == "junk_tab" {
+            let Some(u) = msg["url"].as_str().filter(|u| u.len() < 4000 && store::host_of(u).is_some()) else { return };
+            if self.active != Some(id) {
+                return;
+            }
+            let host = self.tabs.iter().find(|t| t.id == id).and_then(|t| store::host_of(&t.url));
+            if host.is_some_and(|h| self.may_open_tabs().contains(&h)) {
+                let _ = self.events.send_event(UserEvent::OpenUrl(id, u.into())); // allowed since the page was opened
+            } else {
+                self.junk_note(id, u);
+            }
             return;
         }
         if k == "popup_blocked" {
@@ -4820,6 +4916,9 @@ impl App {
                     if let Some(b) = msg["adblock_off"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().adblock_off = b;
                     }
+                    if let Some(b) = msg["tabs_ok"].as_bool() {
+                        self.settings.site_prefs.entry(host.clone()).or_default().tabs_ok = b;
+                    }
                     if let Some(b) = msg["dark"].as_bool() {
                         self.settings.site_prefs.entry(host).or_default().dark = b;
                         if let Some(v) = self.active_view() {
@@ -4908,11 +5007,6 @@ impl App {
                 let a = msg["name"].as_str().unwrap_or("");
                 if control::ACTIONS.contains(&a) && a != "palette" {
                     self.run_action(a);
-                }
-            }
-            "side_home" => {
-                if let Some(s) = &self.side {
-                    let _ = s.view.load_url(&s.site);
                 }
             }
             "side_dock" => {
@@ -5083,12 +5177,6 @@ impl App {
                 self.settings.record_ai_usage(store::now_secs(), tin, tout);
                 self.settings.save();
                 self.push_state();
-            }
-            "clear_history" => {
-                self.history.clear();
-                self.history_dirty = true;
-                store::save_json("history.json", &self.history);
-                self.send_history("");
             }
             "bm_move" => {
                 // Reorder: put the bookmark in front of `before` (empty = at the end).
@@ -5696,6 +5784,9 @@ impl App {
                 }
                 if let Some(v) = msg["update_repo"].as_str() {
                     s.update_repo = v.trim().to_string();
+                }
+                if let Some(v) = msg["pw_button"].as_bool() {
+                    s.pw_button = v;
                 }
                 if let Some(v) = msg["google_button"].as_bool() {
                     s.google_button = v;
@@ -7131,6 +7222,8 @@ fn main() -> wry::Result<()> {
         saved_session: session.clone(),
         last_tab_shortcut: Instant::now(),
         bg_opens: Vec::new(),
+        tab_opened: None,
+        page_clicked: None,
         corner_token: vault::random_token(),
         away: false,
         hold: false,
@@ -7468,7 +7561,13 @@ fn main() -> wry::Result<()> {
                         app.history_dirty = true;
                     }
                 }
-                UserEvent::OpenUrl(_, url) => app.new_tab(&url),
+                UserEvent::OpenUrl(id, url) => {
+                    if app.is_junk_tab(id, &url) {
+                        app.junk_note(id, &url);
+                    } else {
+                        app.new_tab(&url);
+                    }
+                }
                 UserEvent::External(url) => {
                     app.window.set_minimized(false);
                     app.window.set_focus();

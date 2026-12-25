@@ -11,7 +11,7 @@ pub const FREE_FEED: &str = "https://www.gamerpower.com/api/giveaways?platform=p
 const MAX_GAMES: usize = 100;
 const MAX_PAST: usize = 40;
 /// Kinds of alerts that can be switched off. The others always show.
-pub const KINDS: [&str; 4] = ["free", "sale", "update", "new"];
+pub const KINDS: [&str; 5] = ["free", "sale", "update", "new", "popup"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]

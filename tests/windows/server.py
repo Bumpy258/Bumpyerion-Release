@@ -16,6 +16,17 @@ class H(http.server.BaseHTTPRequestHandler):
             p = {"/login": "<title>Sign in</title><h3>Step 1</h3><p><input type=email name=identifier autocomplete=username style='position:fixed;left:10px;top:60px;width:300px;height:30px;box-sizing:border-box'></p><p><button type=button style='position:fixed;left:10px;top:200px;width:120px;height:40px' onclick=\"location.href='/login2'\">Next</button></p>",
                  "/login2": "<title>Password</title><h3>Step 2</h3><p><input type=password name=pw autocomplete=current-password style='position:fixed;left:10px;top:60px;width:300px;height:30px;box-sizing:border-box'></p><p><button type=button style='position:fixed;left:10px;top:200px;width:120px;height:40px' onclick=\"location.href='/inside'\">Next</button></p><p id=o style='position:fixed;left:10px;top:260px'></p><script>setInterval(function(){var v=document.querySelector('input').value;if(v&&v!==window.v0){window.v0=v;fetch('/got-'+v)};o.textContent='typed: '+v},300)</script>", "/inside": "<title>In</title><h1>Signed in</h1>"}[key]
             b = p.encode(); s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/junk":
+            # Three tricks: any click opens a tab, a see-through link over the page, and a clean window.open from a new frame.
+            b = b"""<title>Junk</title><body style="margin:0"><a target=_blank href="http://localhost:8098/real" style="position:fixed;left:10px;top:10px;width:200px;height:50px;background:#8f8">Real link</a>
+<button id=c style="position:fixed;left:10px;top:100px;width:200px;height:50px">Cover</button><button id=f style="position:fixed;left:10px;top:200px;width:200px;height:50px">Frame</button>
+<script>var ad='http://127.0.0.2:8098/ad-';document.addEventListener('click',function(e){
+if(e.target.id=='c'){var a=document.createElement('a');a.target='_blank';a.href=ad+'cover';a.style='position:fixed;inset:0;z-index:9';document.body.append(a);setTimeout(function(){a.remove()},8000)}
+else if(e.target.id=='f'){var i=document.createElement('iframe');document.body.append(i);i.contentWindow.open(ad+'frame')}
+else if(e.target.tagName!='A'||e.target.style.inset=='')window.open(ad+'click')})</script>"""
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/real" or key.startswith("/ad-"):
+            b = b"<title>Opened</title><h1>" + key.encode() + b"</h1>"; s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif s.path == "/dl":
             b=b"<title>Dl</title><h1>Downloading</h1><script>setTimeout(function(){location.href='/f/b.zip'},1500)</script>"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)

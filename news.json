@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.0.31", "date": "December 25, 2026", "items": [
+    ["new", "🛑", "No more junk tabs", "When a page tries to open another site by itself, like a fake download page, Bumpyerion stops it. Links you click still open. A small note lets you open it anyway, and the shield can allow a site."],
+    ["new", "🔑", "Passwords button", "A key at the top opens your saved logins. You can hide it in Settings > Look."],
+    ["fixed", "💾", "Passwords are never lost quietly", "When the disk is full, Bumpyerion now says it could not save. Before, it could say Already saved."],
+    ["better", "🛡️", "Safer fill", "A login is checked against the site one more time right before it is filled in."]
+  ] },
   { "v": "0.2.0.30", "date": "December 25, 2026", "items": [
     ["new", "🔑", "Logins right on the page", "Click a name or password box and your saved logins show up under it. One click fills it in."],
     ["new", "🌐", "Google button", "Gmail, Drive, Calendar, Photos and more, for any of your signed-in accounts. Plus switch account, security checkup and passkeys."],

@@ -1,5 +1,5 @@
 // The password list, the "Save this password?" box, logins under a box on the page, and the Google box.
-const { src } = require("./parts"), { JSDOM } = require("jsdom"), ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
+const { src, embedded } = require("./parts"), { JSDOM } = require("jsdom"), ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
 const mk = (name, S) => { const sent = [], w = new JSDOM(src("ui.html"), { runScripts: "dangerously", pretendToBeVisual: true, beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; if (name) { w.__ov = true; w.__ovPanel = name; w.__ovAsk = null; w.__ovState = S; } } }).window; if (!name) w.ferrox.state(S); return { w, sent, d: w.document, p: w.document.querySelector("#panel"), last: () => sent[sent.length - 1] }; };
 const base = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }], settings: { sidebar_sites: [] }, stats: {}, blocked: 0, version: "0.2.0", revision: 0, platform: "windows", downloads: [], workspaces: [], scripts: [], kept: [], bookmarks: [], logins: [{ id: 1, origin: "https://a.com", username: "<b>bob</b>" }, { id: 2, origin: "https://www.zoo.com", username: "eve" }, { id: 3, origin: "https://mail.com", username: "" }], vault: { exists: true, unlocked: true, site_origin: "https://a.com" }, pending: null };
 {
@@ -20,7 +20,7 @@ const base = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }
   b.w.ferrox.state(base); ok(b.sent.some((m) => m.cmd === "panel" && m.open === false), "closes when it is saved");
   b = mk("pwbox", { ...base, pending: P, vault: { exists: true, unlocked: false } }); q("#pbm").value = "master99"; q("#pbsave").click(); ok(b.last().cmd === "vault_unlock" && b.last().save === true, "unlocks and saves in one go");
   b = mk("pwbox", { ...base, pending: P, vault: { exists: false } }); q("#pbm").value = "master99"; q("#pbm2").value = "other"; q("#pbsave").click(); ok(b.last().cmd !== "vault_create" && /match/.test(q("#pbmsg").textContent), "a new vault needs the same password twice");
-  const m = mk(null, { ...base, pending: P }); ok(m.d.querySelector("#pwbtn").style.display === "", "key button"); m.w.ferrox.cmd("pwbox"); ok(m.sent.some((x) => x.cmd === "panel" && x.name === "pwbox"), "opens by itself");
+  const m = mk(null, { ...base, pending: P }); ok(m.d.querySelector("#pwbtn").style.display === "", "key button"); ok(m.d.querySelector("#pwbtn").dataset.panel === "pwbox", "asks while one waits"); m.w.ferrox.state(base); m.d.querySelector("#pwbtn").click(); ok(m.last().cmd === "panel" && m.last().name === "passwords", "otherwise opens the list"); m.w.ferrox.state({ ...base, settings: { sidebar_sites: [], pw_button: false } }); ok(m.d.querySelector("#pwbtn").style.display === "none", "can be turned off"); const m2 = mk(null, { ...base, pending: P }); m2.w.ferrox.cmd("pwbox"); ok(m2.sent.some((x) => x.cmd === "panel" && x.name === "pwbox"), "opens by itself");
 }
 {
   const { w, sent, last } = mk(null, base), menu = () => sent.filter((m) => m.cmd === "menu_open").pop();
@@ -34,5 +34,11 @@ const base = { tabs: [{ id: 1, title: "A", url: "https://a.com/", active: true }
   ok(urls.includes("https://mail.google.com/mail/u/1/") && urls.every((u) => /^https:\/\/([a-z]+\.)*(google|youtube)\.com\//.test(u)) && g.p.querySelector("#winpk"), "links for the chosen account");
   g.p.querySelector('[data-guser="2"]').click(); ok(g.last().google_user === 2, "another account");
   ok(/don't work on Linux/.test(mk("google", { ...base, platform: "linux" }).p.textContent), "Linux says passkeys don't work");
+}
+{
+  // Filling: only on the login's own site, and never into a hidden password box when there is a real one.
+  const run = (o, u, pw) => { const w = new JSDOM('<form><input id="n" type="email"><input id="h" type="password"><input id="r" type="password"></form>', { runScripts: "outside-only", url: "https://a.com/login" }).window; w.document.querySelector("#r").getClientRects = () => [1]; w.eval(embedded("FILL_SCRIPT").replace("(__O__, __U__, __P__)", () => `(${JSON.stringify(o)}, ${JSON.stringify(u)}, ${JSON.stringify(pw)})`)); return ["n", "h", "r"].map((i) => w.document.querySelector("#" + i).value).join("|"); };
+  ok(run("https://a.com", "__P__", "s$&'\"x") === "__P__||s$&'\"x", "fills the visible boxes, any characters");
+  ok(run("https://b.com", "bob", "secret") === "||" && run("http://a.com", "bob", "secret") === "||", "another site gets nothing");
 }
 process.exit(0);

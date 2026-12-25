@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 /// Domains that are blocked when the ad blocker is on (suffix match).
 const DEFAULT_BLOCKLIST: &[&str] = &[
+    "mydownloadsitecenter.com", "myhelpfuldownloads.com", "mydownloadvideosolutions.com", // fake download pages
     "doubleclick.net",
     "googlesyndication.com",
     "googleadservices.com",
