@@ -15,13 +15,9 @@ function Shot($n) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b
 $edge = Start-Process msedge -ArgumentList "--no-first-run --autoplay-policy=no-user-gesture-required --window-position=600,300 --window-size=400,300 --app=http://127.0.0.1:8098/song" -PassThru
 Start-Sleep 12; "Edge: $(Ev)"
 # What Windows itself says, to know if this computer can do it at all.
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
-$as = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-$ids = "?"
-try { $t = $as.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync())); $t.Wait(8000) | Out-Null; $ids = ($t.Result.GetSessions() | ForEach-Object { $_.SourceAppUserModelId }) -join ", " } catch { $ids = "error $_" }
+$ids = @(powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\songs.ps1" 2>&1 | ForEach-Object { "$_" }) -join ", "
 "Windows says these apps play: [$ids]"
-$yes = ($ids -split ", " | Where-Object { $_ } | Select-Object -First 1)
+$yes = ($ids -split ", " | Where-Object { $_ -match "edge|chrom|127" } | Select-Object -First 1)
 Set-Content "$cfg\settings.json" (@{ seen_rev = 9999; update_mode = "off"; free_alerts = @(); bookmarks_bar = $true; music_yes = @("$yes") } | ConvertTo-Json)
 $p = Start-Process $exe -PassThru
 Start-Sleep 18
