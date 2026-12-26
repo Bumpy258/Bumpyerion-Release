@@ -144,12 +144,17 @@
   // The mouse: rest it on the video for the controls, click to play or pause, hold and move to drag the window.
   var ours = function (e) { return ui && e.composedPath().indexOf(ui) >= 0; }, down = null;
   var button = function (e) { return e.target.closest && e.target.closest('button,a,input,[role=button]'); };
+  // The controls stay while the mouse rests on one of them: else the next click would go to the video.
+  var wake = function (e) {
+    U.box.className = 'on'; clearTimeout(hideT);
+    if (!(ours(e) && e.composedPath()[0].closest('button,input'))) hideT = setTimeout(function () { U.box.className = ''; }, 2200);
+  };
   document.addEventListener('mousemove', function (e) {
     if (!ui) return;
     if (bad === 'moved' && !(e.buttons & 1)) { bad = null; send({ k: 'pip_drop' }); }
     if (down && !(e.buttons & 1)) down = null;
     if (down && Math.abs(e.screenX - down[0]) + Math.abs(e.screenY - down[1]) > 4) { down = null; bad = 'moved'; send({ k: 'pip_drag' }); }
-    U.box.className = 'on'; clearTimeout(hideT); hideT = setTimeout(function () { U.box.className = ''; }, 2200);
+    wake(e);
   }, true);
   document.addEventListener('mouseout', function (e) { if (ui && !e.relatedTarget) U.box.className = ''; }, true);
   document.addEventListener('mousedown', function (e) {
