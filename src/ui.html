@@ -41,8 +41,6 @@
     color: var(--dim); font-size: 16px; cursor: pointer; display: grid; place-items: center; }
   .sbtn:hover { background: var(--bg3); color: var(--fg); }
   .sbtn.on { color: var(--accent); background: var(--bg3); box-shadow: inset 2px 0 0 var(--accent); }
-  #sug { position: fixed; display: none; z-index: 50; background: var(--bg3); border: 1px solid var(--line);
-    border-radius: 12px; padding: 6px; box-shadow: 0 14px 34px #000b; overflow-y: auto; max-height: calc(100vh - 110px); }
   .sr { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
   .sr.sel, .sr:hover { background: var(--line); }
   .si { width: 22px; text-align: center; color: var(--dim); flex: none; }
@@ -383,7 +381,6 @@
   <input id="lkpw" type="password" placeholder="Master password" autocomplete="off">
   <button class="act primary" id="lkgo">Unlock</button> <button class="act" id="lkhello" style="display:none">Use Windows PIN</button><small class="dim" id="lkmsg"></small></div>
 <div id="pal"><div id="palbox"><input id="palq" placeholder="Type a command, site or open tab..." autocomplete="off" spellcheck="false"><div id="pallist"></div></div></div>
-<div id="sug"></div>
 <div id="panel"></div>
 <div id="tabtip"></div>
 <div id="status"></div>
@@ -663,119 +660,185 @@
   };
   $("#reload").onclick = () => post({ cmd: "reload" });
   // ---- address bar suggestions (every part is optional, see Settings) ----
-  const urlEl = $("#url"), sugEl = $("#sug");
+  // The list itself is its own little window over the page (suggest.html). This part decides what is in it.
+  const urlEl = $("#url");
   const flag = (k) => !(S.settings && S.settings[k] === false);   // default-on flags
-  let sug = { items: [], sel: 0, open: false, seq: 0, web: [], timer: null, q: "" };
+  let sug = { items: [], sel: 0, open: false, seq: 0, v: 0, web: [], timer: null, blur: null, q: "", known: new Map(), on: false };
 
   const looksLikeUrl = (t) => !/\s/.test(t) && (/^[a-z]+:\/\//i.test(t) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(t) || /^localhost(:\d+)?/.test(t));
   const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+  const inPrivate = () => !!(S.tabs.find(t => t.active) || {}).private;
+  const searchOf = (u) => { try { const x = new URL(u); return /(^|\.)google\.[a-z.]+$/.test(x.hostname) && x.pathname === "/search" ? (x.searchParams.get("q") || "").trim() : ""; } catch (e) { return ""; } };
 
-  function localMatches(q) {
-    const ql = q.toLowerCase(), seen = new Set(), out = [];
-    const hit = (t, u) => (t || "").toLowerCase().includes(ql) || u.toLowerCase().includes(ql);
-    const add = (kind, title, url) => { if (!seen.has(url) && out.length < 5) { seen.add(url); out.push({ kind, text: title || url, url }); } };
-    (S.bookmarks || []).forEach(b => { if (hit(b.title, b.url)) add("bookmark", b.title, b.url); });
-    (D.history || []).forEach(h => { if (hit(h.title, h.url)) add("history", h.title, h.url); });
-    return out;
+  // One letter wrong, missing, extra or swapped. Also when only the start of the word is typed.
+  function nearly(a, b) {
+    if (a.length < 4 || b.length < a.length - 1) return false;
+    const same = (x, y) => {
+      let i = 0; while (i < x.length && x[i] === y[i]) i++;
+      const r = (n, m) => x.slice(i + n) === y.slice(i + m);
+      return r(1, 1) || r(1, 0) || r(0, 1) || (x[i] === y[i + 1] && x[i + 1] === y[i] && r(2, 2));
+    };
+    return [b, b.slice(0, a.length), b.slice(0, a.length + 1), b.slice(0, a.length - 1)].some(y => same(a, y));
+  }
+
+  // Pages from history and bookmarks. Every word must be there, in any order; what you use most comes first.
+  function findPages(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean), marks = new Set((S.bookmarks || []).map(b => b.url)), now = Date.now() / 1000;
+    if (!words.length) return [];
+    const all = (S.bookmarks || []).map(b => ({ title: b.title, url: b.url, n: 1, time: 0, ...(D.omni || []).find(h => h.url === b.url) })).concat((D.omni || []).filter(h => !marks.has(h.url)));
+    const run = (loose) => all.map(h => {
+      if (searchOf(h.url)) return null;
+      const host = hostOf(h.url), text = ((h.title || "") + " " + h.url.replace(/^https?:\/\/(www\.)?/, "")).toLowerCase(), parts = loose ? text.split(/[^\p{L}\p{N}]+/u) : null;
+      let s = 0;
+      for (const w of words) {
+        const at = text.indexOf(w);
+        if (at >= 0) s += at === 0 || /[^\p{L}\p{N}]/u.test(text[at - 1]) ? 3 : 1; else if (loose && parts.some(p => nearly(w, p))) s += 1; else return null;
+      }
+      const days = (now - h.time) / 86400;
+      s += 2 * Math.log2(1 + (h.n || 1)) + (days < 1 ? 3 : days < 7 ? 2 : days < 30 ? 1 : 0) + (marks.has(h.url) ? 3 : 0) + (host.startsWith(words[0]) ? 5 : 0) + (/^https?:\/\/[^/]+\/?$/.test(h.url) ? 2 : 0);
+      return { s, kind: marks.has(h.url) ? "bookmark" : "history", text: h.title || h.url, url: h.url, urls: [h.url] };
+    }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, 4);
+    const hits = run(false); return hits.length ? hits : run(true);
+  }
+
+  // What you searched for before, newest first.
+  function pastSearches(q, max) {
+    const ql = q.toLowerCase(), by = new Map();
+    (D.omni || []).forEach(h => { const t = searchOf(h.url), k = t.toLowerCase(); if (!t || k === ql || !k.startsWith(ql)) return; if (by.has(k)) by.get(k).urls.push(h.url); else by.set(k, { kind: "past", text: t, urls: [h.url] }); });
+    return [...by.values()].slice(0, max);
+  }
+
+  // Small sums: + - * / ^ % and brackets. Null: not a sum.
+  function sum(q) {
+    const t = q.replace(/\s+/g, "").replace(/[x\u00d7]/gi, "*").replace(/\u00f7/g, "/").replace(/,(?=\d{3}(\D|$))/g, "").replace(/=$/, "");
+    if (!/^[\d.+\-*\/^%()]+$/.test(t) || !/\d.*[+\-*\/^%]/.test(t) || t.length > 60 || /^\d+[-\/]\d+[-\/]\d+$/.test(t)) return null;
+    let i = 0; const bad = () => { throw 0; };
+    const num = () => { if (t[i] === "(") { i++; const v = add(); if (t[i++] !== ")") bad(); return v; } if (t[i] === "-") { i++; return -pow(); } const m = /^(\d+\.?\d*|\.\d+)/.exec(t.slice(i)); if (!m) bad(); i += m[0].length; return +m[0]; };
+    const pct = () => { let v = num(); while (t[i] === "%" && !/[\d.(]/.test(t[i + 1] || "")) { i++; v /= 100; } return v; };
+    const pow = () => { const v = pct(); if (t[i] === "^") { i++; return Math.pow(v, pow()); } return v; };
+    const mul = () => { let v = pow(); while (/[*\/%]/.test(t[i] || "")) { const o = t[i++], r = pow(); v = o === "*" ? v * r : o === "/" ? v / r : v % r; } return v; };
+    const add = () => { let v = mul(); while (/[+\-]/.test(t[i] || "")) { const o = t[i++], r = mul(); v = o === "+" ? v + r : v - r; } return v; };
+    try { const v = add(); return i === t.length && isFinite(v) ? String(+v.toPrecision(12)) : null; } catch (e) { return null; }
   }
 
   async function fetchWebSuggest(q) {
-    const tryUrl = async (u) => { const r = await fetch(u); const j = await r.json(); return (j[1] || []).filter(x => typeof x === "string").slice(0, 6); };
-    try { return await tryUrl("https://suggestqueries.google.com/complete/search?client=firefox&q=" + encodeURIComponent(q)); }
-    catch (e) {
-      try { return await tryUrl("https://duckduckgo.com/ac/?type=list&q=" + encodeURIComponent(q)); }
-      catch (e2) { return []; }
-    }
+    if (sug.known.has(q)) return sug.known.get(q);
+    const tryUrl = async (u) => { const r = await fetch(u); const j = await r.json(); return (j[1] || []).filter(x => typeof x === "string").slice(0, 8); };
+    let list = [];
+    try { list = await tryUrl("https://suggestqueries.google.com/complete/search?client=firefox&q=" + encodeURIComponent(q)); }
+    catch (e) { try { list = await tryUrl("https://duckduckgo.com/ac/?type=list&q=" + encodeURIComponent(q)); } catch (e2) { return []; } }
+    if (sug.known.size > 60) sug.known.clear();
+    sug.known.set(q, list); return list;
   }
 
   function buildItems(q) {
-    const items = [{ kind: looksLikeUrl(q) ? "go" : "search", text: q }];
-    if (flag("suggest_history")) localMatches(q).forEach(m => items.push(m));
-    if (flag("suggest_web")) sug.web.forEach(w => { if (w.toLowerCase() !== q.toLowerCase()) items.push({ kind: "search", text: w }); });
+    const hist = flag("suggest_history") && !inPrivate();
+    if (!q.trim()) return hist ? pastSearches("", 8) : [];
+    const items = [{ kind: looksLikeUrl(q) ? "go" : "search", text: q }], seen = new Set([q.trim().toLowerCase()]), a = sum(q);
+    if (a !== null) items.push({ kind: "sum", text: a, q: q.replace(/=\s*$/, "").trim() });
+    if (flag("suggest_history")) (hist ? pastSearches(q, 2) : []).concat(findPages(q)).forEach(m => { items.push(m); if (m.kind === "past") seen.add(m.text.toLowerCase()); });
+    if (flag("suggest_web") && !inPrivate()) sug.web.filter(w => !seen.has(w.toLowerCase())).slice(0, 6).forEach(w => items.push({ kind: "search", text: w }));
     if (S.settings && S.settings.ai_enabled) items.push({ kind: "ai", text: q });
     if (flag("suggest_aimode")) items.push({ kind: "aimode", text: q });
     return items;
   }
 
-  const ICONS = { go: "&#127760;", search: "&#128269;", history: "&#128337;", bookmark: "&#9733;", ai: "&#10024;", aimode: "&#10022;" };
-  function renderSug() {
-    sugEl.innerHTML = sug.items.map((it, i) => {
-      const label = it.kind === "ai" ? "Ask AI: " + it.text : it.kind === "aimode" ? "Google AI Mode: " + it.text : it.text;
-      const sub = (it.kind === "history" || it.kind === "bookmark") ? it.url : "";
-      const pill = it.kind === "ai" ? "uses your API credits" : it.kind === "aimode" ? "free" : "";
-      return `<div class="sr ${i === sug.sel ? "sel" : ""}" data-i="${i}"><span class="si">${ICONS[it.kind]}</span>` +
-        `<div class="st"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${pill ? `<span class="pill">${pill}</span>` : ""}</div>`;
-    }).join("");
+  // Like Google: what you typed is normal, the rest is bold.
+  function boldRest(text, q) {
+    const ql = q.trim().toLowerCase(), tl = text.toLowerCase();
+    if (!ql || tl === ql) return [[text, 0]];
+    if (tl.startsWith(ql)) return [[text.slice(0, ql.length), 0], [text.slice(ql.length), 1]];
+    const words = ql.split(/\s+/); return text.split(/(\s+)/).map(p => [p, /\S/.test(p) && !words.includes(p.toLowerCase()) ? 1 : 0]);
   }
-  function openSug() {
-    const r = urlEl.getBoundingClientRect();
-    sugEl.style.left = r.left + "px"; sugEl.style.width = r.width + "px"; sugEl.style.top = (r.bottom + 4) + "px";
-    sugEl.style.display = "block";
-    if (!sug.open) { sug.open = true; post({ cmd: "suggest_open", open: true }); }
+  function sugRow(it, i) {
+    const k = it.kind, page = k === "history" || k === "bookmark", find = k === "search" || k === "past";
+    return { i: { go: "globe", search: "find", past: "clock", history: "clock", bookmark: "star", sum: "plus", ai: "bolt", aimode: "find" }[k], u: page ? favUrl(it.url) : "",
+      p: k === "sum" ? [[it.q + " = ", 0], [it.text, 1]] : find && sug.q.trim() && i ? boldRest(it.text, sug.q) : [[it.text, 0]],
+      s: page ? it.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : k === "sum" ? "Copy" : k === "ai" ? "Ask AI (uses your API credits)" : k === "aimode" ? "Google AI Mode" : k === "search" && !i ? "Google Search" : "",
+      x: k === "past" || k === "history" ? 1 : 0, f: find && (i || !sug.q.trim()) ? 1 : 0 };
+  }
+  function showSug() {
+    if (!sug.items.length) { closeSug(); return; }
+    const r = urlEl.getBoundingClientRect(); sug.open = true; sug.v++;
+    post({ cmd: "sug_show", items: sug.items.map(sugRow), sel: sug.on ? sug.sel : -1, v: sug.v, vars: menuVars(), x: r.left, y: r.bottom + 5, w: r.width, h: sug.items.length * 34 + 12 });
   }
   function closeSug() {
-    clearTimeout(sug.timer); sug.seq++;
-    sugEl.style.display = "none";
-    if (sug.open) { sug.open = false; post({ cmd: "suggest_open", open: false }); }
+    clearTimeout(sug.timer); clearTimeout(sug.blur); sug.seq++;
+    if (sug.open) { sug.open = false; post({ cmd: "sug_hide" }); }
   }
-  function refreshSug() {
-    sug.items = buildItems(sug.q);
-    if (sug.sel >= sug.items.length) sug.sel = 0;
-    renderSug(); openSug();
-  }
+  const refreshSug = () => { sug.items = buildItems(sug.q); showSug(); };
 
   function inlineComplete(q) {
     if (!flag("suggest_inline") || /[\s\/:]/.test(q)) return;
     const ql = q.toLowerCase(), score = {};
-    (D.history || []).forEach(h => { const x = hostOf(h.url); if (x) score[x] = (score[x] || 0) + 1; });
+    (D.omni || []).forEach(h => { const x = hostOf(h.url); if (x) score[x] = (score[x] || 0) + (h.n || 1); });
     (S.bookmarks || []).forEach(b => { const x = hostOf(b.url); if (x) score[x] = (score[x] || 0) + 5; });
     const best = Object.keys(score).filter(h => h.startsWith(ql) && h.length > ql.length).sort((a, b) => score[b] - score[a])[0];
     if (best) { urlEl.value = q + best.slice(q.length); urlEl.setSelectionRange(q.length, urlEl.value.length); }
   }
 
-  function chooseSug(i) {
+  function chooseSug(i, how) {
     const it = sug.items[i]; if (!it) return;
-    const q = sug.q;
+    const typed = urlEl.value, k = it.kind, go = (text) => post(how === "tab" ? { cmd: "new_tab", url: text } : { cmd: "navigate", text });
     closeSug(); urlEl.blur();
-    if (it.kind === "go" || it.kind === "search") post({ cmd: "navigate", text: i === 0 ? urlEl.value : it.text });
-    else if (it.kind === "history" || it.kind === "bookmark") post({ cmd: "navigate", text: it.url });
-    else if (it.kind === "ai") askAi(q);
-    else if (it.kind === "aimode") post({ cmd: "navigate", text: "https://www.google.com/search?udm=50&q=" + encodeURIComponent(q) });
+    if (k === "sum") { post({ cmd: "copy_text", t: it.text }); renderUrl(); }
+    else if (k === "history" || k === "bookmark") go(it.url);
+    else if (k === "ai") askAi(it.text);
+    else if (k === "aimode") go("https://www.google.com/search?udm=50&q=" + encodeURIComponent(it.text));
+    // A suggestion is always a search, also when it looks like an address.
+    else if (k === "past" || (k === "search" && i)) go("https://www.google.com/search?q=" + encodeURIComponent(it.text));
+    else go(sug.sel ? it.text : typed);
+  }
+  // Pressed in the list. The click took the keyboard, so the bar may have lost it just before.
+  function sugPick(i, v, how) {
+    if (v !== sug.v) return;
+    clearTimeout(sug.blur); const it = sug.items[i]; if (!it) return;
+    if (how === "x") {
+      const gone = new Set(it.urls); post({ cmd: "history_del", urls: it.urls }); D.omni = (D.omni || []).filter(h => !gone.has(h.url));
+      sug.sel = 0; urlFocused = true; urlEl.focus(); refreshSug();
+    } else if (how === "fill") { urlFocused = true; urlEl.focus(); urlEl.value = it.text; urlEl.setSelectionRange(it.text.length, it.text.length); typedUrl(""); }
+    else chooseSug(i, how);
   }
 
-  urlEl.onfocus = (e) => { urlFocused = true; e.target.select(); post({ cmd: "get_history" }); };
-  urlEl.onblur = () => { urlFocused = false; closeSug(); };
-  urlEl.oninput = (e) => {
+  function typedUrl(kind) {
     if (!flag("suggest_enabled")) return;
-    const typed = urlEl.value;
-    if (!typed.trim()) { closeSug(); return; }
-    if (e.inputType && !e.inputType.startsWith("delete")) inlineComplete(typed);
-    sug.q = typed; sug.sel = 0; sug.web = [];
-    refreshSug();
-    clearTimeout(sug.timer);
-    if (flag("suggest_web")) {
-      const my = ++sug.seq;
-      sug.timer = setTimeout(async () => {
-        const list = await fetchWebSuggest(typed);
-        if (my === sug.seq && sug.q === typed && sug.open) { sug.web = list; refreshSug(); }
-      }, 140);
-    }
-  };
+    const typed = urlEl.value, my = ++sug.seq; clearTimeout(sug.timer);
+    if (kind && !kind.startsWith("delete")) inlineComplete(typed);
+    sug.q = typed; sug.sel = 0; sug.on = !!typed.trim(); if (!typed.trim()) sug.web = [];
+    refreshSug(); // the old suggestions stay until the new ones are here, so nothing jumps
+    if (!typed.trim() || !flag("suggest_web") || inPrivate()) return;
+    sug.timer = setTimeout(async () => {
+      const list = await fetchWebSuggest(typed);
+      if (my === sug.seq && sug.open && !sug.sel) { sug.web = list; refreshSug(); }
+    }, sug.known.has(typed) ? 0 : 70);
+  }
+
+  urlEl.onfocus = (e) => { clearTimeout(sug.blur); const back = urlFocused; urlFocused = true; if (!back) e.target.select(); post({ cmd: "get_omni" }); };
+  // The first click takes the whole address; the browser itself would put the cursor in it and drop that.
+  let firstClick = false;
+  urlEl.onmousedown = () => { firstClick = !urlFocused; };
+  urlEl.onclick = () => { const n = urlEl.selectionEnd - urlEl.selectionStart; if (firstClick && (!n || n === urlEl.value.length)) { urlEl.select(); setTimeout(() => { if (urlEl.selectionStart === urlEl.selectionEnd && !sug.open) urlEl.select(); }); } firstClick = false; if (!sug.open && !urlEl.value.trim() && flag("suggest_enabled")) typedUrl(""); };
+  urlEl.onblur = () => { urlFocused = false; clearTimeout(sug.blur); sug.blur = setTimeout(closeSug, 180); };
+  urlEl.oninput = (e) => typedUrl(e.inputType || "");
   urlEl.onkeydown = (e) => {
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && sug.open && sug.items.length) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      sug.sel = (sug.sel + (e.key === "ArrowDown" ? 1 : -1) + sug.items.length) % sug.items.length;
-      renderSug(); return;
+      if (!sug.open) { if (flag("suggest_enabled")) typedUrl(""); return; }
+      const first = sug.q.trim() ? 0 : -1, n = sug.items.length;
+      if (sug.sel === 0 && first < 0 && !sug.on) { sug.sel = e.key === "ArrowDown" ? 0 : n - 1; sug.on = true; }
+      else sug.sel = (sug.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      const it = sug.items[sug.sel]; urlEl.value = sug.sel === 0 && !first ? sug.q : it.url || it.text; showSug(); return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (sug.open && sug.sel > 0) chooseSug(sug.sel);
-      else { const v = urlEl.value; closeSug(); urlEl.blur(); post({ cmd: "navigate", text: v }); }
+      const past = !sug.q.trim() && sug.on;
+      if (sug.open && (sug.sel > 0 || past)) chooseSug(sug.sel, e.altKey ? "tab" : "");
+      else { const v = urlEl.value; closeSug(); urlEl.blur(); post(e.altKey ? { cmd: "new_tab", url: v } : { cmd: "navigate", text: v }); }
       return;
     }
-    if (e.key === "Escape") { if (sug.open) closeSug(); else { urlEl.blur(); renderUrl(); } }
+    if (e.key === "Escape") { if (sug.open) { if (sug.sel) urlEl.value = sug.q; closeSug(); } else { urlEl.blur(); renderUrl(); } }
   };
-  sugEl.onmousedown = (e) => { e.preventDefault(); const r = e.target.closest(".sr"); if (r) chooseSug(+r.dataset.i); };
+  window.addEventListener("resize", closeSug);
 
   // Keyboard shortcuts while the browser UI has focus (pages forward the same keys).
   window.addEventListener("keydown", (e) => {
@@ -2495,7 +2558,7 @@
     hideTabTip();
     // Clicking anywhere in the main window (not on a panel button) closes an unlocked floating panel.
     // The app decides (it knows which panel is really open), so a stale `panel` here can't make this miss.
-    if (!OV && (!((S.settings || {}).panel_pinned === true) || BIG.includes(panel) || FLOATS.includes(panel)) && !e.target.closest("[data-panel], #menubtn, #sug, #pal")) post({ cmd: "outside_click" });
+    if (!OV && (!((S.settings || {}).panel_pinned === true) || BIG.includes(panel) || FLOATS.includes(panel)) && !e.target.closest("[data-panel], #menubtn, #pal")) post({ cmd: "outside_click" });
   }, true);
   window.ferrox = {
     state: (s) => {
@@ -2525,6 +2588,8 @@
       const h = $("#hlist");
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
     },
+    omni: (list) => { D.omni = list; if (sug.open && !sug.sel) refreshSug(); },
+    sugPick,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {

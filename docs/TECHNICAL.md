@@ -419,6 +419,13 @@ left alone on purpose. Right-click or hold on Back and Forward: `nav_list` asks 
 The PiP button (v0.2.0.39) shows on `pip::SITES` and on sites with `pip_ok` (shield); `pip_all` shows it everywhere. The site
 in the address bar decides, also for boxes. Alt+P does not look at the list.
 
+## Address bar list (v0.2.0.40)
+
+The toolbar (`ui.html`) decides what is in the list and sends it with `sug_show`; `suggest.html` only draws it, in its own
+view over the page (`sug_view`), so the page is no longer hidden while typing. A press comes back as `SugMsg` with the number
+of the list it was in (`v`), so a late click on an old list does nothing. `get_omni` sends every page once with a count
+(`store::pages`). Past searches are read from Google result pages in the history. Private tabs ask nothing from the web.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

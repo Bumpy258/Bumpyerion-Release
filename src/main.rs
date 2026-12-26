@@ -1042,6 +1042,7 @@ enum UserEvent {
     MenuMsg(String),
     /// From the list beside the menu.
     SubMsg(String),
+    SugMsg(String),
     /// Message from the side panel's header strip.
     HeadMsg(String, bool),
     /// A downloaded feed for the Corner page: (tab, key, text).
@@ -1084,7 +1085,7 @@ impl UserEvent {
     /// From a window's own toolbar, menu or pop-up: means nothing once that window is gone.
     fn from_ui(&self) -> bool {
         use UserEvent::*;
-        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | HeadMsg(..) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
+        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | SugMsg(_) | HeadMsg(..) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
     }
 }
 
@@ -1522,6 +1523,11 @@ struct App {
     menu_view: Option<WebView>,
     /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
     sub_view: Option<WebView>,
+    /// The list under the address bar, and its place.
+    sug_view: Option<WebView>,
+    sug_at: (f64, f64, f64, f64),
+    sug_on: bool,
+    sug_last: Value,
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     corner_cfg: String,
@@ -1583,6 +1589,11 @@ struct Win {
     menu_view: Option<WebView>,
     /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
     sub_view: Option<WebView>,
+    /// The list under the address bar, and its place.
+    sug_view: Option<WebView>,
+    sug_at: (f64, f64, f64, f64),
+    sug_on: bool,
+    sug_last: Value,
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     head_view: Option<WebView>,
@@ -1783,7 +1794,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side leaving kept toast_view menu_view sub_view shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view sug_view sug_at sug_on sug_last shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2000,6 +2011,10 @@ impl App {
             toast_view: None,
             menu_view: None,
             sub_view: None,
+            sug_view: None,
+            sug_at: (0.0, 0.0, 0.0, 0.0),
+            sug_on: false,
+            sug_last: Value::Null,
             shot_view: None,
             panel_view: None,
             head_view: None,
@@ -2223,6 +2238,9 @@ impl App {
         if let Some(p) = &self.panel_view {
             let _ = p.set_bounds(self.panel_rect());
         }
+        if let Some(v) = &self.sug_view {
+            let _ = v.set_bounds(self.sug_rect());
+        }
         if let Some(m) = &self.sub_view {
             let _ = m.set_bounds(self.sub_rect());
         }
@@ -2243,7 +2261,7 @@ impl App {
         let side = self.side.as_ref().map(|s| &s.view);
         let before = self.leaving.as_ref().map(|s| &s.view);
         let low = self.low.as_ref().map(|s| &s.view);
-        for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref()].into_iter().flatten() {
+        for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.sug_view.as_ref()].into_iter().flatten() {
             raise(v);
         }
     }
@@ -2360,6 +2378,96 @@ impl App {
         let h = self.sub_at.1.min(size.height - top - 8.0).max(40.0);
         let y = (top + self.sub_at.0 - 12.0).min(size.height - h - 8.0).max(top);
         Self::mk_rect((size.width - PANEL_W - w).max(0.0), y, w, h)
+    }
+
+    fn sug_rect(&self) -> Rect {
+        let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+        let (x, y, w, h) = self.sug_at;
+        Self::mk_rect(x.max(0.0), y, w.min(size.width - x).max(100.0), h.min(size.height - y - 8.0).max(40.0))
+    }
+
+    /// Draw the list under the address bar, over the page. The bar keeps the keyboard.
+    fn sug_show(&mut self, msg: &Value) {
+        if self.locked {
+            return;
+        }
+        let n = |k: &str| msg[k].as_f64().filter(|v| (0.0..20_000.0).contains(v)).unwrap_or(0.0);
+        self.sug_at = (n("x"), n("y"), n("w"), n("h"));
+        let init = serde_json::json!({ "items": msg["items"], "sel": msg["sel"], "v": msg["v"], "vars": msg["vars"] });
+        self.sug_last = init.clone();
+        let was = std::mem::replace(&mut self.sug_on, true);
+        if let Some(v) = &self.sug_view {
+            let _ = v.evaluate_script(&format!("window.__load && window.__load({init})"));
+            let _ = v.set_bounds(self.sug_rect());
+            if !was {
+                let _ = v.set_visible(true);
+                self.restack();
+            }
+            return;
+        }
+        self.sug_make(&init, true);
+    }
+
+    fn sug_make(&mut self, init: &Value, show: bool) {
+        let ev = self.events.clone();
+        self.sug_view = new_view(self.ext)
+            .with_background_color(self.own_back())
+            .with_bounds(self.sug_rect())
+            .with_visible(show)
+            .with_focused(false)
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_html(include_str!("suggest.html").replace("__IC__", ICONS))
+            .with_initialization_script_for_main_only(format!("window.__init = {init};"), true)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::SugMsg(req.body().to_string()));
+            })
+            .build_as_child(&self.window)
+            .ok();
+        if show {
+            self.relayout(); // Linux: the first placement can be off
+            self.restack();
+            // Linux: keys go to the view under the mouse, unless one has the keyboard for sure.
+            #[cfg(target_os = "linux")]
+            {
+                self.focused.clear();
+                self.focus_view("chrome");
+            }
+        }
+    }
+
+    fn sug_hide(&mut self) {
+        self.sug_on = false;
+        // Kept for the next time. Linux: a view that was hidden can stay black.
+        #[cfg(target_os = "linux")]
+        if self.sug_view.take().is_some() {
+            use gtk::prelude::WidgetExt;
+            if let Some(v) = self.active_view() {
+                wry::WebViewExtUnix::webview(v).queue_draw();
+            }
+        }
+        if let Some(v) = &self.sug_view {
+            let _ = v.set_visible(false);
+        }
+    }
+
+    fn on_sug_msg(&mut self, raw: &str) {
+        let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
+        if m["ready"] == 1 {
+            // It was still being made when the last list came.
+            if let (true, Some(v)) = (self.sug_on, &self.sug_view) {
+                let _ = v.evaluate_script(&format!("window.__load({})", self.sug_last));
+            }
+            return;
+        }
+        let (Some(i), Some(v)) = (m["i"].as_u64(), m["v"].as_u64()) else { return };
+        let how = m["how"].as_str().filter(|h| ["tab", "x", "fill"].contains(h)).unwrap_or("");
+        if how == "x" || how == "fill" {
+            // The list took the keyboard with this click: back to the bar.
+            self.focused.clear();
+            let _ = self.chrome.focus();
+            self.focus_view("chrome");
+        }
+        let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.sugPick({i}, {v}, '{how}')"));
     }
 
     /// Show a list beside the menu.
@@ -5869,8 +5977,23 @@ impl App {
                 self.set_status("Password vault deleted");
                 self.push_state();
             }
+            "sug_show" => self.sug_show(&msg),
+            "sug_hide" => self.sug_hide(),
+            "get_omni" => {
+                let list = Value::from(store::pages(&self.history, 1500));
+                let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.omni({list})"));
+                // Ready before the first letter.
+                if cfg!(windows) && self.sug_view.is_none() && self.settings.suggest_enabled {
+                    self.sug_make(&serde_json::json!({ "items": [] }), false);
+                }
+            }
+            "history_del" => {
+                let gone: Vec<&str> = msg["urls"].as_array().into_iter().flatten().filter_map(|u| u.as_str()).take(500).collect();
+                self.history.retain(|h| !gone.contains(&h.url.as_str()));
+                store::save_json("history.json", &self.history);
+            }
             "suggest_open" => {
-                // The suggestions dropdown is drawn by the chrome webview, which sits
+                // The command palette is drawn by the chrome webview, which sits
                 // underneath the page views, so hide the page while it is showing.
                 let open = msg["open"].as_bool().unwrap_or(false);
                 self.set_pages_visible(!open);
@@ -8230,6 +8353,10 @@ fn main() -> wry::Result<()> {
         tz_min: 0,
         menu_view: None,
         sub_view: None,
+        sug_view: None,
+        sug_at: (0.0, 0.0, 0.0, 0.0),
+        sug_on: false,
+        sug_last: Value::Null,
         sub_at: (0.0, 200.0),
         shot_view: None,
         panel_view: None,
@@ -8334,6 +8461,7 @@ fn main() -> wry::Result<()> {
                 match ue {
                 UserEvent::Ipc(raw) => app.on_ipc(&raw),
                 UserEvent::SubMsg(raw) => app.on_sub_msg(&raw),
+                UserEvent::SugMsg(raw) => app.on_sug_msg(&raw),
                 UserEvent::MenuMsg(raw) => app.on_menu_msg(&raw),
                 UserEvent::HeadMsg(raw, lower) => {
                     // The lower panel may have moved up since its header was made.

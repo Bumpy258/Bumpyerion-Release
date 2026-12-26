@@ -1,4 +1,12 @@
 [
+  { "v": "0.2.0.40", "date": "December 26, 2026", "items": [
+    ["new", "🔎", "Typing works like Google", "Suggestions float over the page and no longer jump. What you did not type is bold, and what you use most comes first.", "settings:Address bar"],
+    ["new", "🕘", "Your past searches", "Click the empty bar to see them. The cross removes one, the arrow puts it in the bar."],
+    ["better", "✍️", "Finds it anyway", "Small typos and words in another order still find your pages."],
+    ["new", "🧮", "Quick sums", "Type 25*4 and see the answer. Click it to copy."],
+    ["better", "🕶️", "Private tabs stay private", "What you type there is not sent for suggestions."],
+    ["fixed", "👆", "One click selects the address", "So you can type right away."]
+  ] },
   { "v": "0.2.0.39", "date": "December 26, 2026", "items": [
     ["better", "📺", "PiP button only on video sites", "YouTube, Twitch, Netflix and others have it. Facebook, Instagram and the rest stay clean. Alt+P still works everywhere, and the shield adds a site.", "settings:Sidebar and video"],
     ["fixed", "📧", "Google list in the Menu", "Shows icons again instead of codes over the names."]
