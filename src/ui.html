@@ -555,17 +555,17 @@
 
   function renderSites() {
     const sites = (S.settings && S.settings.sidebar_sites) || [];
-    const side = S.side || null;
+    const side = S.side || null, low = S.low || null;
     const kept = {}; (S.kept || []).forEach(k => kept[k.site] = k.unread || 0);
-    const key = JSON.stringify([sites, side && side.site, side && side.unread, kept]);
+    const key = JSON.stringify([sites, side && side.site, side && side.unread, low, kept]);
     if (key === lastSites) return;
     lastSites = key;
     const el = $("#sites"); el.innerHTML = "";
     sites.forEach(site => {
       const b = document.createElement("button");
-      b.className = "sbtn" + (side && side.site === site.url ? " on" : "");
+      b.className = "sbtn" + ((side && side.site === site.url) || (low && low.site === site.url) ? " on" : "");
       b.title = site.name;
-      let n = (side && side.site === site.url) ? side.unread : 0;
+      let n = (side && side.site === site.url) ? side.unread : low && low.site === site.url ? low.unread : 0;
       if (kept[site.url] !== undefined) { b.classList.add("kept"); b.title = site.name + " (kept loaded)"; n = n || kept[site.url]; }
       if (n > 0) { b.classList.add("unread"); b.dataset.n = n > 99 ? "99+" : n; }
       siteIcon(b, site); b.dataset.i = sites.indexOf(site);
@@ -580,6 +580,10 @@
       });
       b.onclick = (e) => siteAction(site, e);
       b.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); siteAction(site, e); } };
+      b.oncontextmenu = (e) => {
+        e.preventDefault(); const open = (low, extra) => () => post({ cmd: "side_toggle", url: site.url, name: site.name, low, ...extra }), here = [S.side, S.low].some(x => x && x.site === site.url);
+        ctxOpen([{ l: here ? "Close this panel" : "Open in the side panel", i: "win", run: open(false) }, ...(S.side && !here ? [{ l: "Open under " + (S.side.name || "the other panel"), i: "plus", run: open(true) }] : []), { l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: site.url }) }, { sep: 1 }, { l: "Change sidebar sites", i: "gear", run: () => { if (panel !== "sites") togglePanel("sites"); } }], 50, e.clientY - 6);
+      };
       el.appendChild(b);
     });
   }
@@ -1568,6 +1572,8 @@
         <div class="card"><h3>Sidebar and video</h3>
           <div class="row"><span>Sidebar icons open in (default)</span>
             <select id="sbopen">${opt("panel", se.sidebar_open || "panel", "Side panel")}${opt("tab", se.sidebar_open, "Current tab")}${opt("newtab", se.sidebar_open, "New tab")}</select></div>
+          <div class="row"><span>Bumpyerion's right-click menu in pages</span>${flagSw("own_ctx")}</div>
+          <small class="dim">Text boxes keep the usual menu, so you can fix spelling there. Hold Shift for the usual menu anywhere. For tabs opened after a change.</small>
           <div class="row"><span>Video buttons: skip, speed, louder, loop</span>${flagSw("video_tools")}</div>
           <small class="dim">Rest your mouse on a video and they show at its top left. Louder is missing on some sites, because it would make their sound stop. For tabs opened after a change.</small>
           <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>
@@ -2251,6 +2257,25 @@
     return vars;
   }
   const menuRow = (it) => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: it.i || MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft, sw: it.sw, c: it.c };
+  // A small menu at a point of the window, kept inside it.
+  function ctxOpen(items, x, y) {
+    const w = 290, h = items.reduce((n, i) => n + (i.sep ? 9 : 26), 10);
+    openMenu(items, { x: Math.max(0, Math.min(x, innerWidth - w - 6)), y: Math.max(0, Math.min(y, innerHeight - h - 8)), w, h }, "ctx");
+  }
+  // A right-click in a page.
+  function ctxMenu(m) {
+    const web = (u) => /^https?:/i.test(u), items = [], add = (...x) => { if (items.length) items.push({ sep: 1 }); items.push(...x); }, cut = (t) => t.length > 26 ? t.slice(0, 25) + "\u2026" : t;
+    if (m.link) add(...(web(m.link) ? [{ l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: m.link }) }, { l: "Open in a private tab", i: "mask", run: () => post({ cmd: "private_url", url: m.link }) }, { l: "Open in the side panel", i: "win", run: () => post({ cmd: "side_toggle", url: m.link, name: hostOf(m.link) }) }] : []), { l: "Copy the link", i: "copy", run: () => post({ cmd: "copy_text", t: m.link.replace(/^mailto:/i, "") }) });
+    if (m.img && web(m.img)) add({ l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "copy", run: () => post({ cmd: "copy_text", t: m.img }) });
+    if (m.sel) add({ l: "Copy", i: "copy", k: "Ctrl+C", run: () => post({ cmd: "ctx_copy" }) }, { l: `Search for "${cut(m.sel.replace(/\s+/g, " "))}"`, i: "find", run: () => post({ cmd: "search_tab", q: m.sel.slice(0, 300) }) });
+    if (!items.length && m.side) add({ l: "Reload this panel", i: "undo", run: () => post({ cmd: "side_reload" }) });
+    if (!items.length) {
+      const a = S.tabs.find(t => t.active) || {};
+      add(...(a.can_back ? [{ l: "Back", i: "undo", k: "Alt+Left", run: () => post({ cmd: "shortcut", k: "back" }) }] : []), ...(a.can_forward ? [{ l: "Forward", i: "exit", k: "Alt+Right", run: () => post({ cmd: "shortcut", k: "forward" }) }] : []), { l: "Reload", i: "undo", k: "Ctrl+R", run: () => post({ cmd: "reload" }) });
+      add({ l: "Bookmark this page", i: "star", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Copy the address", i: "copy", run: () => post({ cmd: "copy_text", t: a.url || "" }) }, { l: "Print or save as PDF", i: "page", k: "Ctrl+P", run: () => runAction("print") }, { l: "Screenshot an area", i: "cam", k: "Ctrl+Shift+S", run: () => runAction("screenshot_area") });
+    }
+    ctxOpen(items, m.x, m.y);
+  }
   // A list beside the menu. `from` makes it again after a switch was pressed.
   function openSub(from, y) {
     menu.from = from; menu.sub = from();
@@ -2484,6 +2509,7 @@
       const h = $("#hlist");
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
     },
+    ctxMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {
       const it = (menu.sub || [])[i]; if (!it || !menu.open) return;

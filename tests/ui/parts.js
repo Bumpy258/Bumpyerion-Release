@@ -7,7 +7,7 @@ const raw = (f) => fs.readFileSync(path.join(__dirname, "../../src", f), "utf8")
 const main = src("main.rs"), icons = main.split('const ICONS: &str = r#"')[1].split('"#;')[0];
 const embedded = (name) => main.split(`const ${name}: &str = r#"`)[1].split('"#;')[0];
 const fill = (s, v) => s.replace(/__([A-Z]+)__/g, (m, k) => (k in v ? v[k] : m));
-const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, COOKIES: true, KEYS: "[]", ...o });
+const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, CTX: true, COOKIES: true, KEYS: "[]", ...o });
 const parts = {
   "tab_script.js": () => tab(),
   "video_script.js": () => fill(embedded("VIDEO_SCRIPT"), { TOOLS: true, AUTO: "sound", FREE: '["youtube.com"]' }),

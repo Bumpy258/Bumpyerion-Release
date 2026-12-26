@@ -594,7 +594,7 @@ const TAB_SCRIPT: &str = r#"
 (function () {
   if (window.top !== window) return;
   var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
-  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__ };
+  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__, ctx: __CTX__ };
   window.__ferKeys = __KEYS__;
   // Dark look for this page (invert, keeping pictures and video natural).
   window.__ferDark = function (on) {
@@ -866,6 +866,25 @@ const TAB_SCRIPT: &str = r#"
     };
     var banT = setInterval(banFix, 500);
   }
+  // Right-click: Bumpyerion's own menu, unless the page has one, or in text boxes (the usual one can fix spelling
+  // there), or with Shift.
+  if (CFG.ctx) window.addEventListener('contextmenu', function (e) {
+    if (e.defaultPrevented || e.shiftKey || !e.isTrusted) return;
+    var t = e.composedPath()[0] || e.target; if (t.nodeType !== 1) t = t.parentElement;
+    if (!t || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|CANVAS|IFRAME|EMBED|OBJECT)$/.test(t.tagName)) return;
+    var a = t.closest('a[href]'), im = t.tagName === 'IMG' ? t : null;
+    e.preventDefault();
+    send({ k: 'ctx', x: e.clientX, y: e.clientY, link: a ? a.href : '', img: im ? im.currentSrc || im.src : '', sel: String(window.getSelection() || '').trim().slice(0, 2000) });
+  });
+  window.__ferPic = function (url) {
+    // With the page's own login first. If the page may not read it, the app gets it.
+    fetch(url).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) {
+      var a = document.createElement('a'), n = '';
+      try { n = decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch (e) {}
+      if (!/\.[a-z0-9]{2,5}$/i.test(n)) n = (n || 'picture').slice(0, 60) + '.' + ((b.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/[^a-z0-9].*$/, ''));
+      a.href = URL.createObjectURL(b); a.download = n; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+    }).catch(function () { send({ k: 'pic', url: url }); });
+  };
   // Ctrl+click on a link opens it in a background tab.
   document.addEventListener('click', function (e) {
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -1234,6 +1253,8 @@ enum UserEvent {
     SideReady(u32, bool),
     /// The Steam wishlist: ids and names. None: no answer.
     Wishlist(Option<Vec<(u32, String)>>),
+    /// "Save picture" is done.
+    PicSaved(Option<PathBuf>),
     /// Windows Hello answered.
     Hello(hello::Reply),
     /// Windows: a box inside a page did not load ("refused" or "down").
@@ -1267,7 +1288,7 @@ enum UserEvent {
     /// From the list beside the menu.
     SubMsg(String),
     /// Message from the side panel's header strip.
-    HeadMsg(String),
+    HeadMsg(String, bool),
     /// A downloaded feed for the Corner page: (tab, key, text).
     CornerFeed(u32, String, String),
     /// An area screenshot was captured (file, ok).
@@ -1308,7 +1329,7 @@ impl UserEvent {
     /// From a window's own toolbar, menu or pop-up: means nothing once that window is gone.
     fn from_ui(&self) -> bool {
         use UserEvent::*;
-        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | HeadMsg(_) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
+        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | HeadMsg(..) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
     }
 }
 
@@ -1688,7 +1709,12 @@ struct App {
     hello_busy: bool,
     /// The new side panel is in its place, behind the one before it.
     side_in: bool,
+    /// `side` and `low` changed places for a moment, to do something with the lower panel.
+    flipped: bool,
     wish_busy: bool,
+    /// The page the right-click menu belongs to, and the picture it may save.
+    ctx_page: u32,
+    pic_want: Option<(u32, String)>,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -1749,6 +1775,9 @@ struct App {
     panel_name: String,
     panel_local: bool,
     head_view: Option<WebView>,
+    /// A second side panel, under the first, and its header.
+    low: Option<SideState>,
+    low_head: Option<WebView>,
     head_vars: Value,
     scripts: Vec<UserScript>,
     mru: Vec<u32>,
@@ -1800,6 +1829,9 @@ struct Win {
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     head_view: Option<WebView>,
+    /// A second side panel, under the first, and its header.
+    low: Option<SideState>,
+    low_head: Option<WebView>,
     chrome: WebView,
     chrome_rest: Rest,
     window: Window,
@@ -1994,7 +2026,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side leaving kept toast_view menu_view sub_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2016,13 +2048,13 @@ impl App {
 
     /// The window that has this tab or side panel.
     fn window_of(&self, page: u32) -> Option<u32> {
-        let has = |tabs: &[Tab], side: &Option<SideState>, kept: &[SideState]| {
-            tabs.iter().any(|t| t.id == page) || side.iter().chain(kept).any(|s| s.id == page)
+        let has = |tabs: &[Tab], side: &Option<SideState>, low: &Option<SideState>, kept: &[SideState]| {
+            tabs.iter().any(|t| t.id == page) || side.iter().chain(low).chain(kept).any(|s| s.id == page)
         };
-        if has(&self.tabs, &self.side, &self.kept) {
+        if has(&self.tabs, &self.side, &self.low, &self.kept) {
             return Some(self.wid);
         }
-        self.others.iter().find(|w| has(&w.tabs, &w.side, &w.kept)).map(|w| w.wid)
+        self.others.iter().find(|w| has(&w.tabs, &w.side, &w.low, &w.kept)).map(|w| w.wid)
     }
 
     fn window_by_id(&self, id: tao::window::WindowId) -> Option<u32> {
@@ -2214,6 +2246,8 @@ impl App {
             shot_view: None,
             panel_view: None,
             head_view: None,
+            low: None,
+            low_head: None,
             chrome,
             chrome_rest: Rest::default(),
             window,
@@ -2262,7 +2296,7 @@ impl App {
         for t in std::mem::take(&mut self.tabs) {
             self.park(t.id, t.view);
         }
-        if let Some(s) = self.side.take() {
+        for s in [self.side.take(), self.low.take()].into_iter().flatten() {
             self.park(s.id, Some(s.view));
         }
         let next = self.others.iter().find(|w| w.wid == self.front).or(self.others.last()).map(|w| w.wid);
@@ -2327,7 +2361,7 @@ impl App {
     }
 
     fn side_panel_w(&self) -> f64 {
-        if self.side.is_some() { self.settings.side_panel_w as f64 } else { 0.0 }
+        if self.side.is_some() || self.low.is_some() { self.settings.side_panel_w as f64 } else { 0.0 }
     }
 
     /// The whole page area (x, y, width, height) in logical pixels.
@@ -2376,14 +2410,21 @@ impl App {
         r
     }
 
+    /// Top and height for the upper (false) or lower (true) side panel, header included.
+    fn side_part(&self, lower: bool) -> (f64, f64) {
+        let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+        let (top, h) = (self.top_h(), (size.height - self.top_h()).max(1.0));
+        let two = self.low.is_some() && (self.side.is_some() || self.leaving.is_some());
+        if !two { (top, h) } else if lower { (top + h / 2.0, h / 2.0) } else { (top, h / 2.0) }
+    }
+
+    fn side_part_rect(&self, lower: bool) -> Rect {
+        let (top, h) = self.side_part(lower);
+        Self::mk_rect(self.side_w(), top + SIDE_HEAD_H, self.settings.side_panel_w as f64, h - SIDE_HEAD_H)
+    }
+
     fn side_rect(&self) -> Rect {
-        let scale = self.window.scale_factor();
-        let size = self.window.inner_size().to_logical::<f64>(scale);
-        let top = self.top_h() + SIDE_HEAD_H;
-        Rect {
-            position: LogicalPosition::new(self.side_w(), top).into(),
-            size: WLogicalSize::new(self.settings.side_panel_w as f64, (size.height - top).max(1.0)).into(),
-        }
+        self.side_part_rect(self.flipped)
     }
 
     fn chrome_rect(&self) -> Rect {
@@ -2413,6 +2454,12 @@ impl App {
         if let Some(s) = &self.leaving {
             let _ = s.view.set_bounds(self.side_rect());
         }
+        if let Some(s) = &self.low {
+            let _ = s.view.set_bounds(self.side_part_rect(!self.flipped));
+        }
+        if let Some(h) = &self.low_head {
+            let _ = h.set_bounds(Self::mk_rect(self.side_w(), self.side_part(!self.flipped).0, self.settings.side_panel_w as f64, SIDE_HEAD_H));
+        }
         if let Some(h) = &self.head_view {
             let _ = h.set_bounds(self.head_rect());
         }
@@ -2438,13 +2485,14 @@ impl App {
     fn restack(&self) {
         let side = self.side.as_ref().map(|s| &s.view);
         let before = self.leaving.as_ref().map(|s| &s.view);
-        for v in [side, before, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref()].into_iter().flatten() {
+        let low = self.low.as_ref().map(|s| &s.view);
+        for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref()].into_iter().flatten() {
             raise(v);
         }
     }
 
     fn head_rect(&self) -> Rect {
-        Self::mk_rect(self.side_w(), self.top_h(), self.settings.side_panel_w as f64, SIDE_HEAD_H)
+        Self::mk_rect(self.side_w(), self.side_part(self.flipped).0, self.settings.side_panel_w as f64, SIDE_HEAD_H)
     }
 
     /// The colour of Bumpyerion's own panels, so they don't flash white before they are drawn.
@@ -2456,7 +2504,7 @@ impl App {
     /// The side panel's little header (name, pin, reload, open as tab, close) floats over the page too.
     fn make_head(&mut self) {
         let back = self.own_back();
-        let ev = self.events.clone();
+        let (ev, lower) = (self.events.clone(), self.flipped);
         let init = format!("window.__init = {};", serde_json::json!({ "vars": self.head_vars }));
         let view = new_view(self.ext)
             .with_background_color(back)
@@ -2466,7 +2514,7 @@ impl App {
             .with_html(HEAD_HTML)
             .with_initialization_script_for_main_only(init, true)
             .with_ipc_handler(move |req| {
-                let _ = ev.send_event(UserEvent::HeadMsg(req.body().to_string()));
+                let _ = ev.send_event(UserEvent::HeadMsg(req.body().to_string(), lower));
             })
             .build_as_child(&self.window);
         self.head_view = view.ok();
@@ -2626,30 +2674,8 @@ impl App {
         let Some(id) = self.active else { return };
         self.focused.clear();
         self.focus_view(&format!("t{id}"));
-        #[cfg(windows)]
         if let Some(v) = self.active_view() {
-            use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
-            use wry::WebViewExtWindows;
-            // Only the command, without a key: with Ctrl+V as well it would paste twice.
-            let cmd = match what {
-                "cut" => "cut",
-                "copy" => "copy",
-                _ => "paste",
-            };
-            for (kind, commands) in [("rawKeyDown", vec![cmd]), ("keyUp", vec![])] {
-                let args = windows_core::HSTRING::from(serde_json::json!({ "type": kind, "commands": commands }).to_string());
-                let done = Done::create(Box::new(|_, _| Ok(())));
-                let _ = unsafe { v.webview().CallDevToolsProtocolMethod(windows_core::w!("Input.dispatchKeyEvent"), &args, &done) };
-            }
-        }
-        #[cfg(target_os = "linux")]
-        if let Some(v) = self.active_view() {
-            use webkit2gtk::WebViewExt;
-            wry::WebViewExtUnix::webview(v).execute_editing_command(match what {
-                "cut" => "Cut",
-                "copy" => "Copy",
-                _ => "Paste",
-            });
+            edit_view(v, what);
         }
     }
 
@@ -2694,7 +2720,7 @@ impl App {
             "shot" => self.shot_view.as_ref(),
             t => t.strip_prefix('t').and_then(|n| n.parse::<u32>().ok()).and_then(|id| {
                 if is_side(id) {
-                    self.side.as_ref().map(|s| &s.view)
+                    self.side.iter().chain(&self.low).find(|s| s.id == id).map(|s| &s.view)
                 } else {
                     self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref())
                 }
@@ -2712,7 +2738,16 @@ impl App {
             self.focused.clear();
         }
         self.sub_view = None;
-        if self.menu_view.take().is_some() && tell_chrome {
+        let was = self.menu_view.take().is_some();
+        // A page that stands still does not draw the place where the menu was.
+        #[cfg(target_os = "linux")]
+        if was {
+            use gtk::prelude::WidgetExt;
+            for v in self.active_view().into_iter().chain(self.side.iter().chain(&self.low).map(|s| &s.view)) {
+                wry::WebViewExtUnix::webview(v).queue_draw();
+            }
+        }
+        if was && tell_chrome {
             let _ = self.chrome.evaluate_script("window.ferrox && window.ferrox.menuClosed()");
         }
     }
@@ -2768,7 +2803,7 @@ impl App {
                 let _ = v.set_visible(vis);
             }
         }
-        if let Some(sp) = &self.side {
+        for sp in self.side.iter().chain(&self.low) {
             let _ = sp.view.set_visible(vis);
         }
         self.restack();
@@ -2793,6 +2828,7 @@ impl App {
             .replace("__PIPCC__", b(self.settings.pip_cc))
             .replace("__PIPSZ__", &self.settings.pip_cc_size.clamp(1, 3).to_string())
             .replace("__PIPOP__", &format!("{:.2}", self.settings.pip_opacity.clamp(0.3, 1.0)))
+            .replace("__CTX__", b(self.settings.own_ctx))
             .replace("__STEAM__", b(self.settings.steam_tools))
             .replace("__PWGEN__", b(self.settings.pw_offer))
             .replace("__COOKIES__", b(self.settings.cookie_banners))
@@ -3081,8 +3117,10 @@ impl App {
                 None => t.rest = Rest::default(),
             }
         }
-        if let Some(low) = self.side.as_mut().and_then(|s| s.rest.tick(away)) {
-            save_memory(&self.side.as_ref().unwrap().view, low);
+        for s in self.side.iter_mut().chain(&mut self.low) {
+            if let Some(low) = s.rest.tick(away) {
+                save_memory(&s.view, low);
+            }
         }
         for k in self.kept.iter_mut() {
             if let Some(low) = k.rest.tick(true) {
@@ -3753,11 +3791,31 @@ impl App {
         self.push_state();
     }
 
+    fn page_view(&self, id: u32) -> Option<&WebView> {
+        self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()).or_else(|| self.side_by_id(id).map(|s| &s.view))
+    }
+
     fn run_in_page(&self, id: u32, js: &str) {
-        let tab = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref());
-        if let Some(v) = tab.or_else(|| self.side_by_id(id).map(|s| &s.view)) {
+        if let Some(v) = self.page_view(id) {
             let _ = v.evaluate_script(js);
         }
+    }
+
+    /// Get a picture the page itself may not read.
+    fn save_picture(&mut self, url: &str) {
+        let dir = store::download_folder(&self.settings.download_dir);
+        let mut name = store::filename_from_url(url);
+        if !name.contains('.') {
+            name.push_str(".jpg");
+        }
+        let (path, url, ev) = (store::unique_path(&dir, &name), url.to_string(), self.events.clone());
+        self.set_status("Saving the picture...");
+        self.push_state();
+        std::thread::spawn(move || {
+            let _ = std::fs::create_dir_all(&dir);
+            let ok = !store::is_risky_ext(&path) && curl_file(&url, &path);
+            let _ = ev.send_event(UserEvent::PicSaved(ok.then_some(path)));
+        });
     }
 
     /// A box inside a page did not load: tell the page why, so it can show that in place of a white screen.
@@ -4406,9 +4464,10 @@ impl App {
 
     /// Take the open side panel away: keep it loaded (hidden) or drop it, per the setting.
     fn stash_side(&mut self) {
-        self.head_view = None;
         self.side_left();
-        if let Some(sp) = self.side.take() {
+        self.close_one();
+        if let Some(sp) = self.low.take() {
+            self.low_head = None;
             self.put_away(sp);
         }
         // Keyboard focus was in the closed panel: give it back to the page.
@@ -4416,6 +4475,45 @@ impl App {
         if let Some(id) = self.active {
             self.focus_view(&format!("t{id}"));
         }
+    }
+
+    /// Do something with the lower panel, as if it was the upper one.
+    fn with_low(&mut self, f: impl FnOnce(&mut App)) {
+        self.side_left();
+        self.flip();
+        f(self);
+        self.side_left();
+        self.flip();
+        self.one_side();
+        self.relayout();
+        self.push_state();
+    }
+
+    fn flip(&mut self) {
+        std::mem::swap(&mut self.side, &mut self.low);
+        std::mem::swap(&mut self.head_view, &mut self.low_head);
+        self.flipped = !self.flipped;
+    }
+
+    /// The upper panel is gone: the lower one takes its place.
+    fn one_side(&mut self) {
+        if self.side.is_none() && self.low.is_some() {
+            self.side = self.low.take();
+            self.head_view = self.low_head.take();
+        }
+    }
+
+    /// Open a site under the panel that is open now.
+    fn open_low(&mut self, name: &str, url: &str) {
+        if self.side.as_ref().is_none_or(|s| s.site == url) {
+            return self.open_side(name, url);
+        }
+        if let Some(old) = self.low.take() {
+            self.low_head = None;
+            self.put_away(old);
+        }
+        self.with_low(|a| a.open_side(name, url));
+        self.restack();
     }
 
     /// The next panel has loaded (or it takes too long). It goes behind the one before it, to draw itself there.
@@ -4443,6 +4541,13 @@ impl App {
         }
     }
 
+    fn close_one(&mut self) {
+        self.head_view = None;
+        if let Some(sp) = self.side.take() {
+            self.put_away(sp);
+        }
+    }
+
     fn put_away(&mut self, mut sp: SideState) {
         {
             if self.settings.keep_sites.contains(&sp.site) {
@@ -4460,12 +4565,14 @@ impl App {
     }
 
     fn side_by_id(&self, id: u32) -> Option<&SideState> {
-        self.side.iter().chain(self.kept.iter()).find(|s| s.id == id)
+        self.side.iter().chain(&self.low).chain(self.kept.iter()).find(|s| s.id == id)
     }
 
     fn side_by_id_mut(&mut self, id: u32) -> Option<&mut SideState> {
         if self.side.as_ref().map_or(false, |s| s.id == id) {
             self.side.as_mut()
+        } else if self.low.as_ref().is_some_and(|s| s.id == id) {
+            self.low.as_mut()
         } else {
             self.kept.iter_mut().find(|s| s.id == id)
         }
@@ -4531,8 +4638,14 @@ impl App {
         self.push_state();
     }
 
+    /// Close one panel; the other one stays.
     fn close_side(&mut self) {
-        self.stash_side();
+        self.side_left();
+        self.close_one();
+        if !self.flipped {
+            self.one_side();
+        }
+        self.focused.clear();
         self.relayout();
         if let Some(v) = self.active_view() {
             let _ = v.focus();
@@ -4581,7 +4694,7 @@ impl App {
             a.shot_view = None;
             a.toast_view = None;
             a.toast_act = None;
-            if let Some(h) = &a.head_view {
+            for h in a.head_view.iter().chain(&a.low_head) {
                 let _ = h.set_visible(false);
             }
             for t in &a.tabs {
@@ -4589,7 +4702,7 @@ impl App {
                     let _ = v.set_visible(false);
                 }
             }
-            if let Some(s) = &a.side {
+            for s in a.side.iter().chain(&a.low) {
                 let _ = s.view.set_visible(false);
             }
         });
@@ -4675,10 +4788,10 @@ impl App {
             if let Some(id) = a.active {
                 a.activate(id);
             }
-            if let Some(s) = &a.side {
+            for s in a.side.iter().chain(&a.low) {
                 let _ = s.view.set_visible(true);
             }
-            if let Some(h) = &a.head_view {
+            for h in a.head_view.iter().chain(&a.low_head) {
                 let _ = h.set_visible(true);
             }
         });
@@ -5008,6 +5121,7 @@ impl App {
                 "name": s.name, "site": s.site, "url": s.url,
                 "unread": store::unread_count(&s.title),
             })),
+            "low": self.low.as_ref().map(|s| serde_json::json!({ "site": s.site, "unread": store::unread_count(&s.title) })),
             "kept": self.kept.iter().map(|k| serde_json::json!({
                 "site": k.site, "unread": store::unread_count(&k.title),
             })).collect::<Vec<_>>(),
@@ -5160,7 +5274,7 @@ impl App {
         if k == "side_resize" {
             if is_side(id) {
                 let w = msg["w"].as_f64().unwrap_or(0.0);
-                if w.is_finite() && self.side.as_ref().map_or(false, |s| s.id == id) {
+                if w.is_finite() && self.side.iter().chain(&self.low).any(|s| s.id == id) {
                     self.side_width(w, msg["f"].as_bool().unwrap_or(false));
                 }
             }
@@ -5282,12 +5396,42 @@ impl App {
                 self.close_menu(true);
             }
             if self.active == Some(id) && self.side.is_some() && !self.settings.side_docked {
-                self.close_side();
+                self.stash_side();
+                self.relayout();
+                self.push_state();
             }
             // An unlocked floating panel closes when you click the page.
             self.close_unpinned_panel();
             self.focused.clear();
             self.focus_view(&format!("t{id}"));
+            return;
+        }
+        if k == "ctx" {
+            let part = self.side.iter().map(|s| (s.id, self.flipped)).chain(self.low.iter().map(|s| (s.id, true))).find(|p| p.0 == id);
+            if self.locked || !input_just_now() || self.active != Some(id) && self.split != Some(id) && part.is_none() {
+                return;
+            }
+            let (left, top) = match part {
+                Some((_, lower)) => (self.side_w(), self.side_part(lower).0 + SIDE_HEAD_H),
+                None if self.split == Some(id) => {
+                    let p = self.split_rect().position.to_logical::<f64>(self.window.scale_factor());
+                    (p.x, p.y)
+                }
+                None => (self.page_geom().0, self.page_geom().1),
+            };
+            let zoom = self.tabs.iter().find(|t| t.id == id).map_or(1.0, |t| t.zoom);
+            let n = |k: &str| msg[k].as_f64().unwrap_or(0.0) * zoom;
+            let text = |k: &str, max: usize| msg[k].as_str().unwrap_or("").chars().take(max).collect::<String>();
+            self.ctx_page = id;
+            let info = serde_json::json!({ "x": left + n("x"), "y": top + n("y"), "link": text("link", 4000), "img": text("img", 4000), "sel": text("sel", 2000), "side": part.is_some() });
+            let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.ctxMenu({info})"));
+            return;
+        }
+        if k == "pic" {
+            // Only right after "Save picture" was chosen for this page.
+            if let Some(u) = msg["url"].as_str().filter(|u| self.pic_want.take().is_some_and(|(p, w)| p == id && w == **u) && store::host_of(u).is_some()) {
+                self.save_picture(u);
+            }
             return;
         }
         if k == "box" {
@@ -5355,9 +5499,13 @@ impl App {
         }
         // Shortcuts are only honoured from the tab the user is looking at, and
         // rate-limited so a hostile page can't spam them via window.ipc.
-        let in_side = self.side.as_ref().map_or(false, |s| s.id == id);
+        let in_low = self.low.as_ref().is_some_and(|s| s.id == id);
+        let in_side = in_low || self.side.as_ref().map_or(false, |s| s.id == id);
         if (self.active == Some(id) || in_side && SIDE_KEYS.contains(&k)) && self.last_tab_shortcut.elapsed() > Duration::from_millis(120) {
             self.last_tab_shortcut = Instant::now();
+            if in_low && k == "close" {
+                return self.with_low(|a| a.close_side());
+            }
             if in_side && k == "close" {
                 return self.close_side();
             }
@@ -5450,6 +5598,10 @@ impl App {
                 if url.starts_with("https://") || url.starts_with("http://") {
                     if self.side.as_ref().map_or(false, |s| s.site == url) {
                         self.close_side();
+                    } else if self.low.as_ref().is_some_and(|s| s.site == url) {
+                        self.with_low(|a| a.close_side());
+                    } else if msg["low"] == true {
+                        self.open_low(&name, &url);
                     } else {
                         self.open_side(&name, &url);
                     }
@@ -5754,6 +5906,9 @@ impl App {
             "side_head_vars" => {
                 if let Some(v) = msg.get("vars").filter(|v| v.is_object()) {
                     self.head_vars = v.clone();
+                    if self.low_head.is_some() {
+                        self.with_low(|a| a.make_head());
+                    }
                     if self.head_view.is_some() {
                         self.make_head();
                     }
@@ -5767,13 +5922,13 @@ impl App {
             "sites_set" => {
                 if let Ok(list) = serde_json::from_value::<Vec<SideSite>>(msg["sites"].clone()) {
                     self.settings.sidebar_sites = control::clean_sites(list);
-                    let gone = self
-                        .side
-                        .as_ref()
-                        .map_or(false, |s| !self.settings.sidebar_sites.iter().any(|x| x.url == s.site));
-                    if gone {
-                        self.side = None;
-                        self.relayout();
+                    let gone = |s: &SideState| !self.settings.sidebar_sites.iter().any(|x| x.url == s.site);
+                    let (up, low) = (self.side.as_ref().is_some_and(gone), self.low.as_ref().is_some_and(gone));
+                    if low {
+                        self.with_low(|a| a.close_side());
+                    }
+                    if up {
+                        self.close_side();
                     }
                     let sites = self.settings.sidebar_sites.clone();
                     self.each_window(|a| a.kept.retain(|k| sites.iter().any(|x| x.url == k.site)));
@@ -6284,6 +6439,34 @@ impl App {
             }
             "menu_close" => self.close_menu(false),
             "sub_open" => self.open_sub(&msg),
+            "copy_text" => {
+                if let Some(t) = msg["t"].as_str() {
+                    copy_text(t);
+                    self.set_status("Copied");
+                    self.push_state();
+                }
+            }
+            "ctx_copy" => {
+                if let Some(v) = self.page_view(self.ctx_page) {
+                    edit_view(v, "copy");
+                }
+            }
+            "ctx_pic" => {
+                if let Some(u) = msg["url"].as_str() {
+                    self.pic_want = Some((self.ctx_page, u.to_string()));
+                    self.run_in_page(self.ctx_page, &format!("window.__ferPic && window.__ferPic({})", Value::from(u)));
+                }
+            }
+            "search_tab" => {
+                if let Some(q) = msg["q"].as_str() {
+                    self.new_tab(&format!("https://www.google.com/search?q={}", percent_encode(q.trim())));
+                }
+            }
+            "private_url" => {
+                if let Some(u) = msg["url"].as_str().filter(|u| store::host_of(u).is_some()) {
+                    self.open_tab(u, true);
+                }
+            }
             "edit_page" => self.edit_page(msg["what"].as_str().unwrap_or("")),
             "theme_export" => {
                 let name = msg["name"].as_str().unwrap_or("");
@@ -6630,6 +6813,9 @@ impl App {
                 }
                 if let Some(v) = msg["toolbar_icons"].as_bool() {
                     s.toolbar_icons = v;
+                }
+                if let Some(v) = msg["own_ctx"].as_bool() {
+                    s.own_ctx = v;
                 }
                 if let Some(v) = msg["video_tools"].as_bool() {
                     s.video_tools = v;
@@ -7327,6 +7513,57 @@ fn can_go(_v: &WebView) -> (bool, bool) {
     (true, true)
 }
 
+/// Cut, copy or paste in a page, with the engine's own command.
+#[cfg(windows)]
+fn edit_view(v: &WebView, what: &str) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
+    use wry::WebViewExtWindows;
+    // Only the command, without a key: with Ctrl+V as well it would paste twice.
+    let cmd = match what {
+        "cut" => "cut",
+        "copy" => "copy",
+        _ => "paste",
+    };
+    for (kind, commands) in [("rawKeyDown", vec![cmd]), ("keyUp", vec![])] {
+        let args = windows_core::HSTRING::from(serde_json::json!({ "type": kind, "commands": commands }).to_string());
+        let done = Done::create(Box::new(|_, _| Ok(())));
+        let _ = unsafe { v.webview().CallDevToolsProtocolMethod(windows_core::w!("Input.dispatchKeyEvent"), &args, &done) };
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn edit_view(v: &WebView, what: &str) {
+    use webkit2gtk::WebViewExt;
+    wry::WebViewExtUnix::webview(v).execute_editing_command(match what {
+        "cut" => "Cut",
+        "copy" => "Copy",
+        _ => "Paste",
+    });
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn edit_view(_v: &WebView, _what: &str) {}
+
+#[cfg(windows)]
+fn copy_text(t: &str) {
+    use windows::ApplicationModel::DataTransfer::{Clipboard, DataPackage};
+    let _ = DataPackage::new().and_then(|d| {
+        d.SetText(&windows_core::HSTRING::from(t))?;
+        Clipboard::SetContent(&d)?;
+        Clipboard::Flush() // it stays after Bumpyerion closes
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn copy_text(t: &str) {
+    let c = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    c.set_text(t);
+    c.store();
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn copy_text(_t: &str) {}
+
 /// Move a webview in front of the others in the window, without giving it the keyboard.
 #[cfg(windows)]
 fn raise(v: &WebView) {
@@ -7564,7 +7801,7 @@ fn fetch_file(url: &str, file: &std::path::Path) -> bool {
 
 /// None when curl is missing or could not connect at all (PowerShell may still manage, for example
 /// behind a company proxy). An error page or a timeout is an empty answer.
-fn curl_get(url: &str, head_only: bool, secs: u32) -> Option<String> {
+fn curl(secs: u32) -> std::process::Command {
     #[cfg(windows)]
     let mut c = {
         use std::os::windows::process::CommandExt;
@@ -7576,6 +7813,20 @@ fn curl_get(url: &str, head_only: bool, secs: u32) -> Option<String> {
     #[cfg(not(windows))]
     let mut c = std::process::Command::new("curl");
     c.args(["-fsSL", "--max-time", &secs.to_string(), "--max-redirs", "5", "--proto", "=https,http", "-A", "Mozilla/5.0 Bumpyerion"]);
+    c
+}
+
+/// Save an address as a file (pictures). A failed one leaves nothing behind.
+fn curl_file(url: &str, to: &std::path::Path) -> bool {
+    let ok = curl(60).args(["--max-filesize", "100000000", "-o"]).arg(to).arg("--").arg(url).status().is_ok_and(|s| s.success());
+    if !ok {
+        let _ = std::fs::remove_file(to);
+    }
+    ok
+}
+
+fn curl_get(url: &str, head_only: bool, secs: u32) -> Option<String> {
+    let mut c = curl(secs);
     if head_only {
         c.arg("-I");
     }
@@ -8089,6 +8340,8 @@ fn main() -> wry::Result<()> {
         hello_busy: false,
         side_in: false,
         wish_busy: false,
+        ctx_page: 0,
+        pic_want: None,
         corner_token: vault::random_token(),
         away: false,
         hold: false,
@@ -8141,6 +8394,9 @@ fn main() -> wry::Result<()> {
         panel_name: String::new(),
         panel_local: false,
         head_view: None,
+        low: None,
+        low_head: None,
+        flipped: false,
         head_vars: Value::Null,
         scripts: store::load_json("userscripts.json"),
         mru: Vec::new(),
@@ -8233,7 +8489,10 @@ fn main() -> wry::Result<()> {
                 UserEvent::Ipc(raw) => app.on_ipc(&raw),
                 UserEvent::SubMsg(raw) => app.on_sub_msg(&raw),
                 UserEvent::MenuMsg(raw) => app.on_menu_msg(&raw),
-                UserEvent::HeadMsg(raw) => app.on_head_msg(&raw),
+                UserEvent::HeadMsg(raw, lower) => {
+                    // The lower panel may have moved up since its header was made.
+                    if lower && app.low.is_some() { app.with_low(|a| a.on_head_msg(&raw)) } else { app.on_head_msg(&raw) }
+                }
                 // Clicking another app closes an unlocked panel.
                 UserEvent::FgBlur => {
                     app.away = true;
@@ -8601,6 +8860,10 @@ fn main() -> wry::Result<()> {
                         }
                     }
                     app.games = list;
+                }
+                UserEvent::PicSaved(p) => {
+                    app.set_status(p.map_or("This site didn't give the picture. Shift+right-click shows the usual menu, try it there".into(), |p| format!("Saved {}", p.display())));
+                    app.push_state();
                 }
                 UserEvent::Wishlist(g) => app.wish_got(g),
                 UserEvent::GameRunning(id) => app.game_changed(id),

@@ -43,6 +43,12 @@ class H(http.server.BaseHTTPRequestHandler):
             st = "position:fixed;left:20px;width:200px;height:36px;top:"
             b = ("<title>Panel</title><body style='background:" + ("#0a64c8" if key == "/panel" else "#0a9632") + ";color:#fff'><button style='" + st + "20px' onclick='this.textContent+=1;fetch(\"/pressed\")'>Button</button><a style='" + st + "80px' href='/panel?2'>Same page</a><a target=_blank style='" + st + "140px' href='/chat3'>New tab</a>").encode()
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key in ("/pics", "/pic.png", "/other.png"):
+            import base64
+            png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CABzGMSjNgCRYAt8pjnQuW7QgAAAAASUVORK5CYII=")
+            im = lambda u, y: "<img src='" + u + "' style='position:fixed;left:20px;top:" + str(y) + "px;width:200px;height:100px'>"
+            b = png if key != "/pics" else ("<title>Pics</title><p style='position:fixed;left:20px;top:0;font-size:30px'>Selectme</p>" + im("/pic.png", 100) + im("http://127.0.0.2:8098/other.png", 240)).encode()
+            s.send_response(200); s.send_header("Content-Type","image/png" if key != "/pics" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key == "/junk":
             # Three tricks: any click opens a tab, a see-through link over the page, and a clean window.open from a new frame.
             b = b"""<title>Junk</title><body style="margin:0"><a target=_blank href="http://localhost:8098/real" style="position:fixed;left:10px;top:10px;width:200px;height:50px;background:#8f8">Real link</a>

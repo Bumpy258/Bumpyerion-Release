@@ -15,6 +15,10 @@ public class W {
     P p = new P(); p.X = x; p.Y = y; ClientToScreen(h, ref p); SetForegroundWindow(h); SetCursorPos(p.X, p.Y);
     System.Threading.Thread.Sleep(300); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
   }
+  public static void Right(IntPtr h, int x, int y) {
+    P p = new P(); p.X = x; p.Y = y; ClientToScreen(h, ref p); SetForegroundWindow(h); SetCursorPos(p.X, p.Y);
+    System.Threading.Thread.Sleep(300); mouse_event(8, 0, 0, 0, IntPtr.Zero); mouse_event(16, 0, 0, 0, IntPtr.Zero);
+  }
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
   [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
   // Watch one point of a window: each colour it gets, and after how many ms.

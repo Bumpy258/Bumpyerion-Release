@@ -399,6 +399,12 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - **Wishlist**: account number from Steam's `loginusers.vdf`, then `IWishlistService/GetWishlist` and `IStoreBrowseService/GetItems` (no key, undocumented).
 - **Game timer**: `play.json`, 30 days, seconds per game. The break reminder uses the dragged-tab window (`Ghost`).
 
+## v0.2.0.37: two side panels, right-click menu
+
+- `low` and `low_head` are the lower panel and its header. `with_low` swaps them with `side` and `head_view` for one action (`flipped`), so all code for one panel works for both. When the upper one closes, the lower one moves up (`one_side`).
+- Right-click: `TAB_SCRIPT` sends `ctx` with what was clicked; the toolbar makes the menu (`ctxMenu`). The app only listens right after real input, for a page that is on screen. Text boxes, frames of other sites, videos and pages with a menu of their own keep the usual menu, and so does Shift.
+- Save picture: the page fetches it with its login; if it may not read it, `curl` gets it, only for the address that was picked.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

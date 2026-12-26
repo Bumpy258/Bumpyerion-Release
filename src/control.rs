@@ -374,6 +374,8 @@ pub struct Settings {
     pub pip_button: bool,
     /// The small bar on videos: skip, speed, louder, loop.
     pub video_tools: bool,
+    /// Bumpyerion's own right-click menu in pages.
+    pub own_ctx: bool,
     /// Videos that start by themselves: "all" may, "sound" (only silent ones may) or "none".
     pub autoplay: String,
     /// Names of the six tab groups; empty: the colour.
@@ -499,6 +501,7 @@ impl Default for Settings {
             app_lock: false,
             pip_button: true,
             video_tools: true,
+            own_ctx: true,
             autoplay: "sound".into(),
             group_names: Vec::new(),
             break_min: 0,

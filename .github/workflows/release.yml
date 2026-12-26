@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [downloads, back_forward, panel_order, tab_windows, pause, wake, passwords, junk_tabs, boxes, video, menu, blink]
+        what: [downloads, back_forward, panel_order, tab_windows, pause, wake, passwords, junk_tabs, boxes, video, menu, blink, two_panels]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

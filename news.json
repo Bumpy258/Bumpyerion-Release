@@ -1,4 +1,9 @@
 [
+  { "v": "0.2.0.37", "date": "December 25, 2026", "items": [
+    ["new", "🪟", "Two side panels at once", "Right-click an icon in the sidebar and choose Open under, for example Discord with Spotify below it. Each has its own buttons."],
+    ["new", "🖱️", "Right-click menu", "In Bumpyerion's own look: open or copy links, save pictures, copy or search text. Hold Shift for the usual menu.", "settings:Sidebar and video"],
+    ["new", "📌", "Right-click on sidebar icons", "Open a site in the panel, under the other panel, or in a new tab."]
+  ] },
   { "v": "0.2.0.36", "date": "December 25, 2026", "items": [
     ["fixed", "✨", "Side panels don't blink", "When you pressed another icon in the sidebar, the panel vanished for a moment. Now the old one stays until the new one is ready."],
     ["new", "🎬", "Buttons on videos", "Rest your mouse on a video: skip 10 seconds, speed up to 3x, louder and loop. Right-click the speed to go slower.", "settings:Sidebar and video"],
