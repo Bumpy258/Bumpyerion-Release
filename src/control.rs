@@ -408,6 +408,12 @@ pub struct Settings {
     pub cookie_banners: bool,
     /// Close messages that complain about the ad blocker.
     pub hide_nags: bool,
+    /// Music controls in the sidebar; apps that count as music, and that don't.
+    pub music: bool,
+    pub music_yes: Vec<String>,
+    pub music_no: Vec<String>,
+    /// A small picture when the mouse rests on a tab.
+    pub tab_pics: bool,
     /// Also block the big downloaded ad list.
     pub big_blocklist: bool,
     /// Browser extensions (Windows, off by default).
@@ -518,6 +524,10 @@ impl Default for Settings {
             mru_tabs: true,
             cookie_banners: true,
             hide_nags: true,
+            music: true,
+            music_yes: Vec::new(),
+            music_no: Vec::new(),
+            tab_pics: true,
             big_blocklist: true,
             extensions: false,
             seen_rev: 0,
@@ -788,7 +798,7 @@ mod tests {
         assert_eq!(tool_bar_height(0), 30.0);
         assert_eq!(tool_bar_height(9), 78.0);
         assert!(!s.toolbar_icons);
-        assert!(s.mru_tabs && s.cookie_banners && s.hide_nags && !s.habits && s.habits_skip.is_empty());
+        assert!(s.mru_tabs && s.cookie_banners && s.hide_nags && s.music && s.tab_pics && !s.habits && s.habits_skip.is_empty());
         assert!(s.awake_sites.is_empty() && s.appearance == "dark" && s.corner_bg.is_empty());
         assert_eq!(clean_hosts(vec!["WWW.YouTube.com".into(), "bad host".into(), "youtube.com".into(), "a/b".into()]), vec!["youtube.com".to_string()]);
         assert!(valid_color("#a0Ff12") && !valid_color("red") && !valid_color("#12345") && !valid_color("#12345g"));

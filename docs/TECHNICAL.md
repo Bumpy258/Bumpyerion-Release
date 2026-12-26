@@ -426,6 +426,19 @@ view over the page (`sug_view`), so the page is no longer hidden while typing. A
 of the list it was in (`v`), so a late click on an old list does nothing. `get_omni` sends every page once with a count
 (`store::pages`). Past searches are read from Google result pages in the history. Private tabs ask nothing from the web.
 
+## Music and tab pictures (v0.2.0.41)
+
+`music.js` runs on music sites only and reports the song (`k: music`); the tab's real address must be a music site too.
+`music.rs` asks Windows (`GlobalSystemMediaTransportControlsSessionManager`) once a second, in its own thread, what plays in
+other apps. Known music apps count by themselves, others after "This is music" (`music_yes`, `music_no`). What our own tabs
+play is also in that list, so songs with the title of one of our tabs are left out.
+
+`pops` holds two small views over the page: the list under the address bar and the picture of a tab. A picture is taken when
+the mouse reaches the tab bar (`thumb_take`), kept small and only in memory.
+
+A side panel that stays loaded is woken outside the window. The page reports `drawn` after two frames, then it is moved in and
+the old one goes at once. Behind the old one Windows drops its picture and shows white for a frame.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

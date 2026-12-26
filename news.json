@@ -1,4 +1,9 @@
 [
+  { "v": "0.2.0.41", "date": "December 26, 2026", "items": [
+    ["new", "🎵", "Music in the sidebar", "See the song, and play, pause or skip it. For music sites, and on Windows also for apps like SoundCloud and Spotify, even while you play a game.", "settings:Sidebar and video"],
+    ["new", "🖼️", "Pictures of your tabs", "Rest the mouse on a tab to see the page. Never for private tabs."],
+    ["fixed", "🧠", "Panels that stay loaded don't flash", "With the brain icon on, a panel showed an empty white page for a moment. Not any more."]
+  ] },
   { "v": "0.2.0.40", "date": "December 26, 2026", "items": [
     ["new", "🔎", "Typing works like Google", "Suggestions float over the page and no longer jump. What you did not type is bold, and what you use most comes first.", "settings:Address bar"],
     ["new", "🕘", "Your past searches", "Click the empty bar to see them. The cross removes one, the arrow puts it in the bar."],
