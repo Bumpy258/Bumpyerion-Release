@@ -215,6 +215,19 @@ pub fn add_history(list: &mut Vec<HistoryItem>, url: &str, title: &str, time: u6
     }
 }
 
+/// Every page once, newest first, with how often it was opened. For the address bar.
+pub fn pages(list: &[HistoryItem], max: usize) -> Vec<serde_json::Value> {
+    let mut count = std::collections::HashMap::<&str, u32>::new();
+    for h in list {
+        *count.entry(&h.url).or_default() += 1;
+    }
+    list.iter()
+        .rev()
+        .filter_map(|h| count.remove(h.url.as_str()).map(|n| serde_json::json!({ "title": h.title, "url": h.url, "time": h.time, "n": n })))
+        .take(max)
+        .collect()
+}
+
 /// The "(9)" at the start of many page titles: unread notifications.
 pub fn unread_count(title: &str) -> u32 {
     let t = title.trim_start();
@@ -680,6 +693,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn pages_once_with_a_count() {
+        let mut h = Vec::new();
+        for (i, u) in ["https://a.com/", "https://b.com/", "https://a.com/"].iter().enumerate() {
+            add_history(&mut h, u, &format!("T{i}"), i as u64, 100);
+        }
+        let p = pages(&h, 10);
+        assert!(p.len() == 2 && p[0]["url"] == "https://a.com/" && p[0]["n"] == 2 && p[0]["title"] == "T2" && p[1]["n"] == 1);
+        assert_eq!(pages(&h, 1).len(), 1);
+    }
 
     #[test]
     fn history_dedupes_and_caps() {

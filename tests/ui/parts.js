@@ -17,6 +17,7 @@ const parts = {
   "pip_button.js": (sites = ["example.com"]) => src("pip_button.js").replace("__SITES__", JSON.stringify(sites)),
   "head.html": () => embedded("HEAD_HTML"),
   "menu.html": () => embedded("MENU_HTML").replace("__IC__", icons),
+  "suggest.html": () => src("suggest.html").replace("__IC__", icons),
   "shot.html": () => embedded("SHOT_HTML"),
   "ui_script.js": () => src("ui.html").split("<script>")[1].split("</script>")[0],
 };
