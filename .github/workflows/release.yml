@@ -57,7 +57,7 @@ jobs:
         with: { name: program, path: target/release }
       - run: ./tests/windows/${{ matrix.what }}.ps1
         shell: pwsh
-      - if: always()
+      - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: "screen-${{ matrix.what }}", path: "*.png", if-no-files-found: ignore }
 

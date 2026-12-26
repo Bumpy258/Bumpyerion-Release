@@ -4200,8 +4200,12 @@ impl App {
             .with_min_inner_size(LogicalSize::new(240.0, 100.0))
             .with_position(tao::dpi::PhysicalPosition::new(r.0, r.1))
             .with_always_on_top(true);
+        // A shadow comes with an 8 pixel border that can't be seen, but takes the mouse and shifts the window.
         #[cfg(windows)]
-        let b = tao::platform::windows::WindowBuilderExtWindows::with_skip_taskbar(b, true);
+        let b = {
+            use tao::platform::windows::WindowBuilderExtWindows;
+            b.with_skip_taskbar(true).with_undecorated_shadow(false)
+        };
         #[cfg(target_os = "linux")]
         let b = tao::platform::unix::WindowBuilderExtUnix::with_skip_taskbar(b, true);
         let win = b.build(target).ok()?;

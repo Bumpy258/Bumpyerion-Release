@@ -4,6 +4,7 @@ class H(http.server.BaseHTTPRequestHandler):
     hits = {}
     def do_GET(s):
         key = s.path.split("?")[0]; H.hits[key] = H.hits.get(key, 0) + 1
+        if key == "/hits" and "?" in s.path: H.hits = {}
         if key in ("/live", "/hits", "/beat"):
             import json
             b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
@@ -47,7 +48,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 s.send_response(206 if r else 200); s.send_header("Content-Type", "video/webm"); s.send_header("Accept-Ranges", "bytes")
                 if r: s.send_header("Content-Range", f"bytes {at}-{to}/{n}")
             else:
-                b = ("<title>Clip</title><body style='margin:0;background:#a00'><div style='transform:scale(1);opacity:.9'><video id=v loop src=/clip.webm style='position:absolute;left:20px;top:20px;width:480px;height:270px'></video></div><p style='position:fixed;left:20px;top:300px;visibility:visible'>Text</p><script>v.onclick=function(){v.paused?v.play():v.pause()};var where=window.__bumpMini?'mini':'tab';setInterval(function(){if(!v.paused)fetch('/at-'+where+'-'+Math.floor(v.currentTime))},1000)</script>"
+                b = ("<title>Clip</title><body style='margin:0;background:#a00'><div style='transform:scale(1);opacity:.9'><video id=v loop src=/clip.webm style='position:absolute;left:20px;top:20px;width:480px;height:270px'></video></div><p style='position:fixed;left:20px;top:300px;visibility:visible'>Text</p><script>v.onclick=function(){v.paused?v.play():v.pause()};var where=window.__bumpMini?'mini':'tab';setInterval(function(){if(!v.paused)fetch('/at-'+where+'-'+Math.floor(v.currentTime))},1000);['play','pause','seeked'].forEach(function(k){v.addEventListener(k,function(){fetch('/ev-'+where+'-'+k+'-'+v.currentTime.toFixed(1))})})</script>"
                      if key == "/pip" else "<title>Clip box</title><body style='margin:0;background:#a00'><iframe allow=autoplay src='http://127.0.0.2:8098/pip' style='position:absolute;left:0;top:0;width:520px;height:340px;border:0'></iframe>").encode()
                 s.send_response(200); s.send_header("Content-Type", "text/html")
             s.send_header("Content-Length", str(len(b))); s.end_headers()

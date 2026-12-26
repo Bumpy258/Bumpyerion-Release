@@ -1353,6 +1353,7 @@
           <div class="row"><span>Block location</span>${bsw("block_location")}</div>
           <div class="row"><span>Block notifications</span>${bsw("block_notifications")}</div>
           <div class="row"><span>Block pop-ups and junk tabs</span>${flagSw("block_popups")}</div>
+          <div class="row"><span>Close "turn off your ad blocker" messages</span>${flagSw("hide_nags")}</div>
           <small class="dim">Anything not blocked asks you first, the normal web view way. Pop-up and signal changes apply to pages opened afterwards.</small></div>
         <div class="card"><h3>Data</h3>
           <div class="row"><span>Clear data when Bumpyerion closes</span>${bsw("clear_on_exit")}</div>
@@ -1508,7 +1509,6 @@
           <div class="row"><span>Learn my habits (Bumpy Notes)</span>${toggle(!!se.habits, "habits")}</div>
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Bumpy Notes.</small>
           <div class="row"><span>Hide cookie banners</span>${toggle(se.cookie_banners !== false, "cookie_banners")}</div>
-          <div class="row"><span>Close "turn off your ad blocker" messages</span>${toggle(se.hide_nags !== false, "hide_nags")}</div>
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
           <div class="row"><span>Save downloads in</span><button class="act" id="dldir">Choose folder...</button></div>
           <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
@@ -1917,7 +1917,6 @@
     el.querySelectorAll("[data-sw=bmbar]").forEach(s => s.onclick = () => post({ cmd: "set", bookmarks_bar: se.bookmarks_bar === false }));
     el.querySelectorAll("[data-sw=habits]").forEach(s => s.onclick = () => post({ cmd: "set", habits: !se.habits }));
     el.querySelectorAll("[data-sw=mru_tabs]").forEach(s => s.onclick = () => post({ cmd: "set", mru_tabs: se.mru_tabs === false }));
-    el.querySelectorAll("[data-sw=hide_nags]").forEach(s => s.onclick = () => post({ cmd: "set", hide_nags: se.hide_nags === false }));
     el.querySelectorAll("[data-sw=cookie_banners]").forEach(s => s.onclick = () => post({ cmd: "set", cookie_banners: se.cookie_banners === false }));
     el.querySelectorAll("[data-sw=restore]").forEach(s => s.onclick = () => post({ cmd: "set", restore_tabs: !se.restore_tabs }));
     bindItems(el);

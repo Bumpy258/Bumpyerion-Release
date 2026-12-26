@@ -21,6 +21,7 @@ function Far($where) { $k = Invoke-RestMethod "http://127.0.0.1:8098/hits"; $m =
 $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; "Screen for windows: $a"
 $last = $null
 foreach ($t in "pip", "pipbox") {
+  $null = Invoke-RestMethod "http://127.0.0.1:8098/hits?new"
   Start-Process $exe -ArgumentList "http://127.0.0.1:8098/$t" -Wait; Start-Sleep 5
   [W]::Click($h, 200, 250); Start-Sleep 4
   [W]::Click($h, 517, 158); Start-Sleep 1; $w = Mini; $n = 0
@@ -32,15 +33,16 @@ foreach ($t in "pip", "pipbox") {
   else { Check ([Math]::Abs($r.X + $r.W + 12 - $a.Right) -le 2 -and [Math]::Abs($r.Y + $r.H + 12 - $a.Bottom) -le 2) "${t}: at the bottom right" }
   [W]::MoveTo($r.X + 200, $r.Y + 120); Start-Sleep 1; Shot "$t-open"
   # Near a corner is into the corner.
-  $tab = Far "tab"; [W]::Drag($w, 200, 120, $w, (200 - $r.X + 25), (120 - $r.Y + 30)); Start-Sleep 2; $r = Rect $w; "${t}: dragged to $r"
+  $tab = Far "tab"; [W]::Drag($w, 200, 120, $w, (200 - $r.X - 10), (120 - $r.Y - 10)); Start-Sleep 2; $r = Rect $w; "${t}: dragged to $r"
   Check ($r.X -eq 12 -and $r.Y -eq 12) "${t}: dragged into the corner"
   Start-Sleep 2; Check ((Far "mini") -gt $mini -and (Far "tab") -eq $tab) "${t}: still playing, the tab waits"
   $was = $r; $by = $(if ($t -eq "pip") { 90 } else { -90 }); [W]::Drag($w, ($r.W - 3), ($r.H - 3), $w, ($r.W - 3 + $by), ($r.H + 7)); Start-Sleep 2; $r = Rect $w; "${t}: resized to $r"
   Check ([Math]::Abs($r.W - $was.W - $by) -le 4 -and [Math]::Abs($r.W / $r.H - 16 / 9) -lt 0.02) "${t}: new size, no black bars"
   Shot "$t-size"; $last = $r
   if ($t -eq "pip") { [W]::Click($w, 30, 19); Start-Sleep 2; Shot "$t-see"; Check ((Get-Content "$cfg\settings.json" -Raw | ConvertFrom-Json).pip_opacity -eq 0.75) "see-through"; foreach ($i in 1..3) { [W]::Click($w, 30, 19); Start-Sleep 1 } }
-  $mini = Far "mini"; [W]::Click($w, ($r.W - 50), 19); Start-Sleep 4; Shot "$t-back"
+  $mini = Far "mini"; [W]::Click($w, ($r.W - 52), 19); Start-Sleep 4; Shot "$t-back"
   Check ((Mini) -eq [IntPtr]::Zero) "${t}: Back to tab closes it"; $tab = Far "tab"; Check ($tab -ge $mini -and $tab -le $mini + 7) "${t}: goes on in the tab ($mini, $tab)"
+  "What happened: " + (((Invoke-RestMethod "http://127.0.0.1:8098/hits").PSObject.Properties.Name | Where-Object { $_ -match "/ev-" }) -join " ")
 }
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
