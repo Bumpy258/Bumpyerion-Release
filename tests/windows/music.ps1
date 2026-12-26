@@ -26,9 +26,10 @@ $h = [W]::Windows($p.Id)[0]
 if ($yes) {
   [W]::Click($h, 22, 176); Start-Sleep 3; Shot "music-1"
   # The pause button of the first card: the box is 360 wide, beside the sidebar.
-  foreach ($y in 175, 185, 165) { [W]::Click($h, 330, $y); Start-Sleep 3; if ((Ev) -match "song-pause") { break } }
+  Look 40 100 400 260
+  foreach ($y in 180, 190, 170, 200) { [W]::Click($h, 347, $y); Start-Sleep 3; if ((Ev) -match "song-pause") { break } }
   Check ((Ev) -match "song-pause") "a song in another app is paused from the box ($(Ev))"
-  Shot "music-2"; [W]::Click($h, 330, $y); Start-Sleep 3; Check (([regex]::Matches((Ev), "song-play")).Count -ge 1 -and [int](Invoke-RestMethod "http://127.0.0.1:8098/hits")."/song-play" -ge 2) "and plays again"
+  "Pause button at $y"; Shot "music-2"; [W]::Click($h, 347, $y); Start-Sleep 3; Check (([regex]::Matches((Ev), "song-play")).Count -ge 1 -and [int](Invoke-RestMethod "http://127.0.0.1:8098/hits")."/song-play" -ge 2) "and plays again"
 } else { Check $false "Windows lists the song in Edge" }
 [W]::Click($h, 600, 620); Start-Sleep 1
 # Pictures: leave a blue page by the tab bar, then rest on its tab.
