@@ -46,7 +46,8 @@ jobs:
   # The real program, clicked by a real mouse. Side by side, to be done sooner.
   try:
     needs: windows
-    runs-on: windows-2022
+    # The older one never lists which apps play music.
+    runs-on: ${{ matrix.what == 'music' && 'windows-2025' || 'windows-2022' }}
     strategy:
       fail-fast: false
       matrix:
