@@ -1,4 +1,8 @@
 [
+  { "v": "0.2.0.39", "date": "December 26, 2026", "items": [
+    ["better", "📺", "PiP button only on video sites", "YouTube, Twitch, Netflix and others have it. Facebook, Instagram and the rest stay clean. Alt+P still works everywhere, and the shield adds a site.", "settings:Sidebar and video"],
+    ["fixed", "📧", "Google list in the Menu", "Shows icons again instead of codes over the names."]
+  ] },
   { "v": "0.2.0.38", "date": "December 26, 2026", "items": [
     ["new", "📺", "New mini player", "Only the video, without a frame. Drag it from anywhere, it goes into the corners. Pull an edge for another size. Play, 10 seconds back and forward, time, sound and captions are on it.", "settings:Sidebar and video"],
     ["better", "↩️", "Keeps your spot", "Close the mini player and the video in the tab goes on from there. One button takes you back to the tab. It also opens where you left it."],

@@ -1261,7 +1261,7 @@
           <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Bumpy Cleaner (it also signs you out).</small>
           <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
         <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
-          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.play_ok ? "videos start" : "", p.dark ? "dark" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look and ad-blocker choices you make per site show up here.</small>`}</div>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look and ad-blocker choices you make per site show up here.</small>`}</div>
         <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
           ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Bumpy Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
           <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
@@ -1330,6 +1330,7 @@
           <div class="row"><span>Pause ad blocker here</span><div class="switch ${sp.adblock_off ? "on" : ""}" data-sp="adblock_off"></div></div>
           <small class="dim">Pausing only stops blocking this site's own addresses; ads from other companies are still blocked.</small>
           <div class="row"><span>Videos may start by themselves</span><div class="switch ${sp.play_ok ? "on" : ""}" data-sp="play_ok"></div></div>
+          <div class="row"><span>Show PiP button here</span><div class="switch ${sp.pip_ok ? "on" : ""}" data-sp="pip_ok"></div></div>
           <div class="row"><span>Let this site open new tabs</span><div class="switch ${sp.tabs_ok ? "on" : ""}" data-sp="tabs_ok"></div></div>
           <div class="row"><span>Dark look (Alt+D)</span><div class="switch ${sp.dark ? "on" : ""}" data-sp="dark"></div></div></div>`;
       const bsw = (k) => `<div class="switch ${se[k] ? "on" : ""}" data-bool="${k}"></div>`;
@@ -1592,9 +1593,9 @@
           <small class="dim">Text boxes keep the usual menu, so you can fix spelling there. Hold Shift for the usual menu anywhere. For tabs opened after a change.</small>
           <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>
           <small class="dim">Video sites like YouTube, Twitch, Netflix and Spotify always may. For another site, open it and use the shield. After you click something on a page, its videos may play.</small>
-          <div class="row"><span>Picture-in-picture button</span>${flagSw("pip_button")}</div>
+          <div class="row"><span>Picture-in-picture button</span><select id="pipwhere">${[["video", "Video sites only"], ["all", "All sites"], ["off", "Off"]].map(([v, l]) => opt(v, se.pip_button === false ? "off" : se.pip_all ? "all" : "video", l)).join("")}</select></div>
           <div class="row"><span>See-through mini player</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
-          <small class="dim">Shows the video in a small window that stays on top. Rest your mouse on a video and press the button, or press Alt+P; the same again closes it. Drag it from anywhere, pull an edge to change its size. The button is for tabs opened after a change.</small>
+          <small class="dim">Shows the video in a small window that stays on top. Rest your mouse on a video and press the button, or press Alt+P; the same again closes it. Alt+P works on every site, unless this is off. To get the button on one more site, open it and use the shield. Drag the player from anywhere, pull an edge to change its size.</small>
           <small class="dim">YouTube and Netflix open in the current tab by default; change any site in the sidebar sites panel (+ button). Ctrl+click or middle-click a sidebar icon to open it in a new tab.</small></div>
         <div class="card"><h3>Privacy and security</h3>
           <div class="row"><span>Open privacy settings</span><button class="act" id="gopriv">Open</button></div></div>
@@ -1823,6 +1824,7 @@
     el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => post({ cmd: "site_mute", host: b.dataset.unmute }));
     if (q("#impfind")) q("#impfind").onclick = () => post({ cmd: "imp_detect" });
     el.querySelectorAll("[data-imp]").forEach(b => b.onclick = () => post({ cmd: "imp_run", i: +b.dataset.imp }));
+    if (q("#pipwhere")) q("#pipwhere").onchange = (e) => post({ cmd: "set", pip_button: e.target.value !== "off", pip_all: e.target.value === "all" });
     if (q("#autoplay")) q("#autoplay").onchange = (e) => post({ cmd: "set", autoplay: e.target.value });
     if (q("#breakmin")) q("#breakmin").onchange = (e) => post({ cmd: "set", break_min: +e.target.value });
     if (q("#wishget")) q("#wishget").onclick = () => post({ cmd: "wish_get" });
@@ -2130,8 +2132,8 @@
   const menu = { open: false };
   function googleLinks() {
     const n = Math.max(0, Math.min(4, (S.settings || {}).google_user | 0)), u = "/u/" + n;
-    const apps = [["Gmail", "&#9993;", "https://mail.google.com/mail" + u + "/"], ["Drive", "&#128193;", "https://drive.google.com/drive" + u + "/my-drive"], ["Calendar", "&#128197;", "https://calendar.google.com/calendar" + u + "/r"], ["Photos", "&#128444;", "https://photos.google.com" + u + "/"], ["YouTube", "&#9654;", "https://www.youtube.com/"],
-      ["Docs", "&#128196;", "https://docs.google.com/document" + u + "/"], ["Keep", "&#128221;", "https://keep.google.com" + u + "/"], ["Maps", "&#128205;", "https://www.google.com/maps?authuser=" + n], ["Meet", "&#127909;", "https://meet.google.com/?authuser=" + n], ["Translate", "&#127760;", "https://translate.google.com/"]];
+    const apps = [["Gmail", "✉", "https://mail.google.com/mail" + u + "/"], ["Drive", "📁", "https://drive.google.com/drive" + u + "/my-drive"], ["Calendar", "📅", "https://calendar.google.com/calendar" + u + "/r"], ["Photos", "🖼", "https://photos.google.com" + u + "/"], ["YouTube", "▶", "https://www.youtube.com/"],
+      ["Docs", "📄", "https://docs.google.com/document" + u + "/"], ["Keep", "📝", "https://keep.google.com" + u + "/"], ["Maps", "📍", "https://www.google.com/maps?authuser=" + n], ["Meet", "🎥", "https://meet.google.com/?authuser=" + n], ["Translate", "🌐", "https://translate.google.com/"]];
     return { n, apps };
   }
   const IC = "__IC__";
@@ -2220,7 +2222,7 @@
       .concat(v.unlocked ? [{ l: "Lock now", i: "shield", run: () => post({ cmd: "vault_lock" }) }] : v.hello ? [{ l: "Unlock with Windows PIN", i: "shield", run: () => post({ cmd: "hello_unlock" }) }] : [], [{ sep: 1 }, { l: "Password settings", i: "gear", run: setCatGo("Passwords and privacy") }]); }
     if (which === "downloads") { const dl = (S.downloads || []).slice().sort((a, b) => b.id - a.id).slice(0, 6); return [{ l: "Open downloads", i: "down", k: "Ctrl+J", run: pnl("downloads") }]
       .concat(dl.length ? [{ h: "Recent files" }] : [], dl.map(d => { const go = d.done && d.ok && !d.gone; return { l: d.name, t: go ? (d.risky ? "Show in its folder" : "Open") : "", i: "page", k: go ? "" : d.done ? (d.gone ? "Deleted" : "Failed") : d.total > 0 ? Math.floor(d.size / d.total * 100) + "%" : "...", run: () => go ? post({ cmd: d.risky ? "show_download" : "open_download", id: d.id }) : pnl("downloads")() }; })); }
-    if (which === "google") { const G = googleLinks(); return G.apps.slice(0, 7).map(g => ({ l: g[0], u: "", f: g[1], run: () => post({ cmd: "new_tab", url: g[2] }) }))
+    if (which === "google") { const G = googleLinks(); return G.apps.slice(0, 7).map(g => ({ l: g[0], u: favUrl(g[2]), f: g[1], run: () => post({ cmd: "new_tab", url: g[2] }) }))
       .concat([{ sep: 1 }, { l: "Sign in or switch account", i: "undo", run: () => post({ cmd: "new_tab", url: "https://accounts.google.com/AccountChooser" }) }, { l: "All of Google", i: "globe", run: pnl("google") }]); }
     const bmRow = (b) => ({ l: b.title || b.url, u: favUrl(b.url), t: b.url, f: (b.title || hostOf(b.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: b.url }) });
     if (which === "bookmarks") { const bm = S.bookmarks || [], dirs = [...new Set(bm.map(b => b.folder).filter(Boolean))]; return [{ l: "Bookmark this page", i: "plus", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Open bookmarks", i: "star", run: pnl("bookmarks") }, { l: "Bring from another browser", i: "box", run: setCatGo("Import and backup") }]
