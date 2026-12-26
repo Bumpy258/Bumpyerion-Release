@@ -1,4 +1,12 @@
 [
+  { "v": "0.2.0.38", "date": "December 26, 2026", "items": [
+    ["new", "📺", "New mini player", "Only the video, without a frame. Drag it from anywhere, it goes into the corners. Pull an edge for another size. Play, 10 seconds back and forward, time, sound and captions are on it.", "settings:Sidebar and video"],
+    ["better", "↩️", "Keeps your spot", "Close the mini player and the video in the tab goes on from there. One button takes you back to the tab. It also opens where you left it."],
+    ["better", "🎬", "Mini player for more videos", "Also for videos in a box from another site."],
+    ["new", "🔙", "List behind Back and Forward", "Right-click or hold the arrows to see the pages and jump to one."],
+    ["new", "🧹", "No more ad blocker messages", "Pop-ups that only complain about your ad blocker are closed for you.", "privacy"],
+    ["better", "✂️", "Video buttons are gone", "Skip, speed, louder and loop no longer show on every video."]
+  ] },
   { "v": "0.2.0.37", "date": "December 25, 2026", "items": [
     ["new", "🪟", "Two side panels at once", "Right-click an icon in the sidebar and choose Open under, for example Discord with Spotify below it. Each has its own buttons."],
     ["new", "🖱️", "Right-click menu", "In Bumpyerion's own look: open or copy links, save pictures, copy or search text. Hold Shift for the usual menu.", "settings:Sidebar and video"],

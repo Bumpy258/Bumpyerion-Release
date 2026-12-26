@@ -372,8 +372,6 @@ pub struct Settings {
     pub app_lock: bool,
     /// Picture-in-picture button over videos.
     pub pip_button: bool,
-    /// The small bar on videos: skip, speed, louder, loop.
-    pub video_tools: bool,
     /// Bumpyerion's own right-click menu in pages.
     pub own_ctx: bool,
     /// Videos that start by themselves: "all" may, "sound" (only silent ones may) or "none".
@@ -390,13 +388,10 @@ pub struct Settings {
     pub keep_sites: Vec<String>,
     /// Side panels that were muted with their speaker button.
     pub muted_panels: Vec<String>,
-    /// Use Bumpyerion's own picture-in-picture window (captions, see-through).
-    pub pip_window: bool,
-    pub pip_cc: bool,
-    /// Caption size 1 (small) to 3 (large).
-    pub pip_cc_size: u8,
     /// PiP window opacity, 0.3 to 1.0.
     pub pip_opacity: f64,
+    /// Where the mini player was, and how big.
+    pub pip_place: Option<crate::store::Place>,
     /// Sites whose tabs are never put to sleep by the RAM limiter or idle sleeper.
     pub awake_sites: Vec<String>,
     /// "dark", "light", "windows" (follow Windows) or "time" (light by day).
@@ -407,6 +402,8 @@ pub struct Settings {
     pub mru_tabs: bool,
     /// Hide cookie consent banners on pages.
     pub cookie_banners: bool,
+    /// Close messages that complain about the ad blocker.
+    pub hide_nags: bool,
     /// Also block the big downloaded ad list.
     pub big_blocklist: bool,
     /// Browser extensions (Windows, off by default).
@@ -500,7 +497,6 @@ impl Default for Settings {
             clear_on_exit: false,
             app_lock: false,
             pip_button: true,
-            video_tools: true,
             own_ctx: true,
             autoplay: "sound".into(),
             group_names: Vec::new(),
@@ -509,15 +505,14 @@ impl Default for Settings {
             side_keep: false,
             keep_sites: Vec::new(),
             muted_panels: Vec::new(),
-            pip_window: false,
-            pip_cc: true,
-            pip_cc_size: 2,
             pip_opacity: 1.0,
+            pip_place: None,
             awake_sites: Vec::new(),
             appearance: "dark".into(),
             corner_bg: String::new(),
             mru_tabs: true,
             cookie_banners: true,
+            hide_nags: true,
             big_blocklist: true,
             extensions: false,
             seen_rev: 0,
@@ -788,11 +783,11 @@ mod tests {
         assert_eq!(tool_bar_height(0), 30.0);
         assert_eq!(tool_bar_height(9), 78.0);
         assert!(!s.toolbar_icons);
-        assert!(s.mru_tabs && s.cookie_banners && !s.habits && s.habits_skip.is_empty());
+        assert!(s.mru_tabs && s.cookie_banners && s.hide_nags && !s.habits && s.habits_skip.is_empty());
         assert!(s.awake_sites.is_empty() && s.appearance == "dark" && s.corner_bg.is_empty());
         assert_eq!(clean_hosts(vec!["WWW.YouTube.com".into(), "bad host".into(), "youtube.com".into(), "a/b".into()]), vec!["youtube.com".to_string()]);
         assert!(valid_color("#a0Ff12") && !valid_color("red") && !valid_color("#12345") && !valid_color("#12345g"));
-        assert!(!s.side_keep && !s.pip_window && s.pip_cc && s.pip_cc_size == 2 && s.pip_opacity == 1.0);
+        assert!(!s.side_keep && s.pip_place.is_none() && s.pip_opacity == 1.0);
         assert!(valid_combo("ctrl+shift+k") && valid_combo("alt+f5") && valid_combo("f9") && valid_combo("ctrl+1"));
         assert!(!valid_combo("k") && !valid_combo("shift+ctrl+k") && !valid_combo("ctrl+") && !valid_combo("ctrl+kk") && !valid_combo("ctrl+f13"));
         let ks = clean_keys(vec![

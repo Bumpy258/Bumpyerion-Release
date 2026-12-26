@@ -40,6 +40,12 @@ public class W {
     EnumWindows((h, x) => { uint p; GetWindowThreadProcessId(h, out p); var s = new System.Text.StringBuilder(99); GetWindowText(h, s, 99); if (p == pid && IsWindowVisible(h) && s.ToString() == "Bumpyerion") l.Add(h); return true; }, IntPtr.Zero);
     return l.ToArray();
   }
+  // Another window of the program, by its title.
+  public static IntPtr Titled(int pid, string title) {
+    IntPtr hit = IntPtr.Zero;
+    EnumWindows((h, x) => { uint p; GetWindowThreadProcessId(h, out p); var s = new System.Text.StringBuilder(99); GetWindowText(h, s, 99); if (p == pid && IsWindowVisible(h) && s.ToString() == title) hit = h; return true; }, IntPtr.Zero);
+    return hit;
+  }
   // Drag with the mouse from a point in one window to a point in another (or the same) one.
   public static void Drag(IntPtr a, int x, int y, IntPtr b, int tx, int ty) {
     P p = new P(); p.X = x; p.Y = y; ClientToScreen(a, ref p); P q = new P(); q.X = tx; q.Y = ty; ClientToScreen(b, ref q);

@@ -338,8 +338,8 @@
 <div id="top">
   <div id="tabs"></div>
   <div id="bar">
-    <button class="nbtn" id="back" title="Back">&#8592;</button>
-    <button class="nbtn" id="fwd" title="Forward">&#8594;</button>
+    <button class="nbtn" id="back" title="Back (hold for a list)">&#8592;</button>
+    <button class="nbtn" id="fwd" title="Forward (hold for a list)">&#8594;</button>
     <button class="nbtn" id="reload" title="Reload">&#10227;</button>
     <button id="lock" title="Site information and privacy"></button>
     <input id="url" spellcheck="false" placeholder="Search or enter address">
@@ -638,8 +638,23 @@
 
   // ---- toolbar ----
   $("#shield").onclick = () => { if (panel !== "cleaner") togglePanel("cleaner"); };
-  $("#back").onclick = () => post({ cmd: "shortcut", k: "back" });
-  $("#fwd").onclick = () => post({ cmd: "shortcut", k: "forward" });
+  // Click: one step. Right-click or hold: the list of pages.
+  let navBtn = null;
+  [["#back", "back", -1], ["#fwd", "forward", 1]].forEach(([q, k, dir]) => {
+    const b = $(q); let held = 0, long = false;
+    const say = b.title, list = () => { navBtn = b; b.title = ""; post({ cmd: "nav_list", dir }); };
+    b.onmousedown = (e) => { long = false; clearTimeout(held); if (!e.button) held = setTimeout(() => { long = true; list(); }, 450); };
+    b.onmouseup = () => clearTimeout(held);
+    b.onmouseleave = () => { clearTimeout(held); b.title = say; }; // the hint would cover the list
+    b.onclick = () => { clearTimeout(held); if (!long) post({ cmd: "shortcut", k }); long = false; };
+    b.oncontextmenu = (e) => { e.preventDefault(); clearTimeout(held); list(); };
+  });
+  function navMenu(list) {
+    if (!navBtn) return;
+    const items = list.map(p => ({ l: (p.url ? p.title || p.url : "Bumpy Corner").replace(/\s*\u203A$/, "").slice(0, 60), ...(p.url ? { u: favUrl(p.url) } : { i: "win" }), run: () => post({ cmd: "nav_go", n: p.n }) }));
+    items.push({ sep: 1 }, { l: "Show full history", i: "clock", run: () => post({ cmd: "shortcut", k: "history" }) });
+    const r = navBtn.getBoundingClientRect(); ctxOpen(items, r.left, r.bottom + 4);
+  }
   // Star: add the page and open its editor (name, folder). Already saved: just the editor.
   $("#star").onclick = () => {
     const a = S.tabs.find(t => t.active); if (!a) return;
@@ -1493,6 +1508,7 @@
           <div class="row"><span>Learn my habits (Bumpy Notes)</span>${toggle(!!se.habits, "habits")}</div>
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Bumpy Notes.</small>
           <div class="row"><span>Hide cookie banners</span>${toggle(se.cookie_banners !== false, "cookie_banners")}</div>
+          <div class="row"><span>Close "turn off your ad blocker" messages</span>${toggle(se.hide_nags !== false, "hide_nags")}</div>
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
           <div class="row"><span>Save downloads in</span><button class="act" id="dldir">Choose folder...</button></div>
           <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
@@ -1574,14 +1590,12 @@
             <select id="sbopen">${opt("panel", se.sidebar_open || "panel", "Side panel")}${opt("tab", se.sidebar_open, "Current tab")}${opt("newtab", se.sidebar_open, "New tab")}</select></div>
           <div class="row"><span>Bumpyerion's right-click menu in pages</span>${flagSw("own_ctx")}</div>
           <small class="dim">Text boxes keep the usual menu, so you can fix spelling there. Hold Shift for the usual menu anywhere. For tabs opened after a change.</small>
-          <div class="row"><span>Video buttons: skip, speed, louder, loop</span>${flagSw("video_tools")}</div>
-          <small class="dim">Rest your mouse on a video and they show at its top left. Louder is missing on some sites, because it would make their sound stop. For tabs opened after a change.</small>
           <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>
           <small class="dim">Video sites like YouTube, Twitch, Netflix and Spotify always may. For another site, open it and use the shield. After you click something on a page, its videos may play.</small>
           <div class="row"><span>Picture-in-picture button</span>${flagSw("pip_button")}</div>
-          <div class="row"><span>PiP window opacity</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
-          <small class="dim">PiP opens the video in a small always-on-top Bumpyerion window (Alt+P or the PiP button; press again to close). It reopens the page there at the same time, so captions work with the site's own CC button. Move the mouse over it for see-through buttons. Opacity is applied by Windows and may take a second.</small>
-          <small class="dim">YouTube and Netflix open in the current tab by default; change any site in the sidebar sites panel (+ button). Ctrl+click or middle-click a sidebar icon to open it in a new tab. PiP: hover a video and press the PiP button, or press Alt+P (applies to pages opened after the change).</small></div>
+          <div class="row"><span>See-through mini player</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
+          <small class="dim">Shows the video in a small window that stays on top. Rest your mouse on a video and press the button, or press Alt+P; the same again closes it. Drag it from anywhere, pull an edge to change its size. The button is for tabs opened after a change.</small>
+          <small class="dim">YouTube and Netflix open in the current tab by default; change any site in the sidebar sites panel (+ button). Ctrl+click or middle-click a sidebar icon to open it in a new tab.</small></div>
         <div class="card"><h3>Privacy and security</h3>
           <div class="row"><span>Open privacy settings</span><button class="act" id="gopriv">Open</button></div></div>
         <div class="card"><h3>Address bar suggestions</h3>
@@ -1903,6 +1917,7 @@
     el.querySelectorAll("[data-sw=bmbar]").forEach(s => s.onclick = () => post({ cmd: "set", bookmarks_bar: se.bookmarks_bar === false }));
     el.querySelectorAll("[data-sw=habits]").forEach(s => s.onclick = () => post({ cmd: "set", habits: !se.habits }));
     el.querySelectorAll("[data-sw=mru_tabs]").forEach(s => s.onclick = () => post({ cmd: "set", mru_tabs: se.mru_tabs === false }));
+    el.querySelectorAll("[data-sw=hide_nags]").forEach(s => s.onclick = () => post({ cmd: "set", hide_nags: se.hide_nags === false }));
     el.querySelectorAll("[data-sw=cookie_banners]").forEach(s => s.onclick = () => post({ cmd: "set", cookie_banners: se.cookie_banners === false }));
     el.querySelectorAll("[data-sw=restore]").forEach(s => s.onclick = () => post({ cmd: "set", restore_tabs: !se.restore_tabs }));
     bindItems(el);
@@ -2509,7 +2524,7 @@
       const h = $("#hlist");
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
     },
-    ctxMenu,
+    ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {
       const it = (menu.sub || [])[i]; if (!it || !menu.open) return;

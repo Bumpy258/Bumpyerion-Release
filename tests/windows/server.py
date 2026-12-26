@@ -29,6 +29,30 @@ class H(http.server.BaseHTTPRequestHandler):
             top = {"in": box, "over": box.replace(t, "in-plain") + js, "page": player + js}[where] if key == "/video" else player + (js if where == "in" else "")
             b = ("<title>Video</title><body style='margin:0;background:#223'>" + top).replace("in-plain'" if where == "over" else "~", "over-" + trap + "'").replace("-T", "-" + t).encode()
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key in ("/nag", "/nagin"):
+            # Messages about the ad blocker: with a cross, in a box from another site, without a cross; and one about paying.
+            t = s.path.split("?")[1] if "?" in s.path else ""
+            say = "<h1>We noticed that ads aren't being displayed.</h1><p>Adjusting your ad blocking settings helps.</p>"
+            inner = {"cross": "<button aria-label=Close onclick=\"fetch('/closed');m.remove();p.style.filter='';document.body.style.overflow=''\">x</button>" + say, "hard": say, "pay": "<h1>Subscribe to continue reading</h1><p>Your ad blocker is on. From $1 per month.</p>",
+                     "box": "<iframe src='http://127.0.0.2:8098/nagin' style='width:100%;height:100%;border:0'></iframe>"}.get(t, "")
+            b = (("<body>" + say) if key == "/nagin" else "<title>Nag</title><body style='overflow:hidden;background:#fff'><div id=p style='filter:blur(9px)'><h1>The article</h1></div><div id=b style='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999'></div><div id=m style='position:fixed;left:20%;top:20%;width:60%;height:60%;background:#eee;z-index:1000'>" + inner + "</div><script>setInterval(function(){var o=document.elementFromPoint(innerWidth/2,innerHeight/2);if(document.readyState=='complete')fetch('/nag-" + t + "-'+(o&&(o.id=='m'||o.closest('#m')||o.id=='b')?'open':getComputedStyle(p).filter=='none'&&getComputedStyle(document.body).overflowY!='hidden'?'free':'stuck'))},1000)</script>").encode()
+            s.send_response(200); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key in ("/pip", "/pipbox", "/clip.webm"):
+            # A video with a time (it says every second where it is), in the page or in a box from another site.
+            if key == "/clip.webm":
+                import os
+                b = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "clip.webm"), "rb").read(); r = s.headers.get("Range"); n = len(b)
+                if r:
+                    at, _, to = r.split("=")[1].partition("-"); at = int(at); to = min(int(to or n - 1), n - 1); b = b[at:to + 1]
+                s.send_response(206 if r else 200); s.send_header("Content-Type", "video/webm"); s.send_header("Accept-Ranges", "bytes")
+                if r: s.send_header("Content-Range", f"bytes {at}-{to}/{n}")
+            else:
+                b = ("<title>Clip</title><body style='margin:0;background:#a00'><div style='transform:scale(1);opacity:.9'><video id=v loop src=/clip.webm style='position:absolute;left:20px;top:20px;width:480px;height:270px'></video></div><p style='position:fixed;left:20px;top:300px;visibility:visible'>Text</p><script>v.onclick=function(){v.paused?v.play():v.pause()};var where=window.__bumpMini?'mini':'tab';setInterval(function(){if(!v.paused)fetch('/at-'+where+'-'+Math.floor(v.currentTime))},1000)</script>"
+                     if key == "/pip" else "<title>Clip box</title><body style='margin:0;background:#a00'><iframe allow=autoplay src='http://127.0.0.2:8098/pip' style='position:absolute;left:0;top:0;width:520px;height:340px;border:0'></iframe>").encode()
+                s.send_response(200); s.send_header("Content-Type", "text/html")
+            s.send_header("Content-Length", str(len(b))); s.end_headers()
+            try: s.wfile.write(b)
+            except OSError: pass
         elif key == "/hop":
             s.send_response(302); s.send_header("Location","/refused"); s.send_header("Content-Length","0"); s.end_headers()
         elif key in ("/boxes", "/player", "/refused", "/gone", "/raw"):

@@ -17,6 +17,7 @@ mod alerts;
 mod control;
 mod habits;
 mod hello;
+mod pip;
 mod privacy;
 mod problems;
 mod proxy;
@@ -438,13 +439,12 @@ const JUNK_SCRIPT: &str = r#"
 })();
 "#;
 
-/// Runs in every page and every box in it: a small bar on videos (speed, louder, loop, skip) and no videos that
-/// start by themselves. Boxes only know the site in the address bar from `ancestorOrigins`.
+/// Runs in every page and every box in it: no videos that start by themselves. Boxes only know the site in the address bar from `ancestorOrigins`.
 const VIDEO_SCRIPT: &str = r#"
 (function () {
   if (window.__ferVid) return;
   try { Object.defineProperty(window, '__ferVid', { value: true }); } catch (e) { return; }
-  var TOOLS = __TOOLS__, AUTO = '__AUTO__', FREE = __FREE__;
+  var AUTO = '__AUTO__', FREE = __FREE__;
   var top_ = location.hostname;
   try { top_ = window.top.location.hostname; } catch (e) { try { var ao = location.ancestorOrigins; top_ = new URL(ao[ao.length - 1]).hostname; } catch (x) {} }
   top_ = top_.replace(/^www\./, '');
@@ -462,139 +462,16 @@ const VIDEO_SCRIPT: &str = r#"
       document.addEventListener(k, function (e) { if (e.target instanceof HTMLMediaElement && !e.target.paused && stop(e.target)) e.target.pause(); }, true);
     });
   }
-  if (!TOOLS) return;
-  var bar = null, cur = null, hide = 0, st = new WeakMap(), ctx = null, lab = {};
-  var of = function (v) { if (!st.has(v)) st.set(v, { rate: 1, gain: null, vol: 1 }); return st.get(v); };
-  var SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3], LOUD = [1, 1.5, 2, 3];
-  // Louder goes through the sound engine. Sound from another site would go silent there, for good, so not then.
-  var canLouder = function (v) {
-    if (of(v).gain) return true;
-    if (v.mediaKeys || v.srcObject || !v.currentSrc) return false;
-    if (v.crossOrigin !== null) return true;
-    try { var u = new URL(v.currentSrc); return u.protocol === 'blob:' || u.origin === location.origin; } catch (e) { return false; }
-  };
-  var louder = function (v) {
-    var s = of(v), next = LOUD[(LOUD.indexOf(s.vol) + 1) % LOUD.length];
-    if (!s.gain) {
-      ctx = ctx || new AudioContext(); s.gain = ctx.createGain();
-      ctx.createMediaElementSource(v).connect(s.gain); s.gain.connect(ctx.destination);
-    }
-    if (ctx.state === 'suspended') ctx.resume();
-    s.vol = next; s.gain.gain.value = next;
-  };
-  var skip = function (v, d) { v.currentTime = Math.max(0, Math.min(isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); };
-  var show = function () {
-    if (!cur) return; var s = of(cur), live = !isFinite(cur.duration) || /(^|\.)netflix\.com$/.test(location.hostname);
-    lab.rate.textContent = (Math.round(cur.playbackRate * 100) / 100) + 'x'; lab.vol.textContent = Math.round(s.vol * 100) + '%';
-    lab.vol.style.display = canLouder(cur) ? '' : 'none'; lab.back.style.display = lab.fwd.style.display = live ? 'none' : '';
-    lab.loop.style.color = cur.loop ? '#ff5c7a' : '#fff'; lab.loop.style.display = live ? 'none' : '';
-  };
-  var make = function () {
-    bar = document.createElement('div');
-    bar.style.cssText = 'all:initial;position:fixed;z-index:2147483647;display:none;gap:1px;padding:3px;border-radius:9px;background:rgba(20,20,28,.88);border:1px solid rgba(255,255,255,.25);';
-    var b = function (k, t, title, fn) {
-      var e = document.createElement('button'); lab[k] = e; e.type = 'button'; e.textContent = t; e.title = title;
-      e.style.cssText = 'all:initial;color:#fff;font:600 12px system-ui,sans-serif;padding:4px 7px;border-radius:6px;cursor:pointer;';
-      e.onmouseenter = function () { e.style.background = 'rgba(255,255,255,.18)'; }; e.onmouseleave = function () { e.style.background = ''; };
-      // The player under it must not see these clicks.
-      ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick'].forEach(function (n) { e.addEventListener(n, function (x) { x.stopPropagation(); }); });
-      e.addEventListener('click', function (x) { x.stopPropagation(); x.preventDefault(); if (cur) { try { fn(cur); } catch (err) {} show(); } });
-      bar.appendChild(e);
-    };
-    b('back', '\u221210', 'Back 10 seconds', function (v) { skip(v, -10); });
-    b('fwd', '+10', 'Forward 10 seconds', function (v) { skip(v, 10); });
-    b('rate', '1x', 'Faster. Right-click: slower', function (v) { speed(v, 1); });
-    lab.rate.addEventListener('contextmenu', function (x) { x.preventDefault(); x.stopPropagation(); if (cur) { speed(cur, -1); show(); } });
-    b('vol', '100%', 'Louder', louder);
-    b('loop', '\u21BB', 'Play it again and again', function (v) { v.loop = !v.loop; });
-  };
-  var speed = function (v, d) {
-    var i = 0; SPEEDS.forEach(function (x, n) { if (Math.abs(x - v.playbackRate) < Math.abs(SPEEDS[i] - v.playbackRate)) i = n; });
-    v.playbackRate = of(v).rate = SPEEDS[(i + d + SPEEDS.length) % SPEEDS.length];
-  };
-  // The next video in the same player keeps the speed.
-  document.addEventListener('loadeddata', function (e) { var v = e.target; if (v instanceof HTMLVideoElement && st.has(v) && of(v).rate !== 1) v.playbackRate = of(v).rate; }, true);
-  document.addEventListener('mousemove', function (e) {
-    if (bar && e.composedPath().indexOf(bar) >= 0) { clearTimeout(hide); return; }
-    var hit = null; [].forEach.call(document.getElementsByTagName('video'), function (v) {
-      var r = v.getBoundingClientRect(); if (r.width > 280 && r.height > 150 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) hit = v;
-    });
-    if (!hit) { if (bar) bar.style.display = 'none'; return; }
-    if (!bar) make();
-    cur = hit; var home = document.fullscreenElement && document.fullscreenElement !== hit ? document.fullscreenElement : document.body || document.documentElement;
-    if (bar.parentNode !== home) home.appendChild(bar);
-    var q = hit.getBoundingClientRect(); bar.style.left = Math.max(4, q.left + 10) + 'px'; bar.style.top = Math.max(4, q.top + 10) + 'px'; bar.style.display = 'flex'; show();
-    clearTimeout(hide); hide = setTimeout(function () { bar.style.display = 'none'; }, 2500);
-  }, true);
 })();
 "#;
 /// Sites made for watching or listening: they may start by themselves.
 const PLAYERS: [&str; 16] = ["youtube.com", "music.youtube.com", "twitch.tv", "netflix.com", "disneyplus.com", "primevideo.com", "hulu.com", "max.com", "crunchyroll.com", "spotify.com", "soundcloud.com", "tiktok.com", "kick.com", "vimeo.com", "paramountplus.com", "plex.tv"];
 
-/// Runs inside Bumpyerion's mini player window: shows only the video (or the whole YouTube/Twitch
-/// player, so captions and controls stay), resumes at the same time, and adds an opacity bar.
-const PIP_SCRIPT: &str = r#"
-(function () {
-  var T = __T__, PAUSED = __PAUSED__, host = location.hostname, seeked = false, bar = null, hideT = 0;
-  var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
-  var vis = function (el, on) { if (el) el.style.setProperty('visibility', on ? 'visible' : 'hidden', on ? 'important' : ''); };
-  var biggest = function () {
-    var best = null, area = 0;
-    [].slice.call(document.querySelectorAll('video')).forEach(function (v) {
-      var r = v.getBoundingClientRect(), a = r.width * r.height;
-      if (a >= area) { best = v; area = a; }
-    });
-    return best;
-  };
-  var isYT = /(^|\.)youtube\.com$/.test(host), isTw = /(^|\.)twitch\.tv$/.test(host);
-  var apply = function () {
-    var v = biggest();
-    if (!v || !document.documentElement) return;
-    var el = (isYT && document.querySelector('#movie_player')) || (isTw && document.querySelector('.video-player')) || v;
-    var de = document.documentElement;
-    de.style.setProperty('visibility', 'hidden');
-    de.style.setProperty('overflow', 'hidden', 'important');
-    if (document.body) { document.body.style.setProperty('overflow', 'hidden', 'important'); document.body.style.setProperty('background', '#000', 'important'); }
-    de.style.setProperty('background', '#000', 'important');
-    var st = el.style;
-    ['position:fixed', 'top:0', 'left:0', 'width:100vw', 'height:100vh', 'max-width:none', 'max-height:none', 'margin:0', 'z-index:2147483000', 'background:#000', 'visibility:visible'].forEach(function (p) {
-      var a = p.split(':'); st.setProperty(a[0], a[1], 'important');
-    });
-    if (el === v) { v.style.setProperty('object-fit', 'contain', 'important'); v.controls = true; }
-    if (!seeked && v.readyState > 0) {
-      seeked = true;
-      try { if (!isYT && T > 1) v.currentTime = T; } catch (e) {}
-      if (!PAUSED) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
-    }
-    if (!bar || !bar.isConnected) mkBar();
-  };
-  var mkBar = function () {
-    bar = document.createElement('div');
-    bar.style.cssText = 'position:fixed;top:6px;right:6px;display:flex;gap:4px;z-index:2147483647;opacity:0;transition:opacity .15s;font:12px sans-serif;';
-    bar.style.setProperty('visibility', 'visible', 'important');
-    var mk = function (t, title, fn) {
-      var b = document.createElement('button'); b.textContent = t; b.title = title; b.onclick = fn;
-      b.style.cssText = 'background:#000c;color:#fff;border:1px solid #fff5;border-radius:6px;padding:3px 8px;cursor:pointer;';
-      bar.appendChild(b);
-    };
-    [100, 75, 50, 30].forEach(function (p) { mk(p + '%', 'See-through ' + p + '%', function () { send({ k: 'pip_opacity', v: p / 100 }); }); });
-    mk('\u2715', 'Close', function () { send({ k: 'pip_close' }); });
-    (document.body || document.documentElement).appendChild(bar);
-  };
-  document.addEventListener('mousemove', function () {
-    if (!bar) return; bar.style.opacity = '1'; clearTimeout(hideT);
-    hideT = setTimeout(function () { if (bar) bar.style.opacity = '0'; }, 2200);
-  }, true);
-  setInterval(apply, 700);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') send({ k: 'pip_close' }); }, true);
-})();
-"#;
-
 const TAB_SCRIPT: &str = r#"
 (function () {
   if (window.top !== window) return;
   var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
-  var CFG = { gpc: __GPC__, popups: __POPUPS__, pip: __PIP__, side: __SIDE__, pipcustom: __PIPCUSTOM__, pipcc: __PIPCC__, pipsz: __PIPSZ__, pipop: __PIPOP__, pwgen: __PWGEN__, steam: __STEAM__, ctx: __CTX__ };
+  var CFG = { gpc: __GPC__, popups: __POPUPS__, side: __SIDE__, pwgen: __PWGEN__, steam: __STEAM__, ctx: __CTX__ };
   window.__ferKeys = __KEYS__;
   // Dark look for this page (invert, keeping pictures and video natural).
   window.__ferDark = function (on) {
@@ -758,91 +635,6 @@ const TAB_SCRIPT: &str = r#"
       if (/^https?:/.test(f.src) && boxAsked.get(f) !== f.src) { boxAsked.set(f, f.src); send({ k: 'box', url: f.src }); }
     });
   }, 700);
-  // Picture-in-picture: a small button over videos, and Alt+P.
-  var bestVideo = function () {
-    var best = null, bestScore = 0;
-    [].slice.call(document.querySelectorAll('video')).forEach(function (v) {
-      var r = v.getBoundingClientRect();
-      var w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
-      var h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
-      var score = w * h * (v.paused ? 0.5 : 1);
-      if (score > bestScore) { best = v; bestScore = score; }
-    });
-    return best;
-  };
-  var pipWin = null;
-  var nativePip = function (v) {
-    try { if (v && document.pictureInPictureEnabled && !v.disablePictureInPicture) v.requestPictureInPicture().catch(function () {}); } catch (e) {}
-  };
-  // Bumpyerion's own PiP window: a copy of the video plus captions copied from the page, and window opacity.
-  var openDocPip = async function (v) {
-    var stream = v.captureStream();
-    var vw = v.videoWidth || 640, vh = v.videoHeight || 360;
-    var pw = await window.documentPictureInPicture.requestWindow({ width: 480, height: Math.max(220, Math.round(480 * vh / vw)) });
-    pipWin = pw;
-    var d = pw.document; d.title = 'Bumpyerion PiP';
-    var st = d.createElement('style');
-    st.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}' +
-      'video{width:100%;height:100%;object-fit:contain;background:#000}' +
-      '#cap{position:absolute;left:4%;right:4%;bottom:14px;text-align:center;pointer-events:none}' +
-      '#cap span{display:inline-block;background:rgba(0,0,0,.72);color:#fff;padding:3px 10px;border-radius:6px;line-height:1.35;white-space:pre-line}' +
-      '#bar{position:absolute;left:0;right:0;top:0;display:flex;gap:6px;padding:6px;background:linear-gradient(#000c,#0000);opacity:0;transition:opacity .15s}' +
-      'body:hover #bar{opacity:1}' +
-      '#bar button{background:#222c;color:#fff;border:1px solid #fff4;border-radius:6px;padding:3px 9px;cursor:pointer;font-size:12px}' +
-      '#bar button.on{background:#fff;color:#000}.sp{flex:1}';
-    d.head.appendChild(st);
-    var pv = d.createElement('video'); pv.autoplay = true; pv.muted = true; pv.playsInline = true; pv.srcObject = stream;
-    var cap = d.createElement('div'); cap.id = 'cap';
-    var capText = d.createElement('span'); capText.style.display = 'none'; cap.appendChild(capText);
-    var bar = d.createElement('div'); bar.id = 'bar';
-    var ccOn = !!CFG.pipcc, ccSize = CFG.pipsz || 2, op = CFG.pipop || 1, tried = false, opBtns = [];
-    var btn = function (t, title, fn) { var b = d.createElement('button'); b.textContent = t; b.title = title; b.onclick = fn; bar.appendChild(b); return b; };
-    var save = function () { send({ k: 'pip_pref', cc: ccOn, size: ccSize, opacity: op }); };
-    var sizeIt = function () { cap.style.fontSize = [0, 3.2, 4.4, 5.8][ccSize] + 'vw'; };
-    var mark = function () { opBtns.forEach(function (o) { o[1].classList.toggle('on', Math.abs(o[0] / 100 - op) < 0.01); }); };
-    btn('\u23EF', 'Play / pause', function () { if (v.paused) v.play(); else v.pause(); });
-    var ccB = btn('CC', 'Captions on / off', function () { ccOn = !ccOn; ccB.classList.toggle('on', ccOn); poll(); save(); });
-    ccB.classList.toggle('on', ccOn);
-    btn('A-', 'Smaller captions', function () { ccSize = Math.max(1, ccSize - 1); sizeIt(); save(); });
-    btn('A+', 'Larger captions', function () { ccSize = Math.min(3, ccSize + 1); sizeIt(); save(); });
-    var sp = d.createElement('span'); sp.className = 'sp'; bar.appendChild(sp);
-    [100, 75, 50, 30].forEach(function (p) {
-      var b = btn(p + '%', 'Window opacity ' + p + '%', function () { op = p / 100; send({ k: 'pip_opacity', v: op }); mark(); save(); });
-      opBtns.push([p, b]);
-    });
-    d.body.appendChild(pv); d.body.appendChild(cap); d.body.appendChild(bar);
-    sizeIt(); mark();
-    var readCaps = function () {
-      var segs = document.querySelectorAll('.ytp-caption-segment');
-      if (segs.length) return [].map.call(segs, function (s) { return s.textContent; }).join(' ');
-      var ts = [], tr = v.textTracks || [];
-      for (var i = 0; i < tr.length; i++) if (tr[i].kind === 'captions' || tr[i].kind === 'subtitles') ts.push(tr[i]);
-      var act = ts.filter(function (k) { return k.mode !== 'disabled'; });
-      if (!act.length && ts.length && !tried) { tried = true; ts[0].mode = 'hidden'; act = [ts[0]]; }
-      var out = '';
-      act.forEach(function (k) {
-        if (!out && k.activeCues && k.activeCues.length) out = [].map.call(k.activeCues, function (c) { return String(c.text || '').replace(/<[^>]+>/g, ''); }).join('\n');
-      });
-      return out;
-    };
-    var poll = function () {
-      var t = ccOn ? readCaps() : '';
-      capText.textContent = t; capText.style.display = t ? 'inline-block' : 'none';
-    };
-    var timer = setInterval(poll, 300);
-    var closeIt = function () { try { pw.close(); } catch (e) {} };
-    window.addEventListener('pagehide', closeIt);
-    pw.addEventListener('pagehide', function () {
-      clearInterval(timer); pipWin = null; window.removeEventListener('pagehide', closeIt); try { pv.srcObject = null; } catch (e) {}
-    });
-    if (op < 1) setTimeout(function () { send({ k: 'pip_opacity', v: op }); }, 500);
-  };
-  var togglePip = function (v) {
-    try {
-      v = v || bestVideo();
-      send({ k: 'pip_open', url: location.href, t: v ? (v.currentTime || 0) : 0, paused: v ? !!v.paused : false });
-    } catch (e) {}
-  };
   // Hide cookie consent banners (optional, Settings).
   if (__COOKIES__) {
     var BAN = ['#onetrust-consent-sdk', '#onetrust-banner-sdk', '#CybotCookiebotDialog', '#CybotCookiebotDialogBodyUnderlay', '.fc-consent-root', '#didomi-host', '#didomi-popup', '.didomi-popup-backdrop', '#usercentrics-root', '#cookie-law-info-bar', '.cli-modal-backdrop', '.cc-window', '.cc-banner', '#qc-cmp2-container', '[id^="sp_message_container"]', '.osano-cm-window', '.osano-cm-dialog', '.cky-consent-container', '.cky-overlay', '#cmpbox', '#cmpwrapper', '.truste_overlay', '.truste_box_overlay', '#truste-consent-track', '#cookiebanner', '#cookie-banner', '#cookie-notice', '#cookieNotice', '.cookie-banner', '.cookie-notice', '#gdpr-cookie-message', '.gdpr-cookie-notice', '#cookie-consent', '.cookie-consent', '#consent-banner', '.consent-banner', '#CookieConsent', '#cookieconsent', '#tarteaucitronRoot', '#hs-eu-cookie-confirmation', '#iubenda-cs-banner', '.iubenda-cs-container', '#cmp-container-id', '.ot-sdk-container', '#onetrust-pc-sdk', '.evidon-banner', '#_evidon_banner'];
@@ -972,42 +764,6 @@ const TAB_SCRIPT: &str = r#"
     document.addEventListener('DOMContentLoaded', mkGrip); window.addEventListener('load', mkGrip);
     setInterval(mkGrip, 1000);
   }
-  if (CFG.pip && document.pictureInPictureEnabled !== false) {
-    var pipBtn = null, pipVideo = null, pipTimer = null;
-    var ensureBtn = function () {
-      if (pipBtn) return pipBtn;
-      pipBtn = document.createElement('div');
-      pipBtn.textContent = 'PiP';
-      pipBtn.title = 'Picture-in-picture (Alt+P)';
-      pipBtn.style.cssText = 'position:fixed;z-index:2147483647;display:none;padding:5px 10px;border-radius:8px;' +
-        'background:rgba(20,20,28,.88);color:#fff;font:600 12px system-ui,sans-serif;cursor:pointer;' +
-        'border:1px solid rgba(255,255,255,.3);user-select:none;';
-      pipBtn.addEventListener('click', function (e) {
-        e.preventDefault(); e.stopPropagation(); togglePip(pipVideo); pipBtn.style.display = 'none';
-      }, true);
-      (document.body || document.documentElement).appendChild(pipBtn);
-      return pipBtn;
-    };
-    document.addEventListener('mousemove', function (e) {
-      if (!document.body) return;
-      var vs = document.querySelectorAll('video'), hit = null;
-      for (var i = 0; i < vs.length; i++) {
-        var r = vs[i].getBoundingClientRect();
-        if (r.width > 200 && r.height > 120 && e.clientX >= r.left && e.clientX <= r.right &&
-            e.clientY >= r.top && e.clientY <= r.bottom) { hit = vs[i]; break; }
-      }
-      var b = ensureBtn();
-      if (hit && !hit.disablePictureInPicture) {
-        pipVideo = hit;
-        var r2 = hit.getBoundingClientRect();
-        b.style.left = Math.max(4, Math.min(innerWidth - 70, r2.right - 70)) + 'px';
-        b.style.top = Math.max(4, r2.top + 10) + 'px';
-        b.style.display = 'block';
-        clearTimeout(pipTimer);
-        pipTimer = setTimeout(function () { b.style.display = 'none'; }, 2500);
-      } else if (e.target !== b) { b.style.display = 'none'; }
-    }, true);
-  }
   window.addEventListener("keydown", function (e) {
     var k = null, c = e.ctrlKey || e.metaKey;
     var combo = (c ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + (e.shiftKey ? 'shift+' : '') + String(e.key || '').toLowerCase();
@@ -1017,9 +773,6 @@ const TAB_SCRIPT: &str = r#"
     }
     if (e.altKey && !c && !e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); e.stopPropagation(); send({ k: 'reader' }); return; }
     if (e.altKey && !c && !e.shiftKey && e.key.toLowerCase() === 'd') { e.preventDefault(); e.stopPropagation(); send({ k: 'dark' }); return; }
-    if (CFG.pip && e.altKey && !c && !e.shiftKey && e.key.toLowerCase() === "p") {
-      e.preventDefault(); e.stopPropagation(); togglePip(); return;
-    }
     if (c && !e.shiftKey && !e.altKey) {
       switch (e.key.toLowerCase()) {
         case "t": k = "newtab"; break;
@@ -1260,6 +1013,8 @@ enum UserEvent {
     /// Windows: a box inside a page did not load ("refused" or "down").
     #[cfg_attr(not(windows), allow(dead_code))]
     BoxFailed(u32, String, String, &'static str),
+    /// The pages before or after the one a tab shows.
+    NavList(u32, Vec<Value>),
     /// A tab asked to open a new window (target=_blank / window.open).
     OpenUrl(u32, String),
     /// A download started: (source url, destination path).
@@ -1321,7 +1076,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1805,6 +1560,8 @@ struct App {
     play: habits::Play,
     /// The break reminder: its text and the seconds it stays.
     nudge: Option<(String, u32)>,
+    /// The tab whose video is in the mini player: it must not go to sleep.
+    pip_tab: Option<u32>,
     nudge_view: Option<Ghost>,
     drop_on: u32,
     closing: Vec<u32>,
@@ -2822,12 +2579,7 @@ impl App {
         TAB_SCRIPT
             .replace("__GPC__", b(self.settings.gpc))
             .replace("__POPUPS__", b(self.settings.block_popups))
-            .replace("__PIP__", b(self.settings.pip_button))
             .replace("__SIDE__", b(side))
-            .replace("__PIPCUSTOM__", b(self.settings.pip_window))
-            .replace("__PIPCC__", b(self.settings.pip_cc))
-            .replace("__PIPSZ__", &self.settings.pip_cc_size.clamp(1, 3).to_string())
-            .replace("__PIPOP__", &format!("{:.2}", self.settings.pip_opacity.clamp(0.3, 1.0)))
             .replace("__CTX__", b(self.settings.own_ctx))
             .replace("__STEAM__", b(self.settings.steam_tools))
             .replace("__PWGEN__", b(self.settings.pw_offer))
@@ -2876,7 +2628,7 @@ impl App {
         let mut free: Vec<&str> = PLAYERS.to_vec();
         free.extend(self.settings.site_prefs.iter().filter(|(_, p)| p.play_ok).map(|(h, _)| h.as_str()));
         let auto = if ["all", "none"].contains(&self.settings.autoplay.as_str()) { self.settings.autoplay.as_str() } else { "sound" };
-        VIDEO_SCRIPT.replace("__TOOLS__", if self.settings.video_tools { "true" } else { "false" }).replace("__AUTO__", auto).replace("__FREE__", &serde_json::json!(free).to_string())
+        VIDEO_SCRIPT.replace("__AUTO__", auto).replace("__FREE__", &serde_json::json!(free).to_string())
     }
 
     fn keys_json(&self) -> String {
@@ -2909,6 +2661,8 @@ impl App {
             .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
             .with_initialization_script_for_main_only(if self.settings.block_popups && !is_side(id) { self.junk_script() } else { String::new() }, false)
             .with_initialization_script_for_main_only(self.video_script(), false)
+            .with_initialization_script_for_main_only(if self.settings.pip_button { pip::BUTTON_JS } else { "" }, false)
+            .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
             .with_navigation_handler(move |u: String| {
@@ -3231,7 +2985,7 @@ impl App {
         let victim = self
             .tabs
             .iter()
-            .filter(|t| !t.hibernated() && !t.private && !t.audible && !self.keeps_awake(&t.url) && Some(t.id) != self.active && Some(t.id) != self.split)
+            .filter(|t| !t.hibernated() && !t.private && !t.audible && !self.keeps_awake(&t.url) && Some(t.id) != self.pip_tab && Some(t.id) != self.active && Some(t.id) != self.split)
             .min_by_key(|t| t.last_active)
             .map(|t| t.id);
         match victim {
@@ -4430,34 +4184,85 @@ impl App {
         }
     }
 
-    /// Make Bumpyerion's PiP window see-through (Windows only; done with a short PowerShell step
-    /// that finds the window by its title).
-    fn set_pip_opacity(&self, v: f64) {
+    // ---- mini player --------------------------------------------------------
+
+    fn pip_start(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>, id: u32, m: &Value) -> Option<pip::Pip> {
+        let page = m["url"].as_str().unwrap_or("");
+        let url = pip::page(page, m["t"].as_f64().unwrap_or(0.0))?;
+        let near = self.window.outer_position().map_or((0, 0), |p| (p.x + 100, p.y + 100));
+        let r = pip::first_place(self.settings.pip_place.as_ref(), self.window.scale_factor(), near, work_area).unwrap_or((60, 60, 480, 270));
+        let b = WindowBuilder::new()
+            .with_title("Bumpyerion PiP")
+            .with_decorations(false)
+            .with_maximizable(false)
+            .with_background_color((0, 0, 0, 255))
+            .with_inner_size(tao::dpi::PhysicalSize::new(r.2, r.3))
+            .with_min_inner_size(LogicalSize::new(240.0, 100.0))
+            .with_position(tao::dpi::PhysicalPosition::new(r.0, r.1))
+            .with_always_on_top(true);
         #[cfg(windows)]
-        {
-            let alpha = (v * 255.0).round().clamp(60.0, 255.0) as u32;
-            let script = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class FerWin { \
-                [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); \
-                [DllImport(\"user32.dll\")] public static extern int GetWindowLong(IntPtr h, int i); \
-                [DllImport(\"user32.dll\")] public static extern int SetWindowLong(IntPtr h, int i, int v); \
-                [DllImport(\"user32.dll\")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint k, byte a, uint f); }'; \
-                $h = [IntPtr]::Zero; \
-                for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) { $h = [FerWin]::FindWindow($null, 'Bumpyerion PiP'); if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 } } \
-                if ($h -ne [IntPtr]::Zero) { $s = [FerWin]::GetWindowLong($h, -20); [void][FerWin]::SetWindowLong($h, -20, $s -bor 0x80000); [void][FerWin]::SetLayeredWindowAttributes($h, 0, __A__, 2) }"
-                .replace("__A__", &alpha.to_string());
-            let encoded = store::ps_encoded(&script);
-            std::thread::spawn(move || {
-                use std::os::windows::process::CommandExt;
-                let _ = std::process::Command::new("powershell")
-                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()])
-                    .creation_flags(0x0800_0000)
-                    .status();
+        let b = tao::platform::windows::WindowBuilderExtWindows::with_skip_taskbar(b, true);
+        #[cfg(target_os = "linux")]
+        let b = tao::platform::unix::WindowBuilderExtUnix::with_skip_taskbar(b, true);
+        let win = b.build(target).ok()?;
+        let ev = self.events.clone();
+        let b = new_view(self.ext)
+            .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
+            .with_incognito(self.tabs.iter().any(|t| t.id == id && t.private))
+            .with_background_color((0, 0, 0, 255))
+            .with_url(&url)
+            .with_initialization_script_for_main_only(pip::script(m, self.settings.pip_opacity), false)
+            .with_new_window_req_handler(|_u, _f| NewWindowResponse::Deny)
+            .with_ipc_handler(move |req| {
+                let _ = ev.send_event(UserEvent::PipMsg(req.body().to_string()));
             });
+        #[cfg(not(target_os = "linux"))]
+        let view = b.build(&win).ok()?;
+        #[cfg(target_os = "linux")]
+        let view = {
+            use tao::platform::unix::WindowExtUnix;
+            use wry::WebViewBuilderExtUnix;
+            b.build_gtk(win.default_vbox()?).ok()?
+        };
+        // Stop the video in the tab, so the sound isn't doubled.
+        self.pip_tell(id, serde_json::json!({ "pause": 1 }));
+        self.pip_tab = Some(id);
+        let p = pip::Pip::new(win, view, id, page.to_string());
+        p.square();
+        if self.settings.pip_opacity < 1.0 {
+            p.see_through(self.settings.pip_opacity);
         }
-        #[cfg(not(windows))]
-        {
-            let _ = v;
+        Some(p)
+    }
+
+    fn pip_tell(&self, id: u32, what: Value) {
+        let v = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()).or_else(|| self.side_by_id(id).map(|s| &s.view));
+        if let Some(v) = v {
+            let _ = v.evaluate_script(&format!("window.__bumpPip&&window.__bumpPip({what})"));
         }
+    }
+
+    /// The mini player goes away and the video in the tab goes on from there. `show`: also go to that tab.
+    fn pip_end(&mut self, p: Option<pip::Pip>, show: bool) {
+        let Some(p) = p else { return };
+        self.pip_tab = None;
+        p.win.set_visible(false);
+        let Some(w) = self.window_of(p.tab) else {
+            if show {
+                self.new_tab(&p.url);
+                self.window.set_focus();
+            }
+            return;
+        };
+        self.enter(w);
+        if show {
+            if self.tabs.iter().any(|t| t.id == p.tab) && self.active != Some(p.tab) {
+                self.activate(p.tab);
+            }
+            self.window.set_minimized(false);
+            self.window.set_focus();
+        }
+        self.pip_tell(p.tab, serde_json::json!({ "back": 1, "t": p.at.0, "play": p.at.1 }));
     }
 
     // ---- side panel --------------------------------------------------------
@@ -5312,29 +5117,6 @@ impl App {
             let _ = self.events.send_event(UserEvent::Pip(id, raw.to_string()));
             return;
         }
-        if k == "pip_pref" {
-            if let Some(b) = msg["cc"].as_bool() {
-                self.settings.pip_cc = b;
-            }
-            if let Some(n) = msg["size"].as_u64() {
-                self.settings.pip_cc_size = n.clamp(1, 3) as u8;
-            }
-            if let Some(o) = msg["opacity"].as_f64() {
-                if o.is_finite() {
-                    self.settings.pip_opacity = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
-                }
-            }
-            self.settings.save();
-            return;
-        }
-        if k == "pip_opacity" {
-            if let Some(o) = msg["v"].as_f64() {
-                if o.is_finite() {
-                    self.set_pip_opacity(o.clamp(0.3, 1.0));
-                }
-            }
-            return;
-        }
         if k == "mem" {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                 t.mem = msg["mb"].as_u64().unwrap_or(0).min(65_536);
@@ -5550,6 +5332,16 @@ impl App {
             }
             "navigate" => self.navigate(msg["text"].as_str().unwrap_or("")),
             "shortcut" => self.handle_shortcut(msg["k"].as_str().unwrap_or("")),
+            "nav_list" => {
+                if let (Some(id), Some(v)) = (self.active, self.active_view()) {
+                    nav_list(v, id, if msg["dir"].as_i64() == Some(1) { 1 } else { -1 }, self.events.clone());
+                }
+            }
+            "nav_go" => {
+                if let (Some(n), Some(v)) = (msg["n"].as_i64().filter(|n| *n != 0 && n.abs() <= 10), self.active_view()) {
+                    let _ = v.evaluate_script(&format!("history.go({n})"));
+                }
+            }
             "reload" => self.run_action("reload"),
             "find" => self.find_in_page(
                 msg["text"].as_str().unwrap_or(""),
@@ -6683,6 +6475,9 @@ impl App {
                 if let Some(v) = msg["big_blocklist"].as_bool() {
                     s.big_blocklist = v;
                 }
+                if let Some(v) = msg["hide_nags"].as_bool() {
+                    s.hide_nags = v;
+                }
                 if let Some(v) = msg["cookie_banners"].as_bool() {
                     s.cookie_banners = v;
                 }
@@ -6797,15 +6592,6 @@ impl App {
                 if let Some(v) = msg["clear_on_exit"].as_bool() {
                     s.clear_on_exit = v;
                 }
-                if let Some(v) = msg["pip_window"].as_bool() {
-                    s.pip_window = v;
-                }
-                if let Some(v) = msg["pip_cc"].as_bool() {
-                    s.pip_cc = v;
-                }
-                if let Some(n) = msg["pip_cc_size"].as_u64() {
-                    s.pip_cc_size = n.clamp(1, 3) as u8;
-                }
                 if let Some(o) = msg["pip_opacity"].as_f64() {
                     if o.is_finite() {
                         s.pip_opacity = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
@@ -6816,9 +6602,6 @@ impl App {
                 }
                 if let Some(v) = msg["own_ctx"].as_bool() {
                     s.own_ctx = v;
-                }
-                if let Some(v) = msg["video_tools"].as_bool() {
-                    s.video_tools = v;
                 }
                 if let Some(v) = msg["autoplay"].as_str().filter(|v| ["all", "sound", "none"].contains(v)) {
                     s.autoplay = v.into();
@@ -7512,6 +7295,49 @@ fn can_go(v: &WebView) -> (bool, bool) {
 fn can_go(_v: &WebView) -> (bool, bool) {
     (true, true)
 }
+
+/// The pages before and after this one: (steps from here, title, address), nearest first.
+fn near(all: &[(String, String)], at: usize, dir: i64) -> Vec<Value> {
+    (1..=10i64)
+        .filter_map(|n| {
+            let (title, url) = all.get(usize::try_from(at as i64 + n * dir).ok()?)?;
+            // Bumpyerion's own pages are kept as their whole text.
+            let web = url.starts_with("http://") || url.starts_with("https://");
+            Some(serde_json::json!({ "n": n * dir, "title": title.chars().take(120).collect::<String>(), "url": if web { url.as_str() } else { "" } }))
+        })
+        .collect()
+}
+
+/// Ask the engine for the list behind Back and Forward; it comes as `UserEvent::NavList`.
+#[cfg(windows)]
+fn nav_list(v: &WebView, id: u32, dir: i64, ev: Events) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
+    use wry::WebViewExtWindows;
+    let done = Done::create(Box::new(move |_, json| {
+        let j: Value = serde_json::from_str(&json).unwrap_or_default();
+        let s = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
+        let all: Vec<_> = j["entries"].as_array().into_iter().flatten().map(|e| (s(e, "title"), s(e, "url"))).collect();
+        let _ = ev.send_event(UserEvent::NavList(id, near(&all, j["currentIndex"].as_u64().unwrap_or(0) as usize, dir)));
+        Ok(())
+    }));
+    let _ = unsafe { v.webview().CallDevToolsProtocolMethod(windows_core::w!("Page.getNavigationHistory"), windows_core::w!("{}"), &done) };
+}
+
+#[cfg(target_os = "linux")]
+fn nav_list(v: &WebView, id: u32, dir: i64, ev: Events) {
+    use webkit2gtk::{BackForwardListExt, BackForwardListItemExt, WebViewExt};
+    let Some(l) = wry::WebViewExtUnix::webview(v).back_forward_list() else { return };
+    let mut all = vec![(String::new(), String::new())];
+    for n in 1..=10 {
+        let Some(i) = l.nth_item(n * dir as i32) else { break };
+        all.push((i.title().map(|t| t.to_string()).unwrap_or_default(), i.uri().map(|t| t.to_string()).unwrap_or_default()));
+    }
+    let list = near(&all, 0, 1).into_iter().map(|mut x| { x["n"] = (x["n"].as_i64().unwrap_or(0) * dir).into(); x }).collect();
+    let _ = ev.send_event(UserEvent::NavList(id, list));
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn nav_list(_v: &WebView, _id: u32, _dir: i64, _ev: Events) {}
 
 /// Cut, copy or paste in a page, with the engine's own command.
 #[cfg(windows)]
@@ -8416,6 +8242,7 @@ fn main() -> wry::Result<()> {
         playing: None,
         play: store::load_json("play.json"),
         nudge: None,
+        pip_tab: None,
         nudge_view: None,
         drop_on: 0,
         closing: Vec::new(),
@@ -8437,14 +8264,14 @@ fn main() -> wry::Result<()> {
     if !launch_url.is_empty() {
         let _ = app.events.send_event(UserEvent::External(launch_url.clone()));
     }
-    let mut pip: Option<(Window, WebView)> = None;
+    let mut pip: Option<pip::Pip> = None;
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
-                if pip.as_ref().map_or(false, |p| p.0.id() == window_id) =>
+                if pip.as_ref().map_or(false, |p| p.win.id() == window_id) =>
             {
-                pip = None;
+                app.pip_end(pip.take(), false);
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
                 let Some(w) = app.window_by_id(window_id) else { return };
@@ -8546,69 +8373,46 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Pip(id, raw) => {
                     if pip.is_some() {
-                        pip = None; // the same button closes it
+                        app.pip_end(pip.take(), false); // the same button closes it
                     } else if let Ok(m) = serde_json::from_str::<Value>(&raw) {
-                        let page = m["url"].as_str().unwrap_or("").to_string();
-                        let t = m["t"].as_f64().unwrap_or(0.0).max(0.0);
-                        let paused = m["paused"].as_bool().unwrap_or(false);
-                        if page.starts_with("http://") || page.starts_with("https://") {
-                            let host = page.split('/').nth(2).unwrap_or("").to_lowercase();
-                            let url = if host.ends_with("youtube.com") && !page.contains("/shorts/") {
-                                let base = page.split('#').next().unwrap_or(&page);
-                                let sep = if base.contains('?') { '&' } else { '?' };
-                                format!("{}{}t={}s", base, sep, t.floor() as u64)
-                            } else {
-                                page.clone()
-                            };
-                            let ev = app.events.clone();
-                            let script = PIP_SCRIPT
-                                .replace("__T__", &format!("{:.1}", t))
-                                .replace("__PAUSED__", if paused { "true" } else { "false" });
-                            let win = WindowBuilder::new()
-                                .with_title("Bumpyerion PiP")
-                                .with_inner_size(LogicalSize::new(480.0, 270.0))
-                                .with_min_inner_size(LogicalSize::new(200.0, 120.0))
-                                .with_always_on_top(true)
-                                .build(target);
-                            if let Ok(win) = win {
-                                let wv = new_view(app.ext)
-                                    .with_proxy_config(ProxyConfig::Http(ProxyEndpoint {
-                                        host: "127.0.0.1".into(),
-                                        port: app.proxy_port.to_string(),
-                                    }))
-                                    .with_url(&url)
-                                    .with_initialization_script_for_main_only(script, true)
-                                    .with_new_window_req_handler(|_u, _f| NewWindowResponse::Deny)
-                                    .with_ipc_handler(move |req| {
-                                        let _ = ev.send_event(UserEvent::PipMsg(req.body().to_string()));
-                                    })
-                                    .build(&win);
-                                if let Ok(wv) = wv {
-                                    // Stop the original video so the sound isn't doubled.
-                                    if let Some(v) = app.tabs.iter().find(|x| x.id == id).and_then(|x| x.view.as_ref()) {
-                                        let _ = v.evaluate_script("document.querySelectorAll('video').forEach(function(v){try{v.pause()}catch(e){}})");
-                                    }
-                                    app.set_pip_opacity(app.settings.pip_opacity.clamp(0.3, 1.0));
-                                    pip = Some((win, wv));
-                                }
-                            }
-                        }
+                        pip = app.pip_start(target, id, &m);
                     }
                 }
                 UserEvent::PipMsg(raw) => {
-                    if let Ok(m) = serde_json::from_str::<Value>(&raw) {
-                        match m["k"].as_str() {
-                            Some("pip_close") => pip = None,
-                            Some("pip_opacity") => {
-                                if let Some(o) = m["v"].as_f64().filter(|o| o.is_finite()) {
-                                    let o = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
-                                    app.settings.pip_opacity = o;
-                                    app.settings.save();
-                                    app.set_pip_opacity(o);
-                                }
+                    let (Some(p), Ok(m)) = (&mut pip, serde_json::from_str::<Value>(&raw)) else { return };
+                    let mut place = None;
+                    match m["k"].as_str() {
+                        Some("pip_close") => app.pip_end(pip.take(), false),
+                        Some("pip_tab") => app.pip_end(pip.take(), true),
+                        Some("pip_at") => p.at = (m["t"].as_f64().unwrap_or(-1.0), m["play"] == true),
+                        Some("pip_ratio") => place = p.shape(m["r"].as_f64().unwrap_or(0.0), work_area),
+                        // Already let go: the window would stick to the mouse.
+                        Some(k @ ("pip_drag" | "pip_size")) if pip::held() => {
+                            if k == "pip_drag" { p.drag() } else { p.resize(m["d"].as_str().unwrap_or("")) }
+                            // Windows does not say when it is over. Linux: the page sees the mouse again.
+                            #[cfg(windows)]
+                            {
+                                let ev = app.events.clone();
+                                std::thread::spawn(move || {
+                                    while pip::held() { std::thread::sleep(Duration::from_millis(30)); }
+                                    std::thread::sleep(Duration::from_millis(60));
+                                    let _ = ev.send_event(UserEvent::PipMsg(r#"{"k":"pip_drop"}"#.into()));
+                                });
                             }
-                            _ => {}
                         }
+                        Some("pip_drop") if cfg!(not(windows)) || !pip::held() => place = p.drop(work_area),
+                        Some("pip_opacity") => {
+                            if let Some(o) = m["v"].as_f64().filter(|o| o.is_finite()) {
+                                app.settings.pip_opacity = (o.clamp(0.3, 1.0) * 100.0).round() / 100.0;
+                                app.settings.save();
+                                p.see_through(o);
+                            }
+                        }
+                        _ => {}
+                    }
+                    if place.is_some() && place != app.settings.pip_place {
+                        app.settings.pip_place = place;
+                        app.settings.save();
                     }
                 }
                 UserEvent::TabMsg(id, raw) => app.on_tab_msg(id, &raw),
@@ -8707,6 +8511,11 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Hello(r) => app.hello_reply(r),
+                UserEvent::NavList(id, list) => {
+                    if app.active == Some(id) && !app.locked && !list.is_empty() {
+                        let _ = app.chrome.evaluate_script(&format!("window.ferrox.navMenu({})", Value::from(list)));
+                    }
+                }
                 UserEvent::BoxFailed(id, url, last, kind) => app.box_failed(id, &url, &last, kind),
                 UserEvent::OpenUrl(id, url) => {
                     if app.is_junk_tab(id, &url) {
@@ -8952,6 +8761,14 @@ mod tests {
         // Seen again in time: nothing was asked, so nothing is taken back.
         r.tick(true);
         assert_eq!(r.tick(false), None);
+    }
+
+    #[test]
+    fn pages_before_and_after() {
+        let all: Vec<_> = ["data:text/html,start", "https://a.com/", "https://b.com/", "https://c.com/"].iter().map(|u| (format!("T {u}"), u.to_string())).collect();
+        let back = near(&all, 2, -1);
+        assert!(back.len() == 2 && back[0]["n"] == -1 && back[0]["url"] == "https://a.com/" && back[1]["url"] == "", "nearest first");
+        assert!(near(&all, 2, 1).len() == 1 && near(&all, 3, 1).is_empty() && near(&[], 0, -1).is_empty());
     }
 
     #[test]
