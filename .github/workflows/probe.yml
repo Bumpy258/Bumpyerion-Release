@@ -1,0 +1,12 @@
+name: probe
+on: { push: { branches: ["try/v41"] } }
+permissions: { actions: read, contents: read }
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: target/release, run-id: 52023986216, github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: ./tests/windows/music.ps1
