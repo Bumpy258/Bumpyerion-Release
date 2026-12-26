@@ -17,6 +17,7 @@ mod alerts;
 mod control;
 mod habits;
 mod hello;
+mod music;
 mod pip;
 mod privacy;
 mod problems;
@@ -30,8 +31,9 @@ use control::{Monitor, SideSite, Settings, Stats};
 use proxy::ProxyState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::{Bookmark, HistoryItem, Session, SessionTab};
@@ -80,7 +82,7 @@ const UI_HTML: &str = include_str!("ui.html");
 /// The "What's new" list. GitHub makes the release notes from the same file.
 const NEWS: &str = include_str!("../news.json");
 /// Small boxes under the toolbar, only as tall as they need to be.
-const SMALL_BOXES: [&str; 3] = ["dlbox", "pwbox", "google"];
+const SMALL_BOXES: [&str; 4] = ["dlbox", "pwbox", "google", "music"];
 /// Panels that open as a card in the middle of the window.
 const BIG_PANELS: [&str; 2] = ["whatsnew", "welcome"];
 
@@ -1042,7 +1044,13 @@ enum UserEvent {
     MenuMsg(String),
     /// From the list beside the menu.
     SubMsg(String),
-    SugMsg(String),
+    PopMsg(usize, String),
+    /// Songs in other apps.
+    Songs(Vec<music::Song>),
+    /// The picture of a tab, as a small file in text form.
+    Thumb(u32, String),
+    /// A tab has been on screen for a moment: take its picture.
+    ThumbSoon(u32),
     /// Message from the side panel's header strip.
     HeadMsg(String, bool),
     /// A downloaded feed for the Corner page: (tab, key, text).
@@ -1077,7 +1085,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1085,7 +1093,7 @@ impl UserEvent {
     /// From a window's own toolbar, menu or pop-up: means nothing once that window is gone.
     fn from_ui(&self) -> bool {
         use UserEvent::*;
-        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | SugMsg(_) | HeadMsg(..) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
+        matches!(self, Ipc(_) | MenuMsg(_) | SubMsg(_) | PopMsg(..) | HeadMsg(..) | ShotMsg(_) | ToastMsg(_) | AreaShot(..))
     }
 }
 
@@ -1168,6 +1176,15 @@ impl Rest {
         self.0 += 1;
         (self.0 == Self::AFTER).then_some(true)
     }
+}
+
+/// A small view over the page. It is made once and then only shown and hidden.
+#[derive(Default)]
+struct Pop {
+    view: Option<WebView>,
+    at: (f64, f64, f64, f64),
+    on: bool,
+    last: Value,
 }
 
 struct Tab {
@@ -1523,11 +1540,8 @@ struct App {
     menu_view: Option<WebView>,
     /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
     sub_view: Option<WebView>,
-    /// The list under the address bar, and its place.
-    sug_view: Option<WebView>,
-    sug_at: (f64, f64, f64, f64),
-    sug_on: bool,
-    sug_last: Value,
+    /// Small views over the page: the list under the address bar, and the picture of a tab.
+    pops: [Pop; 2],
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     corner_cfg: String,
@@ -1568,6 +1582,14 @@ struct App {
     nudge: Option<(String, u32)>,
     /// The tab whose video is in the mini player: it must not go to sleep.
     pip_tab: Option<u32>,
+    /// What plays in our tabs (by tab) and in other apps.
+    music_tabs: HashMap<u32, music::Song>,
+    music_apps: Vec<music::Song>,
+    music_on: Arc<AtomicBool>,
+    #[cfg(windows)]
+    music_todo: std::sync::mpsc::Sender<(String, String)>,
+    /// Tabs that have a picture.
+    thumbs: HashSet<u32>,
     nudge_view: Option<Ghost>,
     drop_on: u32,
     closing: Vec<u32>,
@@ -1589,11 +1611,8 @@ struct Win {
     menu_view: Option<WebView>,
     /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
     sub_view: Option<WebView>,
-    /// The list under the address bar, and its place.
-    sug_view: Option<WebView>,
-    sug_at: (f64, f64, f64, f64),
-    sug_on: bool,
-    sug_last: Value,
+    /// Small views over the page: the list under the address bar, and the picture of a tab.
+    pops: [Pop; 2],
     shot_view: Option<WebView>,
     panel_view: Option<WebView>,
     head_view: Option<WebView>,
@@ -1794,7 +1813,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side leaving kept toast_view menu_view sub_view sug_view sug_at sug_on sug_last shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2011,10 +2030,7 @@ impl App {
             toast_view: None,
             menu_view: None,
             sub_view: None,
-            sug_view: None,
-            sug_at: (0.0, 0.0, 0.0, 0.0),
-            sug_on: false,
-            sug_last: Value::Null,
+            pops: Default::default(),
             shot_view: None,
             panel_view: None,
             head_view: None,
@@ -2173,10 +2189,10 @@ impl App {
     }
 
     /// Where the side panel's webview goes (below its 36px header, which the chrome draws).
-    /// Where the side panel is now: outside the window as long as the one before it is on screen.
+    /// Where the side panel is now: outside the window until it has something to show.
     fn side_place(&self) -> Rect {
         let mut r = self.side_rect();
-        if self.leaving.is_some() && !self.side_in {
+        if !self.side_in {
             r.position = LogicalPosition::new(-5000.0, 0.0).into();
         }
         r
@@ -2238,8 +2254,10 @@ impl App {
         if let Some(p) = &self.panel_view {
             let _ = p.set_bounds(self.panel_rect());
         }
-        if let Some(v) = &self.sug_view {
-            let _ = v.set_bounds(self.sug_rect());
+        for p in &self.pops {
+            if let Some(v) = &p.view {
+                let _ = v.set_bounds(self.pop_rect(p));
+            }
         }
         if let Some(m) = &self.sub_view {
             let _ = m.set_bounds(self.sub_rect());
@@ -2261,7 +2279,7 @@ impl App {
         let side = self.side.as_ref().map(|s| &s.view);
         let before = self.leaving.as_ref().map(|s| &s.view);
         let low = self.low.as_ref().map(|s| &s.view);
-        for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.sug_view.as_ref()].into_iter().flatten() {
+        for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.pops[0].view.as_ref(), self.pops[1].view.as_ref()].into_iter().flatten() {
             raise(v);
         }
     }
@@ -2380,46 +2398,49 @@ impl App {
         Self::mk_rect((size.width - PANEL_W - w).max(0.0), y, w, h)
     }
 
-    fn sug_rect(&self) -> Rect {
+    fn pop_rect(&self, p: &Pop) -> Rect {
         let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
-        let (x, y, w, h) = self.sug_at;
-        Self::mk_rect(x.max(0.0), y, w.min(size.width - x).max(100.0), h.min(size.height - y - 8.0).max(40.0))
+        let (x, y, w, h) = p.at;
+        let x = x.min(size.width - w).max(0.0);
+        Self::mk_rect(x, y, w.min(size.width - x).max(100.0), h.min(size.height - y - 8.0).max(40.0))
     }
 
-    /// Draw the list under the address bar, over the page. The bar keeps the keyboard.
-    fn sug_show(&mut self, msg: &Value) {
+    /// Draw a pop-up over the page. The toolbar keeps the keyboard.
+    fn pop_show(&mut self, n: usize, msg: &Value) {
         if self.locked {
             return;
         }
-        let n = |k: &str| msg[k].as_f64().filter(|v| (0.0..20_000.0).contains(v)).unwrap_or(0.0);
-        self.sug_at = (n("x"), n("y"), n("w"), n("h"));
-        let init = serde_json::json!({ "items": msg["items"], "sel": msg["sel"], "v": msg["v"], "vars": msg["vars"] });
-        self.sug_last = init.clone();
-        let was = std::mem::replace(&mut self.sug_on, true);
-        if let Some(v) = &self.sug_view {
+        let f = |k: &str| msg[k].as_f64().filter(|v| (0.0..20_000.0).contains(v)).unwrap_or(0.0);
+        let init = serde_json::json!({ "items": msg["items"], "sel": msg["sel"], "v": msg["v"], "vars": msg["vars"], "tip": msg["tip"] });
+        let p = &mut self.pops[n];
+        p.at = (f("x"), f("y"), f("w"), f("h"));
+        p.last = init.clone();
+        let was = std::mem::replace(&mut p.on, true);
+        let p = &self.pops[n];
+        if let Some(v) = &p.view {
             let _ = v.evaluate_script(&format!("window.__load && window.__load({init})"));
-            let _ = v.set_bounds(self.sug_rect());
+            let _ = v.set_bounds(self.pop_rect(p));
             if !was {
                 let _ = v.set_visible(true);
                 self.restack();
             }
             return;
         }
-        self.sug_make(&init, true);
+        self.pop_make(n, &init, true);
     }
 
-    fn sug_make(&mut self, init: &Value, show: bool) {
+    fn pop_make(&mut self, n: usize, init: &Value, show: bool) {
         let ev = self.events.clone();
-        self.sug_view = new_view(self.ext)
+        self.pops[n].view = new_view(self.ext)
             .with_background_color(self.own_back())
-            .with_bounds(self.sug_rect())
+            .with_bounds(self.pop_rect(&self.pops[n]))
             .with_visible(show)
             .with_focused(false)
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
             .with_html(include_str!("suggest.html").replace("__IC__", ICONS))
             .with_initialization_script_for_main_only(format!("window.__init = {init};"), true)
             .with_ipc_handler(move |req| {
-                let _ = ev.send_event(UserEvent::SugMsg(req.body().to_string()));
+                let _ = ev.send_event(UserEvent::PopMsg(n, req.body().to_string()));
             })
             .build_as_child(&self.window)
             .ok();
@@ -2428,34 +2449,34 @@ impl App {
             self.restack();
             // Linux: keys go to the view under the mouse, unless one has the keyboard for sure.
             #[cfg(target_os = "linux")]
-            {
+            if n == 0 {
                 self.focused.clear();
                 self.focus_view("chrome");
             }
         }
     }
 
-    fn sug_hide(&mut self) {
-        self.sug_on = false;
+    fn pop_hide(&mut self, n: usize) {
+        self.pops[n].on = false;
         // Kept for the next time. Linux: a view that was hidden can stay black.
         #[cfg(target_os = "linux")]
-        if self.sug_view.take().is_some() {
+        if self.pops[n].view.take().is_some() {
             use gtk::prelude::WidgetExt;
             if let Some(v) = self.active_view() {
                 wry::WebViewExtUnix::webview(v).queue_draw();
             }
         }
-        if let Some(v) = &self.sug_view {
+        if let Some(v) = &self.pops[n].view {
             let _ = v.set_visible(false);
         }
     }
 
-    fn on_sug_msg(&mut self, raw: &str) {
+    fn on_pop_msg(&mut self, n: usize, raw: &str) {
         let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
         if m["ready"] == 1 {
             // It was still being made when the last list came.
-            if let (true, Some(v)) = (self.sug_on, &self.sug_view) {
-                let _ = v.evaluate_script(&format!("window.__load({})", self.sug_last));
+            if let Pop { on: true, view: Some(v), last, .. } = &self.pops[n] {
+                let _ = v.evaluate_script(&format!("window.__load({last})"));
             }
             return;
         }
@@ -2773,6 +2794,7 @@ impl App {
             .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
             .with_initialization_script_for_main_only(if self.settings.block_popups && !is_side(id) { self.junk_script() } else { String::new() }, false)
             .with_initialization_script_for_main_only(self.video_script(), false)
+            .with_initialization_script_for_main_only(music::script(self.settings.music && !private), true)
             .with_initialization_script_for_main_only(if self.settings.pip_button { pip::button(&self.pip_sites()) } else { String::new() }, false)
             .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
@@ -4298,6 +4320,59 @@ impl App {
         }
     }
 
+    // ---- music and pictures of tabs -----------------------------------------
+
+    /// A page by its number, in any window.
+    fn any_view(&self, id: u32) -> Option<&WebView> {
+        let one = |tabs: &'_ [Tab]| tabs.iter().position(|t| t.id == id);
+        if let Some(i) = one(&self.tabs) {
+            return self.tabs[i].view.as_ref();
+        }
+        if let Some(s) = self.side_by_id(id) {
+            return Some(&s.view);
+        }
+        self.others.iter().find_map(|w| {
+            w.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref())
+                .or_else(|| w.side.iter().chain(&w.low).chain(&w.kept).find(|s| s.id == id).map(|s| &s.view))
+        })
+    }
+
+    fn push_music(&mut self) {
+        let gone: Vec<u32> = self.music_tabs.keys().copied().filter(|id| self.any_view(*id).is_none()).collect();
+        for id in gone {
+            self.music_tabs.remove(&id);
+        }
+        let list = if self.settings.music {
+            let mut tabs: Vec<_> = self.music_tabs.values().cloned().collect();
+            tabs.sort_by(|a, b| a.src.cmp(&b.src));
+            let mut ours = Vec::new();
+            for t in self.tabs.iter().chain(self.others.iter().flat_map(|w| &w.tabs)) {
+                ours.push(t.title.clone());
+            }
+            for s in self.side.iter().chain(&self.low).chain(&self.kept).chain(self.others.iter().flat_map(|w| w.side.iter().chain(&w.low).chain(&w.kept))) {
+                ours.push(s.title.clone());
+            }
+            music::list(tabs, &self.music_apps, &ours, &self.settings.music_yes, &self.settings.music_no)
+        } else {
+            Value::Array(vec![])
+        };
+        let js = format!("window.ferrox && window.ferrox.music({list})");
+        self.each_window(|a| {
+            let _ = a.chrome.evaluate_script(&js);
+            if let Some(p) = a.panel_view.as_ref().filter(|_| a.panel_name == "music") {
+                let _ = p.evaluate_script(&js);
+            }
+        });
+    }
+
+    /// A picture of the tab in front, for the little preview. Never of a private tab.
+    fn thumb_take(&mut self) {
+        let Some(t) = self.active_tab().filter(|t| self.settings.tab_pics && !t.private && !self.locked) else { return };
+        if let Some(v) = &t.view {
+            take_thumb(v, t.id, self.events.clone());
+        }
+    }
+
     // ---- mini player --------------------------------------------------------
 
     fn pip_start(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>, id: u32, m: &Value) -> Option<pip::Pip> {
@@ -4441,16 +4516,30 @@ impl App {
 
     /// The next panel has loaded (or it takes too long). It goes behind the one before it, to draw itself there.
     fn side_loaded(&mut self) {
-        if self.leaving.is_none() || std::mem::replace(&mut self.side_in, true) {
+        if std::mem::replace(&mut self.side_in, true) {
             return;
         }
         self.relayout();
+        if self.leaving.is_none() {
+            self.restack();
+            return;
+        }
         self.restack();
         let (ev, seq) = (self.events.clone(), self.side_seq);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(180));
             let _ = ev.send_event(UserEvent::SideReady(seq, true));
         });
+    }
+
+    /// A panel that stayed loaded has drawn itself outside the window: swap at once. If it first waited behind the old one,
+    /// Windows would throw its picture away again and show an empty white page.
+    fn side_drawn(&mut self) {
+        if !std::mem::replace(&mut self.side_in, true) {
+            self.relayout();
+            self.restack();
+            self.side_left();
+        }
     }
 
     /// The panel before this one may go now.
@@ -4505,7 +4594,7 @@ impl App {
         // The panel that is open stays in front until the new one has something to show.
         self.side_left();
         self.leaving = self.side.take();
-        self.side_in = false;
+        self.side_in = self.leaving.is_none();
         let (ev, seq) = (self.events.clone(), self.side_seq + 1);
         let wait = |ms: u64, ev: Events| {
             std::thread::spawn(move || {
@@ -4515,13 +4604,18 @@ impl App {
         };
         if let Some(pos) = self.kept.iter().position(|k| k.site == url) {
             // Bring a kept panel back exactly as you left it.
-            let sp = self.kept.remove(pos);
+            self.side_in = false;
+            let mut sp = self.kept.remove(pos);
             let _ = sp.view.set_bounds(self.side_place());
+            sp.rest = Rest::default();
+            save_memory(&sp.view, false);
             let _ = sp.view.set_visible(true);
+            // Two frames and a bit: then it is really there.
+            let _ = sp.view.evaluate_script("requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){window.ipc.postMessage('{\"k\":\"drawn\"}')},50)})})");
             let _ = sp.view.focus();
             self.side = Some(sp);
             self.side_seq += 1;
-            wait(60, ev);
+            wait(800, ev); // in case the page never answers
             self.rest_pages();
             self.restack(); // pages opened since then are in front of it
             self.make_head();
@@ -5114,6 +5208,9 @@ impl App {
         let top = self.top_h();
         if SMALL_BOXES.contains(&self.panel_name.as_str()) {
             let w = 360.0_f64.min(size.width);
+            if self.panel_name == "music" {
+                return Self::mk_rect(self.side_w() + 4.0, top + 4.0, w, self.box_h.min(size.height - top - 16.0).max(60.0)); // beside its button
+            }
             return Self::mk_rect((size.width - w - 10.0).max(0.0), top + 4.0, w, self.box_h.min(size.height - top - 16.0).max(60.0));
         }
         Self::mk_rect((size.width - PANEL_W).max(0.0), top, PANEL_W.min(size.width), (size.height - top).max(1.0))
@@ -5166,6 +5263,23 @@ impl App {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                 t.shown = true;
             }
+            return;
+        }
+        if k == "drawn" {
+            if self.side.as_ref().is_some_and(|s| s.id == id) {
+                self.side_drawn();
+            }
+            return;
+        }
+        if k == "music" {
+            // The address decides, not the message.
+            let ok = self.tabs.iter().any(|t| t.id == id && !t.private && music::site(&t.url)) || self.side_by_id(id).is_some_and(|s| music::site(&s.url));
+            match music::from_page(id, &msg).filter(|_| ok) {
+                Some(s) => drop(self.music_tabs.insert(id, s)),
+                None if self.music_tabs.remove(&id).is_none() => return,
+                None => {}
+            }
+            self.push_music();
             return;
         }
         if k == "nav" {
@@ -5977,14 +6091,55 @@ impl App {
                 self.set_status("Password vault deleted");
                 self.push_state();
             }
-            "sug_show" => self.sug_show(&msg),
-            "sug_hide" => self.sug_hide(),
+            "sug_show" => self.pop_show(0, &msg),
+            "sug_hide" => self.pop_hide(0),
+            "tip_show" => self.pop_show(1, &msg),
+            "tip_hide" => self.pop_hide(1),
+            "thumb_take" => self.thumb_take(),
+            "music_get" => self.push_music(),
+            "music_do" => {
+                let what = msg["what"].as_str().filter(|w| ["next", "prev"].contains(w)).unwrap_or("toggle").to_string();
+                let src = msg["src"].as_str().unwrap_or("");
+                if let Some(id) = src.strip_prefix("app:") {
+                    #[cfg(windows)]
+                    let _ = self.music_todo.send((id.to_string(), what));
+                    #[cfg(not(windows))]
+                    let _ = id;
+                } else if let Some(v) = src.strip_prefix("tab:").and_then(|n| n.parse().ok()).and_then(|id| self.any_view(id)) {
+                    let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{what}')"));
+                }
+            }
+            "music_tab" => {
+                if let Some(id) = msg["src"].as_str().and_then(|s| s.strip_prefix("tab:")?.parse().ok()).filter(|id| !is_side(*id)) {
+                    if let Some(w) = self.window_of(id) {
+                        self.enter(w);
+                        self.activate(id);
+                        self.window.set_minimized(false);
+                        self.window.set_focus();
+                    }
+                }
+            }
+            "music_app" => {
+                // Count an app as music, or not any more.
+                if let Some(id) = msg["src"].as_str().and_then(|s| s.strip_prefix("app:")).filter(|s| !s.is_empty() && s.len() < 400).map(str::to_string) {
+                    let on = msg["on"] == true;
+                    let s = &mut self.settings;
+                    s.music_yes.retain(|x| *x != id);
+                    s.music_no.retain(|x| *x != id);
+                    let list = if on { &mut s.music_yes } else { &mut s.music_no };
+                    list.push(id);
+                    let extra = list.len().saturating_sub(50);
+                    list.drain(..extra);
+                    s.save();
+                    self.push_music();
+                }
+            }
             "get_omni" => {
                 let list = Value::from(store::pages(&self.history, 1500));
                 let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.omni({list})"));
                 // Ready before the first letter.
-                if cfg!(windows) && self.sug_view.is_none() && self.settings.suggest_enabled {
-                    self.sug_make(&serde_json::json!({ "items": [] }), false);
+                if cfg!(windows) && self.pops[0].view.is_none() && self.settings.suggest_enabled {
+                    self.pop_make(0, &serde_json::json!({ "items": [] }), false);
                 }
             }
             "history_del" => {
@@ -6613,6 +6768,13 @@ impl App {
                 }
                 if let Some(v) = msg["big_blocklist"].as_bool() {
                     s.big_blocklist = v;
+                }
+                if let Some(v) = msg["music"].as_bool() {
+                    s.music = v;
+                    self.music_on.store(v, Ordering::Relaxed);
+                }
+                if let Some(v) = msg["tab_pics"].as_bool() {
+                    s.tab_pics = v;
                 }
                 if let Some(v) = msg["hide_nags"].as_bool() {
                     s.hide_nags = v;
@@ -7481,6 +7643,37 @@ fn nav_list(v: &WebView, id: u32, dir: i64, ev: Events) {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn nav_list(_v: &WebView, _id: u32, _dir: i64, _ev: Events) {}
 
+#[cfg(windows)]
+fn take_thumb(v: &WebView, id: u32, ev: Events) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
+    use wry::WebViewExtWindows;
+    let done = Done::create(Box::new(move |_, json| {
+        let j: Value = serde_json::from_str(&json).unwrap_or_default();
+        if let Some(d) = j["data"].as_str().filter(|d| !d.is_empty() && d.len() < 4_000_000) {
+            let _ = ev.send_event(UserEvent::Thumb(id, format!("data:image/jpeg;base64,{d}")));
+        }
+        Ok(())
+    }));
+    let _ = unsafe { v.webview().CallDevToolsProtocolMethod(windows_core::w!("Page.captureScreenshot"), windows_core::w!("{\"format\":\"jpeg\",\"quality\":40}"), &done) };
+}
+
+#[cfg(target_os = "linux")]
+fn take_thumb(v: &WebView, id: u32, ev: Events) {
+    use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+    wry::WebViewExtUnix::webview(v).snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
+        let Ok(s) = r.and_then(|s| gtk::cairo::ImageSurface::try_from(s).map_err(|_| gtk::glib::Error::new(gtk::gio::IOErrorEnum::Failed, "no picture"))) else { return };
+        let data = gtk::gdk::pixbuf_get_from_surface(&s, 0, 0, s.width(), s.height())
+            .and_then(|p| p.scale_simple(480, (480 * s.height() / s.width().max(1)).max(1), gtk::gdk_pixbuf::InterpType::Bilinear))
+            .and_then(|p| p.save_to_bufferv("jpeg", &[]).ok());
+        if let Some(d) = data {
+            let _ = ev.send_event(UserEvent::Thumb(id, format!("data:image/jpeg;base64,{}", store::b64_encode(&d))));
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn take_thumb(_v: &WebView, _id: u32, _ev: Events) {}
+
 /// Cut, copy or paste in a page, with the engine's own command.
 #[cfg(windows)]
 fn edit_view(v: &WebView, what: &str) {
@@ -8267,6 +8460,14 @@ fn main() -> wry::Result<()> {
     let locked = settings.app_lock && vault.exists();
 
     let session: Session = store::load_json("session.json");
+    let music_on = Arc::new(AtomicBool::new(settings.music));
+    #[cfg(windows)]
+    let (music_todo, todo) = std::sync::mpsc::channel();
+    #[cfg(windows)]
+    {
+        let ev = events.clone();
+        music::spawn(music_on.clone(), todo, move |l| ev.send_event(UserEvent::Songs(l)).is_ok());
+    }
     let mut app = App {
         box_h: 200.0,
         menu_quiet: false,
@@ -8353,10 +8554,7 @@ fn main() -> wry::Result<()> {
         tz_min: 0,
         menu_view: None,
         sub_view: None,
-        sug_view: None,
-        sug_at: (0.0, 0.0, 0.0, 0.0),
-        sug_on: false,
-        sug_last: Value::Null,
+        pops: Default::default(),
         sub_at: (0.0, 200.0),
         shot_view: None,
         panel_view: None,
@@ -8389,6 +8587,12 @@ fn main() -> wry::Result<()> {
         play: store::load_json("play.json"),
         nudge: None,
         pip_tab: None,
+        music_tabs: HashMap::new(),
+        music_apps: Vec::new(),
+        music_on: music_on.clone(),
+        #[cfg(windows)]
+        music_todo,
+        thumbs: HashSet::new(),
         nudge_view: None,
         drop_on: 0,
         closing: Vec::new(),
@@ -8461,7 +8665,19 @@ fn main() -> wry::Result<()> {
                 match ue {
                 UserEvent::Ipc(raw) => app.on_ipc(&raw),
                 UserEvent::SubMsg(raw) => app.on_sub_msg(&raw),
-                UserEvent::SugMsg(raw) => app.on_sug_msg(&raw),
+                UserEvent::Songs(l) => {
+                    app.music_apps = l;
+                    app.push_music();
+                }
+                UserEvent::Thumb(id, data) => {
+                    let _ = app.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.thumb({id}, {})", Value::from(data)));
+                }
+                UserEvent::ThumbSoon(id) => {
+                    if app.active == Some(id) && app.thumbs.insert(id) {
+                        app.thumb_take();
+                    }
+                }
+                UserEvent::PopMsg(n, raw) => app.on_pop_msg(n, &raw),
                 UserEvent::MenuMsg(raw) => app.on_menu_msg(&raw),
                 UserEvent::HeadMsg(raw, lower) => {
                     // The lower panel may have moved up since its header was made.
@@ -8642,6 +8858,13 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Loaded(id, url) => {
+                    if app.settings.tab_pics && app.active == Some(id) && !app.thumbs.contains(&id) {
+                        let ev = app.events.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(1500));
+                            let _ = ev.send_event(UserEvent::ThumbSoon(id));
+                        });
+                    }
                     app.on_loaded(id, &url);
                     app.run_scripts(id, &url);
                     let private = app.tabs.iter().find(|t| t.id == id).map_or(false, |t| t.private);

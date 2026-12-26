@@ -16,9 +16,6 @@
   #fcount { color: var(--dim); font-size: 11px; min-width: 52px; text-align: center; }
   #find .tg { width: auto; padding: 0 7px; font-size: 11px; }
   #find .tg.on { color: var(--accent); border-color: var(--accent); }
-  #tabtip { position: fixed; z-index: 60; display: none; max-width: 320px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; box-shadow: 0 8px 22px #0007; pointer-events: none; }
-  #tabtip b { display: block; font-size: 12px; max-height: 32px; overflow: hidden; }
-  #tabtip small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nbtn.busy { position: relative; }
   #dlbtn { padding: 0; display: grid; place-items: center; } #dlbtn.fresh { color: var(--accent); }
   #dlbtn .dlr { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 0 100; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .5s; }
@@ -190,6 +187,9 @@
   @keyframes dlslide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
   .dlc .acts { display: flex; gap: 4px; }
   .dlc .acts .act { padding: 2px 7px; }
+  .mus { display: flex; align-items: center; gap: 4px; padding: 5px 0; } .mus .cov { flex: 0 0 46px; height: 46px; border-radius: 8px; background: var(--bg3); display: grid; place-items: center; font-size: 20px; overflow: hidden; } .mus .cov img { width: 100%; height: 100%; object-fit: cover; }
+  .mus .bd { flex: 1; min-width: 0; padding: 0 6px; } .mus .bd[data-mtab] { cursor: pointer; } .mus b, .mus small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mus b { font-weight: 600; font-size: 13px; } .mus small { color: var(--dim); font-size: 12px; }
+  .mus button { all: unset; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; } .mus button:hover { background: var(--bg3); color: var(--accent); } .mus button:focus-visible { outline: 2px solid var(--accent); } .mus button:disabled { opacity: .3; pointer-events: none; }
   .dlb { display: flex; gap: 10px; align-items: center; padding: 5px 12px; min-height: 40px; } .dlb.go { cursor: pointer; } .dlb:hover { background: var(--bg3); }
   .dlb .ic { flex: 0 0 28px; height: 28px; border-radius: 7px; background: var(--bg3); display: grid; place-items: center; font-size: 15px; }
   .dlb .bd { flex: 1; min-width: 0; } .dlb .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dlb .st { color: var(--dim); font-size: 11.5px; margin-top: 2px; }
@@ -328,6 +328,7 @@
   <button class="sbtn" title="Bumpy Control" data-panel="control">&#9889;</button>
   <button class="sbtn" title="Bumpy Cleaner" data-panel="cleaner">&#129529;</button>
   <button class="sbtn" title="Bumpy Corner (start page)" id="corner">&#127918;</button>
+  <button class="sbtn" title="Music" id="musicbtn" data-panel="music" style="display:none">&#127925;</button>
   <div class="sep"></div>
   <div id="sites"></div>
   <button class="sbtn" id="addsite" title="Add or remove sidebar sites" data-panel="sites">+</button>
@@ -382,7 +383,6 @@
   <button class="act primary" id="lkgo">Unlock</button> <button class="act" id="lkhello" style="display:none">Use Windows PIN</button><small class="dim" id="lkmsg"></small></div>
 <div id="pal"><div id="palbox"><input id="palq" placeholder="Type a command, site or open tab..." autocomplete="off" spellcheck="false"><div id="pallist"></div></div></div>
 <div id="panel"></div>
-<div id="tabtip"></div>
 <div id="status"></div>
 
 <script>
@@ -621,6 +621,7 @@
   $("#lkpw").onkeydown = (e) => { if (e.key === "Enter") doUnlock(); };
 
   function panelEffects(name) {
+    if (name === "music") post({ cmd: "music_get" });
     if (name === "history") post({ cmd: "get_history", q: histFilter });
     if (name === "reading") post({ cmd: "reading_get" });
     if (name === "notes") post({ cmd: "habits_get", tz: -new Date().getTimezoneOffset() });
@@ -917,18 +918,42 @@
   // Closes a context menu and goes back to the panel it was opened from (like Bookmarks).
   function closeCtx(name) { const back = ctxPrev; ctxPrev = null; togglePanel(name); if (back) togglePanel(back); }
   function openBmMenu(m) { bmMenu = m; folderArm = 0; openCtx("bmmenu", m); }
-  let tipT = 0;
-  function hideTabTip() { clearTimeout(tipT); $("#tabtip").style.display = "none"; }
+  // Rest the mouse on a tab: a small picture of the page and its name, over the page.
+  let tipT = 0, tipOn = 0, thumbT = 0; const thumbs = new Map();
+  function hideTabTip() { clearTimeout(tipT); if (tipOn) { tipOn = 0; post({ cmd: "tip_hide" }); } }
   function showTabTip(d) {
-    clearTimeout(tipT);
+    clearTimeout(tipT); if (tipOn === +d.dataset.id) return; // the bar was only drawn again
     tipT = setTimeout(() => {
-      const t = S.tabs.find(x => x.id === +d.dataset.id); if (!t) return;
-      const tip = $("#tabtip"), r = d.getBoundingClientRect();
-      const state = [t.private ? "Private" : "", t.pinned ? "Pinned" : "", t.hibernated ? "Sleeping" : "", t.audible ? "Playing sound" : "", t.muted ? "Muted" : "", t.keep ? "Never sleeps" : ""].filter(Boolean).join(" · ");
-      tip.innerHTML = `<b>${esc(t.title || "Tab")}</b><small>${esc(t.url ? hostOf(t.url) || t.url : "Bumpy Corner")}</small>${state ? `<small>${esc(state)}</small>` : ""}`;
-      tip.style.display = "block";
-      tip.style.top = (r.bottom + 4) + "px"; tip.style.left = Math.max(6, Math.min(r.left, innerWidth - tip.offsetWidth - 6)) + "px";
-    }, 600);
+      const t = S.tabs.find(x => x.id === +d.dataset.id); if (!t || !d.isConnected || menu.open) return;
+      const r = d.getBoundingClientRect(), img = flag("tab_pics") && !t.active && !t.private ? thumbs.get(t.id) || "" : "";
+      const state = [t.url ? hostOf(t.url) || t.url : "Bumpy Corner", t.private ? "Private" : "", t.hibernated ? "Sleeping" : "", t.audible ? "Playing sound" : "", t.muted ? "Muted" : "", t.keep ? "Never sleeps" : ""].filter(Boolean).join(" \u00b7 ");
+      tipOn = t.id; post({ cmd: "tip_show", tip: { t: t.title || "Tab", s: state, img }, vars: menuVars(), x: r.left, y: r.bottom + 5, w: 240, h: img ? 187 : 50 });
+    }, tipOn ? 60 : 450);
+  }
+  // The page is in front now, so this is the moment for its picture: the next tab is about to be picked.
+  $("#tabs").addEventListener("mouseenter", () => { if (flag("tab_pics") && Date.now() - thumbT > 1500) { thumbT = Date.now(); post({ cmd: "thumb_take" }); } });
+  $("#tabs").addEventListener("mouseleave", hideTabTip); $("#tabs").addEventListener("mousedown", hideTabTip, true);
+  // Kept small, only in memory, and gone with the tab.
+  function gotThumb(id, data) {
+    for (const k of [...thumbs.keys()]) if (!S.tabs.some(t => t.id === k)) thumbs.delete(k);
+    const im = new Image(); im.onload = () => { const c = document.createElement("canvas"), k = 480 / im.width; c.width = 480; c.height = Math.min(270, Math.round(im.height * k)); c.getContext("2d").drawImage(im, 0, 0, 480, im.height * k); thumbs.set(id, c.toDataURL("image/jpeg", 0.7)); }; im.src = data;
+  }
+
+  // ---- music: what plays in tabs and in other apps ----
+  const MUSIC_IC = { prev: "M6 5v14M19 5 9 12l10 7z", play: "M7 4l13 8-13 8z", pause: "M6 4h4v16H6zM14 4h4v16h-4z", next: "M18 5v14M5 5l10 7-10 7z" };
+  const musicIc = (n) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${MUSIC_IC[n]}"/></svg>`;
+  function gotMusic(list) {
+    D.music = list; const b = $("#musicbtn"), m = list.filter(x => x.music), now = m.find(x => x.on) || m[0];
+    b.style.display = list.length ? "" : "none"; b.classList.toggle("on", !!(now && now.on)); b.title = now ? now.title + (now.artist ? " \u2013 " + now.artist : "") : "Music";
+    if (panel === "music") { lastHtml = ""; renderPanel(); }
+  }
+  function musicHtml() {
+    const all = D.music || [], card = (x) => `<div class="mus"><div class="cov">${x.art ? `<img src="${esc(x.art)}">` : "&#9835;"}</div><div class="bd" ${x.src.startsWith("tab:") ? `data-mtab="${esc(x.src)}" title="Go to its tab"` : ""}><b>${esc(x.title)}</b><small>${esc([x.artist, x.name].filter(Boolean).join(" \u00b7 "))}</small></div>` +
+      ["prev", x.on ? "pause" : "play", "next"].map(k => `<button data-mdo="${k}" data-src="${esc(x.src)}" title="${{ prev: "Back", next: "Next", play: "Play", pause: "Pause" }[k]}" ${k === "next" && !x.next || k === "prev" && !x.prev ? "disabled" : ""}>${musicIc(k)}</button>`).join("") + `</div>`;
+    const yes = all.filter(x => x.music), no = all.filter(x => !x.music);
+    return `<h2>Music <span id="xp">&#10005;</span></h2><div class="in">` + (yes.map(card).join("") || `<p class="dim" style="margin:2px 0 8px">Play something in a music app or on a music site.</p>`) +
+      (no.length ? `<div class="gsep"></div><small class="dim">Also playing</small>` + no.map(x => `<div class="row"><span class="n" title="${esc(x.title)}">${esc(x.name)}: ${esc(x.title)}</span><button class="act" data-mapp="${esc(x.src)}" data-on="1">This is music</button></div>`).join("") : "") +
+      (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
   }
   function renderTabs() {
     const el = $("#tabs");
@@ -946,7 +971,7 @@
       if (g && collapsedG.has(g) && !t.active) return;
       const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
         : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : "";
-      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" title="${esc(t.title)}">` +
+      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" aria-label="${esc(t.title || "Tab")}">` +
         `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
     });
     el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;
@@ -1100,7 +1125,7 @@
 
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
-  const FLOATS = ["dlbox", "pwbox", "google"]; // small boxes under the toolbar, can't be pinned
+  const FLOATS = ["dlbox", "pwbox", "google", "music"]; // small boxes under the toolbar, can't be pinned
   const BIG = ["whatsnew", "welcome"]; // cards in the middle of the window
   let tour = 0;
 
@@ -1529,6 +1554,8 @@
         ${link("Sign in or switch account", "https://accounts.google.com/AccountChooser")}${link("Add another account", "https://accounts.google.com/AddSession")}${link("My Google account", "https://myaccount.google.com/")}${link("Security checkup", "https://myaccount.google.com/security-checkup")}
         <div class="gsep"></div>${S.platform === "linux" ? `<small class="dim">Passkeys don't work on Linux yet: its web engine can't use them. When Google asks for one, choose "Try another way", then your password or phone.</small>` : link("Passkeys in your Google account", "https://myaccount.google.com/signinoptions/passkeys") + `<div class="glink" id="winpk"><span>Passkeys saved on this PC</span><span class="dim">&#8250;</span></div>`}
         <div class="gsep"></div>${link("Sign out of all accounts", "https://accounts.google.com/Logout")}</div>`;
+    } else if (panel === "music") {
+      html = musicHtml();
     } else if (panel === "dlbox") {
       html = `<h2>Recent downloads <span id="xp">&#10005;</span></h2><div>` + ((S.downloads || []).slice(0, 5).map(d => {
         const { st, bar } = dlState(d), go = dlClick(d);
@@ -1656,6 +1683,9 @@
           <small class="dim">Text boxes keep the usual menu, so you can fix spelling there. Hold Shift for the usual menu anywhere. For tabs opened after a change.</small>
           <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>
           <small class="dim">Video sites like YouTube, Twitch, Netflix and Spotify always may. For another site, open it and use the shield. After you click something on a page, its videos may play.</small>
+          <div class="row"><span>Music controls in the sidebar</span>${flagSw("music")}</div>
+          <small class="dim">Shows what plays on music sites${S.platform === "windows" ? " and in other apps, like Spotify or SoundCloud" : ""}, with play and skip. Only on this computer. For sites: tabs opened after a change.</small>
+          <div class="row"><span>Pictures when the mouse rests on a tab</span>${flagSw("tab_pics")}</div>
           <div class="row"><span>Picture-in-picture button</span><select id="pipwhere">${[["video", "Video sites only"], ["all", "All sites"], ["off", "Off"]].map(([v, l]) => opt(v, se.pip_button === false ? "off" : se.pip_all ? "all" : "video", l)).join("")}</select></div>
           <div class="row"><span>See-through mini player</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
           <small class="dim">Shows the video in a small window that stays on top. Rest your mouse on a video and press the button, or press Alt+P; the same again closes it. Alt+P works on every site, unless this is off. To get the button on one more site, open it and use the shield. Drag the player from anywhere, pull an edge to change its size.</small>
@@ -1887,6 +1917,9 @@
     el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => post({ cmd: "site_mute", host: b.dataset.unmute }));
     if (q("#impfind")) q("#impfind").onclick = () => post({ cmd: "imp_detect" });
     el.querySelectorAll("[data-imp]").forEach(b => b.onclick = () => post({ cmd: "imp_run", i: +b.dataset.imp }));
+    el.querySelectorAll("[data-mdo]").forEach(b => b.onclick = () => post({ cmd: "music_do", src: b.dataset.src, what: b.dataset.mdo }));
+    el.querySelectorAll("[data-mapp]").forEach(b => b.onclick = () => post({ cmd: "music_app", src: b.dataset.mapp, on: b.dataset.on === "1" }));
+    el.querySelectorAll("[data-mtab]").forEach(b => b.onclick = () => { post({ cmd: "music_tab", src: b.dataset.mtab }); if (panel === "music") togglePanel("music"); });
     if (q("#pipwhere")) q("#pipwhere").onchange = (e) => post({ cmd: "set", pip_button: e.target.value !== "off", pip_all: e.target.value === "all" });
     if (q("#autoplay")) q("#autoplay").onchange = (e) => post({ cmd: "set", autoplay: e.target.value });
     if (q("#breakmin")) q("#breakmin").onchange = (e) => post({ cmd: "set", break_min: +e.target.value });
@@ -2589,7 +2622,7 @@
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
     },
     omni: (list) => { D.omni = list; if (sug.open && !sug.sel) refreshSug(); },
-    sugPick,
+    sugPick, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {
