@@ -818,6 +818,7 @@
 
   const GCOL = ["", "#ff5c5c", "#ffb020", "#22e06b", "#38bdf8", "#a855f7", "#ff7ab6"];
   const GNAME = ["", "Red", "Orange", "Green", "Blue", "Purple", "Pink"];
+  const gname = (g) => ((S.settings || {}).group_names || [])[g - 1] || GNAME[g];
   const collapsedG = new Set();
   let tabMenuId = 0;
   let notesAi = null, headVarsSent = "", bmMenu = null, folderArm = 0, usEdit = null, usEx = [];
@@ -858,7 +859,7 @@
       const g = t.group || 0, age = now - seenTabs.get(t.id);
       if (g && !seen.has(g)) {
         seen.add(g);
-        out += `<div class="gchip" data-gc="${g}" style="background:${GCOL[g]}" title="Click to collapse or expand this group">${GNAME[g]} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}</div>`;
+        out += `<div class="gchip" data-gc="${g}" style="background:${GCOL[g]}" title="Click to fold or unfold. Right-click to change it">${esc(gname(g))} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}</div>`;
       }
       if (g && collapsedG.has(g) && !t.active) return;
       const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
@@ -867,6 +868,7 @@
         `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
     });
     el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;
+    el.querySelectorAll(".gchip").forEach(c => c.oncontextmenu = (e) => { e.preventDefault(); const t = S.tabs.find(t => t.group === +c.dataset.gc); if (t) { tabMenuId = t.id; openCtx("tabmenu", { t: t.id }); } });
     el.querySelectorAll(".gchip").forEach(c => c.onclick = () => { const g = +c.dataset.gc; collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); });
     el.querySelectorAll(".tab").forEach(d => {
       d.onpointerdown = (e) => startDrag(e, d, {
@@ -1104,6 +1106,10 @@
           <div class="row"><span>Make room for Steam games</span>${flagSw("game_mode")}</div>
           <div class="row"><span>Internet cap while playing</span><select id="gnet">${[0, 512, 1024, 2048, 5120].map(v => opt(v, se.game_net_kbps == null ? 1024 : se.game_net_kbps, v ? (v >= 1024 ? (v / 1024) + " MB/s" : v + " KB/s") : "No cap")).join("")}</select></div>
           <small class="dim">${S.game ? "On now: " + esc(S.game) + ". " : ""}When a Steam game starts, background tabs go to sleep, animations stop and Bumpyerion uses less internet. It all goes back to normal when you quit. Tabs playing sound and sites that never sleep stay awake.</small></div>
+        <div class="card"><h3>Game timer</h3>${(() => { const p = S.play || {}, [day, week] = p.days || [[], []], sum = (l) => l.reduce((n, x) => n + x[1], 0), t = (s) => { const m = Math.floor(s / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+          return (p.now ? `<div class="row"><span>Playing now: ${esc(p.now[0])}</span><b>${t(p.now[1])}</b></div>` : "") + `<div class="row"><span>Today</span><b>${t(sum(day))}</b></div>` + day.map(x => `<div class="row"><small class="n">${esc(x[0])}</small><small>${t(x[1])}</small></div>`).join("") + `<div class="row"><span>Last 7 days</span><b>${t(sum(week))}</b></div>` + (week.length ? `<div class="row"><small class="n">Most: ${esc(week[0][0])}, ${t(week[0][1])}</small><button class="act" id="playclear">Clear</button></div>` : ""); })()}
+          <div class="row"><span>Remind me to take a break</span><select id="breakmin">${[[0, "Never"], [30, "Every 30 min"], [60, "Every hour"], [90, "Every 1.5 hours"], [120, "Every 2 hours"]].map(([v, l]) => opt(v, se.break_min || 0, l)).join("")}</select></div>
+          <small class="dim">Counts Steam games while Bumpyerion is open, only on this computer. The reminder is a small box at the top of the screen. Games in real full screen hide it; then the taskbar button blinks.</small></div>
         <div class="card"><h3>Hot tabs killer</h3>
           <div class="row"><span>Sleep idle tabs after</span>
             <select id="idle">${[0, 5, 15, 30, 60].map(v => opt(v, se.idle_minutes, v ? v + " min" : "Never")).join("")}</select></div>
@@ -1215,7 +1221,7 @@
       }
       usEx = EX;
     } else if (panel === "workspaces") {
-      const ws = S.workspaces || [];
+      const ws = (S.workspaces || []).filter(w => !w.g);
       html = `<h2>Workspaces <span id="xp">&#10005;</span></h2>
         <p class="dim" style="margin-bottom:10px">Save the pages you have open as a named set (School, Gaming...) and bring them back in one click.</p>
         <div class="card"><h3>Save current tabs</h3><input class="txt" id="wsname" placeholder="Workspace name" maxlength="40">
@@ -1236,7 +1242,7 @@
           <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Bumpy Cleaner (it also signs you out).</small>
           <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
         <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
-          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.dark ? "dark" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look and ad-blocker choices you make per site show up here.</small>`}</div>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.play_ok ? "videos start" : "", p.dark ? "dark" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look and ad-blocker choices you make per site show up here.</small>`}</div>
         <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
           ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Bumpy Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
           <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
@@ -1275,8 +1281,10 @@
           : t.active ? (S.split ? `<button class="act tmb" data-tm="splitoff">Close split view</button>` : `<small class="dim">To split: right-click another tab.</small>`)
           : `<button class="act tmb" data-tm="split">Show next to the current tab (split view)</button>`}
         <div class="card" style="margin-top:12px"><h3>Group</h3>
-          <span class="swatch ${!t.group ? "on" : ""}" data-grp="0" style="background:var(--bg);border-color:${!t.group ? "#fff" : "var(--line)"}" title="No group"></span>${[1, 2, 3, 4, 5, 6].map(g => `<span class="swatch ${t.group === g ? "on" : ""}" data-grp="${g}" style="background:${GCOL[g]}" title="${GNAME[g]}"></span>`).join("")}
-          <small class="dim" style="display:block;margin-top:6px">Click a group label in the tab bar to collapse it.</small></div>
+          <span class="swatch ${!t.group ? "on" : ""}" data-grp="0" style="background:var(--bg);border-color:${!t.group ? "#fff" : "var(--line)"}" title="No group"></span>${[1, 2, 3, 4, 5, 6].map(g => `<span class="swatch ${t.group === g ? "on" : ""}" data-grp="${g}" style="background:${GCOL[g]}" title="${esc(gname(g))}"></span>`).join("")}
+          ${t.group ? `<div class="row" style="margin-top:8px"><input class="txt" id="gpname" maxlength="24" placeholder="Name for this group" value="${esc(((se.group_names || [])[t.group - 1]) || "")}" style="flex:1;margin:0"><button class="act" id="gpsave">Save</button></div>
+          <div class="row"><button class="act" id="gpkeep">Keep for later</button><button class="act" id="gpclose">Close all ${S.tabs.filter(x => x.group === t.group).length}</button></div>` : ""}
+          <small class="dim" style="display:block;margin-top:6px">Click a group label in the tab bar to fold it.</small></div>
         <button class="act tmb" data-tm="close">Close tab</button>`;
     } else if (panel === "sites") {
       const sites = se.sidebar_sites || [];
@@ -1302,6 +1310,7 @@
           <div class="row"><span>Zoom</span><select id="spzoom">${[0, 0.5, 0.75, 0.9, 1.1, 1.25, 1.5, 2, 3].map(z => `<option value="${z}" ${(sp.zoom || 0) === z ? "selected" : ""}>${z ? Math.round(z * 100) + "%" : "Default (100%)"}</option>`).join("")}</select></div>
           <div class="row"><span>Pause ad blocker here</span><div class="switch ${sp.adblock_off ? "on" : ""}" data-sp="adblock_off"></div></div>
           <small class="dim">Pausing only stops blocking this site's own addresses; ads from other companies are still blocked.</small>
+          <div class="row"><span>Videos may start by themselves</span><div class="switch ${sp.play_ok ? "on" : ""}" data-sp="play_ok"></div></div>
           <div class="row"><span>Let this site open new tabs</span><div class="switch ${sp.tabs_ok ? "on" : ""}" data-sp="tabs_ok"></div></div>
           <div class="row"><span>Dark look (Alt+D)</span><div class="switch ${sp.dark ? "on" : ""}" data-sp="dark"></div></div></div>`;
       const bsw = (k) => `<div class="switch ${se[k] ? "on" : ""}" data-bool="${k}"></div>`;
@@ -1500,6 +1509,10 @@
           <div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px">${FREE_STORES.map(([k, n]) => `<span class="chip ${(se.free_alerts || []).includes(k) ? "on" : ""}" data-free="${k}">${n}</span>`).join("")}</div>
           <small class="dim">From GamerPower.</small></div>
         <div class="card"><h3>Followed games</h3>
+          <div class="row"><span>Your whole Steam wishlist</span><button class="act primary" id="wishget" ${S.wish_busy ? "disabled" : ""}>${S.wish_busy ? "Asking Steam..." : "Bring it in"}</button></div>
+          <small class="dim">Bumpyerion reads your account number from Steam on this computer and asks Steam for that wishlist. It needs no password. Your wishlist must be public: in Steam, Edit Profile, Privacy Settings, Game details.</small>
+          ${/wishlist|Steam/.test(S.status || "") ? `<div class="warn">${esc(S.status)}</div>` : ""}
+          ${(S.followed || []).length > 3 ? `<div class="row"><small>${S.followed.length} games</small><button class="act" id="unfall">Remove all</button></div>` : ""}
           ${(S.followed || []).length ? S.followed.map(g => `<div class="row"><span class="n">${esc(g.name)} <small class="dim">${esc(g.price)}${g.percent ? " (-" + (+g.percent) + "%)" : ""}</small></span><button class="act" data-unfollow="${+g.id}">Remove</button></div>`).join("") : `<small class="dim">None yet. Open a game's Steam page and press "Tell me when on sale".</small>`}
           </div>
         <div class="card"><h3>Address bar shortcuts</h3>
@@ -1555,6 +1568,10 @@
         <div class="card"><h3>Sidebar and video</h3>
           <div class="row"><span>Sidebar icons open in (default)</span>
             <select id="sbopen">${opt("panel", se.sidebar_open || "panel", "Side panel")}${opt("tab", se.sidebar_open, "Current tab")}${opt("newtab", se.sidebar_open, "New tab")}</select></div>
+          <div class="row"><span>Video buttons: skip, speed, louder, loop</span>${flagSw("video_tools")}</div>
+          <small class="dim">Rest your mouse on a video and they show at its top left. Louder is missing on some sites, because it would make their sound stop. For tabs opened after a change.</small>
+          <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>
+          <small class="dim">Video sites like YouTube, Twitch, Netflix and Spotify always may. For another site, open it and use the shield. After you click something on a page, its videos may play.</small>
           <div class="row"><span>Picture-in-picture button</span>${flagSw("pip_button")}</div>
           <div class="row"><span>PiP window opacity</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
           <small class="dim">PiP opens the video in a small always-on-top Bumpyerion window (Alt+P or the PiP button; press again to close). It reopens the page there at the same time, so captions work with the site's own CC button. Move the mouse over it for see-through buttons. Opacity is applied by Windows and may take a second.</small>
@@ -1750,6 +1767,12 @@
         if (to && to !== bmMenu.name) { post({ cmd: "folder_rename", from: bmMenu.name, to }); if (bmFilter === bmMenu.name) bmFilter = to; bmMenu = { type: "folder", name: to }; }
       };
     }
+    if (panel === "tabmenu" && q("#gpname")) {
+      const g = (S.tabs.find(t => t.id === tabMenuId) || {}).group, name = () => post({ cmd: "group", g, do: "name", name: q("#gpname").value });
+      q("#gpsave").onclick = name; q("#gpname").onkeydown = (e) => { if (e.key === "Enter") name(); };
+      q("#gpkeep").onclick = () => post({ cmd: "group", g, do: "save", name: q("#gpname").value || gname(g) });
+      q("#gpclose").onclick = () => { post({ cmd: "group", g, do: "close" }); closeCtx("tabmenu"); };
+    }
     if (panel === "tabmenu") {
       const t = S.tabs.find(x => x.id === tabMenuId);
       el.querySelectorAll("[data-tm]").forEach(b => b.onclick = () => {
@@ -1780,6 +1803,11 @@
     el.querySelectorAll("[data-unmute]").forEach(b => b.onclick = () => post({ cmd: "site_mute", host: b.dataset.unmute }));
     if (q("#impfind")) q("#impfind").onclick = () => post({ cmd: "imp_detect" });
     el.querySelectorAll("[data-imp]").forEach(b => b.onclick = () => post({ cmd: "imp_run", i: +b.dataset.imp }));
+    if (q("#autoplay")) q("#autoplay").onchange = (e) => post({ cmd: "set", autoplay: e.target.value });
+    if (q("#breakmin")) q("#breakmin").onchange = (e) => post({ cmd: "set", break_min: +e.target.value });
+    if (q("#wishget")) q("#wishget").onclick = () => post({ cmd: "wish_get" });
+    if (q("#unfall")) q("#unfall").onclick = (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Sure? Click again"; return; } post({ cmd: "unfollow_all" }); };
+    if (q("#playclear")) q("#playclear").onclick = () => post({ cmd: "play_clear" });
     if (q("#tabsize")) q("#tabsize").onchange = (e) => post({ cmd: "set", tab_size: +e.target.value });
     if (TIDY.includes(panel)) tidyCards(el);
     if (panel === "settings") {
@@ -2145,7 +2173,7 @@
     return { updates: dot("settings"), passwords: !!S.pending, downloads: dot("downloads") || (S.dl_active || 0) > 0 };
   }
   // Line icons in the menus, by label (the shapes are in MENU_HTML).
-  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history page": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "Find and edit": "find", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
+  const MI = { "New tab": "plus", "New window": "win", "Private tab": "mask", "Clean browsing data": "brush", "What's new": "bell", "Open history page": "clock", "Save this password?": "key", "Reopen closed tab": "undo", "Find in page": "find", "Find and edit": "find", "Tab groups": "grid", "This page": "page", History: "clock", Downloads: "down", Bookmarks: "star", Passwords: "key", Google: "globe", "Bumpy Control": "bolt", "Bumpy Cleaner": "brush", "Privacy and security": "shield", "More tools": "grid", Themes: "drop", Settings: "gear", Updates: "undo", "Update available...": "undo", "Restart to update": "undo", Exit: "exit",
     "Print or save as PDF": "page", Screenshot: "cam", "Screenshot an area": "cam", "Reader mode": "lines", "Dark mode for this site": "moon", "Site settings": "gear", "Split view": "win", "Mute or unmute all tabs": "mute", "Add to reading list": "plus", "Search open tabs": "find", Workspaces: "grid", "Reading list": "lines", "Sidebar sites": "win", Alerts: "bell", "Bumpy Notes": "lines", "Page scripts": "code", "AI assist (optional)": "bolt", "Command palette": "find", "Manage passwords": "key" };
   // The main menu holds the everyday things; the rest is one step away in two lists.
   function menuItems(which) {
@@ -2177,6 +2205,14 @@
     const bmRow = (b) => ({ l: b.title || b.url, u: favUrl(b.url), t: b.url, f: (b.title || hostOf(b.url) || "?").charAt(0).toUpperCase(), run: () => post({ cmd: "new_tab", url: b.url }) });
     if (which === "bookmarks") { const bm = S.bookmarks || [], dirs = [...new Set(bm.map(b => b.folder).filter(Boolean))]; return [{ l: "Bookmark this page", i: "plus", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Open bookmarks", i: "star", run: pnl("bookmarks") }, { l: "Bring from another browser", i: "box", run: setCatGo("Import and backup") }]
       .concat(bm.length ? [{ h: "Your bookmarks" }] : [], dirs.slice(0, 12).map(f => ({ l: f + "  \u203A", i: "grid", sub: () => [{ l: "\u2039  Back", sub: () => menuItems("bookmarks") }, { h: f }].concat(bm.filter(b => b.folder === f).slice(0, 40).map(bmRow)) })), bm.filter(b => !b.folder).slice(0, 30).map(bmRow)); }
+    if (which === "groups") {
+      const a = S.tabs.find(t => t.active) || {}, on = [1, 2, 3, 4, 5, 6].filter(g => S.tabs.some(t => t.group === g)), free = [1, 2, 3, 4, 5, 6].find(g => !on.includes(g)), kept = (S.workspaces || []).filter(w => w.g), gp = (g, what, name) => () => post({ cmd: "group", g, do: what, name });
+      return [{ l: "New group with this tab", i: "plus", run: () => { if (!free) return; post({ cmd: "group", g: free, do: "name", name: "" }); gp(free, "add")(); tabMenuId = a.id; openCtx("tabmenu", { t: a.id }); } }]
+        .concat(on.length ? [{ h: "Open now" }] : [], on.map(g => ({ l: gname(g) + "  \u203A", c: GCOL[g], sub: () => { const ts = S.tabs.filter(t => t.group === g), first = (ts[0] || {}).id; return [{ l: "\u2039  Back", sub: () => menuItems("groups") }, { h: gname(g) },
+          { l: collapsedG.has(g) ? "Unfold" : "Fold", i: "lines", run: () => { collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); } }, ...(a.group === g ? [] : [{ l: "Add this tab", i: "plus", run: gp(g, "add") }]), { l: "Rename", i: "page", run: () => { tabMenuId = first; openCtx("tabmenu", { t: first }); } }, { l: "Keep for later", i: "star", run: gp(g, "save", gname(g)) }, { l: "Ungroup", i: "undo", run: gp(g, "clear") }, { l: "Close " + ts.length + (ts.length === 1 ? " tab" : " tabs"), i: "exit", run: gp(g, "close") }, { sep: 1 }]
+          .concat(ts.map(t => ({ l: t.title || t.url || "Tab", u: favUrl(t.url), f: "T", run: () => post({ cmd: "activate", id: t.id }) }))); } })),
+          kept.length ? [{ h: "Kept for later" }] : [], kept.map(w => ({ l: w.name + "  \u203A", c: GCOL[w.g], sub: () => [{ l: "\u2039  Back", sub: () => menuItems("groups") }, { h: w.name }, { l: "Open " + w.n + (w.n === 1 ? " tab" : " tabs"), i: "win", run: () => post({ cmd: "ws_open", name: w.name, replace: false }) }, { l: "Forget it", i: "exit", run: () => post({ cmd: "ws_delete", name: w.name }) }] })));
+    }
     if (which === "edit") { const ed = (w) => () => post({ cmd: "edit_page", what: w }); return [{ l: "Find in page", k: "Ctrl+F", run: act("find") }, { sep: 1 }, { l: "Cut", i: "scis", k: "Ctrl+X", run: ed("cut") }, { l: "Copy", i: "copy", k: "Ctrl+C", run: ed("copy") }, { l: "Paste", i: "clip", k: "Ctrl+V", run: ed("paste") }]; }
     if (which === "settings") { const se = S.settings || {}; return [{ l: "All settings", i: "gear", run: () => { setHome(); pnl("settings")(); } }, { sep: 1 },
       sw("Block ads and trackers", "adblock", !!se.adblock, "shield"), sw("Reopen last tabs", "restore_tabs", !!se.restore_tabs, "clock"), sw("Quiet: no pop-ups", "alerts_quiet", !!se.alerts_quiet, "bell"), { sep: 1 }]
@@ -2189,7 +2225,7 @@
     return (st === "ready" ? [{ n: 1, l: "Restart to update", d: true, run: () => post({ cmd: "update_restart" }) }] : S.pending ? [{ n: 1, l: "Save this password?", run: pnl("pwbox") }] : []).concat([
       { b: 1, l: "New tab", t: "Ctrl+T", run: act("newtab") }, { b: 1, l: "New window", t: "Ctrl+N", run: act("new_window") }, { b: 1, l: "Private tab", t: "Ctrl+Shift+N", run: act("private_tab") },
       { h: "Your Bumpyerion" },
-      { ...sub("Passwords", "passwords"), d: n.passwords }, sub("History", "history"), { ...sub("Downloads", "downloads"), d: n.downloads }, sub("Bookmarks", "bookmarks"),
+      { ...sub("Passwords", "passwords"), d: n.passwords }, sub("History", "history"), { ...sub("Downloads", "downloads"), d: n.downloads }, sub("Bookmarks", "bookmarks"), sub("Tab groups", "groups"),
       sub("Google", "google"), { l: "Themes", run: pnl("themes") }, { l: "Clean browsing data", k: "Ctrl+Shift+Del", run: pnl("cleaner") },
       { h: "Tools and actions" },
       { zoom: z }, { sep: 1 },
@@ -2214,7 +2250,7 @@
     ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
     return vars;
   }
-  const menuRow = (it) => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: it.i || MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft, sw: it.sw };
+  const menuRow = (it) => it.sep ? { sep: 1 } : it.h ? { h: it.h } : it.zoom ? { zoom: it.zoom } : { l: it.l, k: it.k || "", u: it.u, t: it.t, f: it.f, i: it.i || MI[String(it.l).replace(/\s*\u203A$/, "")] || "", d: it.d ? 1 : 0, b: it.b, n: it.n, ft: it.ft, sw: it.sw, c: it.c };
   // A list beside the menu. `from` makes it again after a switch was pressed.
   function openSub(from, y) {
     menu.from = from; menu.sub = from();
@@ -2237,10 +2273,8 @@
     $("#sphead").style.display = "none";
     $("#sphandle").style.display = "none";
     const pinned = !!(S.settings && S.settings.side_docked === true);
-    if (on) {
-      const cs = getComputedStyle(document.body), vars = {};
-      ["bg", "bg2", "bg3", "line", "fg", "dim", "accent"].forEach(k => { vars[k] = cs.getPropertyValue("--" + k).trim(); });
-      const key = JSON.stringify(vars);
+    if (!OV) {
+      const vars = menuVars(), key = JSON.stringify(vars);
       if (key !== headVarsSent) { headVarsSent = key; post({ cmd: "side_head_vars", vars }); }
     }
     $("#sppin").classList.toggle("on", pinned);

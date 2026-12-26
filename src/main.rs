@@ -289,6 +289,7 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
       }
       var more = main && /\s*\u203A$/.test(it.l || ''), s = document.createElement('span'); s.textContent = more ? it.l.replace(/\s*\u203A$/, '') : it.l || '';
       ic = svg(it.i); if (ic) s.insertBefore(ic, s.firstChild);
+      if (/^#[0-9a-f]{6}$/i.test(it.c || '')) { var col = document.createElement('i'); col.style.cssText = 'display:inline-block;width:11px;height:11px;border-radius:4px;margin-right:13px;vertical-align:-1px;background:' + it.c; s.insertBefore(col, s.firstChild); }
       d.appendChild(s);
       if (it.d) { var dt = document.createElement('i'); dt.className = 'dot'; s.appendChild(dt); }
       if (it.k) { var kb = document.createElement('kbd'); kb.textContent = it.k; d.appendChild(kb); }
@@ -436,6 +437,99 @@ const JUNK_SCRIPT: &str = r#"
   }, true);
 })();
 "#;
+
+/// Runs in every page and every box in it: a small bar on videos (speed, louder, loop, skip) and no videos that
+/// start by themselves. Boxes only know the site in the address bar from `ancestorOrigins`.
+const VIDEO_SCRIPT: &str = r#"
+(function () {
+  if (window.__ferVid) return;
+  try { Object.defineProperty(window, '__ferVid', { value: true }); } catch (e) { return; }
+  var TOOLS = __TOOLS__, AUTO = '__AUTO__', FREE = __FREE__;
+  var top_ = location.hostname;
+  try { top_ = window.top.location.hostname; } catch (e) { try { var ao = location.ancestorOrigins; top_ = new URL(ao[ao.length - 1]).hostname; } catch (x) {} }
+  top_ = top_.replace(/^www\./, '');
+  var free = FREE.some(function (h) { return top_ === h || top_.slice(-h.length - 1) === '.' + h; });
+  if (AUTO !== 'all' && !free) {
+    // "sound": only the ones you would hear. Any click or key on the page counts as a yes.
+    var used = function () { return !navigator.userActivation || navigator.userActivation.hasBeenActive; };
+    var stop = function (v) { return !used() && (AUTO === 'none' || !v.muted && v.volume > 0); };
+    var play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (stop(this)) return Promise.reject(new DOMException('Bumpyerion waits until you press play', 'NotAllowedError'));
+      return play.apply(this, arguments);
+    };
+    ['play', 'volumechange'].forEach(function (k) {
+      document.addEventListener(k, function (e) { if (e.target instanceof HTMLMediaElement && !e.target.paused && stop(e.target)) e.target.pause(); }, true);
+    });
+  }
+  if (!TOOLS) return;
+  var bar = null, cur = null, hide = 0, st = new WeakMap(), ctx = null, lab = {};
+  var of = function (v) { if (!st.has(v)) st.set(v, { rate: 1, gain: null, vol: 1 }); return st.get(v); };
+  var SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3], LOUD = [1, 1.5, 2, 3];
+  // Louder goes through the sound engine. Sound from another site would go silent there, for good, so not then.
+  var canLouder = function (v) {
+    if (of(v).gain) return true;
+    if (v.mediaKeys || v.srcObject || !v.currentSrc) return false;
+    if (v.crossOrigin !== null) return true;
+    try { var u = new URL(v.currentSrc); return u.protocol === 'blob:' || u.origin === location.origin; } catch (e) { return false; }
+  };
+  var louder = function (v) {
+    var s = of(v), next = LOUD[(LOUD.indexOf(s.vol) + 1) % LOUD.length];
+    if (!s.gain) {
+      ctx = ctx || new AudioContext(); s.gain = ctx.createGain();
+      ctx.createMediaElementSource(v).connect(s.gain); s.gain.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    s.vol = next; s.gain.gain.value = next;
+  };
+  var skip = function (v, d) { v.currentTime = Math.max(0, Math.min(isFinite(v.duration) ? v.duration : 1e9, v.currentTime + d)); };
+  var show = function () {
+    if (!cur) return; var s = of(cur), live = !isFinite(cur.duration) || /(^|\.)netflix\.com$/.test(location.hostname);
+    lab.rate.textContent = (Math.round(cur.playbackRate * 100) / 100) + 'x'; lab.vol.textContent = Math.round(s.vol * 100) + '%';
+    lab.vol.style.display = canLouder(cur) ? '' : 'none'; lab.back.style.display = lab.fwd.style.display = live ? 'none' : '';
+    lab.loop.style.color = cur.loop ? '#ff5c7a' : '#fff'; lab.loop.style.display = live ? 'none' : '';
+  };
+  var make = function () {
+    bar = document.createElement('div');
+    bar.style.cssText = 'all:initial;position:fixed;z-index:2147483647;display:none;gap:1px;padding:3px;border-radius:9px;background:rgba(20,20,28,.88);border:1px solid rgba(255,255,255,.25);';
+    var b = function (k, t, title, fn) {
+      var e = document.createElement('button'); lab[k] = e; e.type = 'button'; e.textContent = t; e.title = title;
+      e.style.cssText = 'all:initial;color:#fff;font:600 12px system-ui,sans-serif;padding:4px 7px;border-radius:6px;cursor:pointer;';
+      e.onmouseenter = function () { e.style.background = 'rgba(255,255,255,.18)'; }; e.onmouseleave = function () { e.style.background = ''; };
+      // The player under it must not see these clicks.
+      ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick'].forEach(function (n) { e.addEventListener(n, function (x) { x.stopPropagation(); }); });
+      e.addEventListener('click', function (x) { x.stopPropagation(); x.preventDefault(); if (cur) { try { fn(cur); } catch (err) {} show(); } });
+      bar.appendChild(e);
+    };
+    b('back', '\u221210', 'Back 10 seconds', function (v) { skip(v, -10); });
+    b('fwd', '+10', 'Forward 10 seconds', function (v) { skip(v, 10); });
+    b('rate', '1x', 'Faster. Right-click: slower', function (v) { speed(v, 1); });
+    lab.rate.addEventListener('contextmenu', function (x) { x.preventDefault(); x.stopPropagation(); if (cur) { speed(cur, -1); show(); } });
+    b('vol', '100%', 'Louder', louder);
+    b('loop', '\u21BB', 'Play it again and again', function (v) { v.loop = !v.loop; });
+  };
+  var speed = function (v, d) {
+    var i = 0; SPEEDS.forEach(function (x, n) { if (Math.abs(x - v.playbackRate) < Math.abs(SPEEDS[i] - v.playbackRate)) i = n; });
+    v.playbackRate = of(v).rate = SPEEDS[(i + d + SPEEDS.length) % SPEEDS.length];
+  };
+  // The next video in the same player keeps the speed.
+  document.addEventListener('loadeddata', function (e) { var v = e.target; if (v instanceof HTMLVideoElement && st.has(v) && of(v).rate !== 1) v.playbackRate = of(v).rate; }, true);
+  document.addEventListener('mousemove', function (e) {
+    if (bar && e.composedPath().indexOf(bar) >= 0) { clearTimeout(hide); return; }
+    var hit = null; [].forEach.call(document.getElementsByTagName('video'), function (v) {
+      var r = v.getBoundingClientRect(); if (r.width > 280 && r.height > 150 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) hit = v;
+    });
+    if (!hit) { if (bar) bar.style.display = 'none'; return; }
+    if (!bar) make();
+    cur = hit; var home = document.fullscreenElement && document.fullscreenElement !== hit ? document.fullscreenElement : document.body || document.documentElement;
+    if (bar.parentNode !== home) home.appendChild(bar);
+    var q = hit.getBoundingClientRect(); bar.style.left = Math.max(4, q.left + 10) + 'px'; bar.style.top = Math.max(4, q.top + 10) + 'px'; bar.style.display = 'flex'; show();
+    clearTimeout(hide); hide = setTimeout(function () { bar.style.display = 'none'; }, 2500);
+  }, true);
+})();
+"#;
+/// Sites made for watching or listening: they may start by themselves.
+const PLAYERS: [&str; 16] = ["youtube.com", "music.youtube.com", "twitch.tv", "netflix.com", "disneyplus.com", "primevideo.com", "hulu.com", "max.com", "crunchyroll.com", "spotify.com", "soundcloud.com", "tiktok.com", "kick.com", "vimeo.com", "paramountplus.com", "plex.tv"];
 
 /// Runs inside Bumpyerion's mini player window: shows only the video (or the whole YouTube/Twitch
 /// player, so captions and controls stay), resumes at the same time, and adds an opacity bar.
@@ -1136,6 +1230,10 @@ enum UserEvent {
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
     Load(u32, String),
+    /// The panel that was opened as this number: had enough time to load (false), or to draw itself (true).
+    SideReady(u32, bool),
+    /// The Steam wishlist: ids and names. None: no answer.
+    Wishlist(Option<Vec<(u32, String)>>),
     /// Windows Hello answered.
     Hello(hello::Reply),
     /// Windows: a box inside a page did not load ("refused" or "down").
@@ -1489,6 +1587,9 @@ struct Cycle {
 struct Workspace {
     name: String,
     tabs: Vec<SessionTab>,
+    /// A saved tab group: its colour. 0: a normal workspace.
+    #[serde(default)]
+    group: u8,
 }
 
 #[derive(Serialize)]
@@ -1585,6 +1686,9 @@ struct App {
     hello_on: bool,
     hello_can: bool,
     hello_busy: bool,
+    /// The new side panel is in its place, behind the one before it.
+    side_in: bool,
+    wish_busy: bool,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -1623,6 +1727,7 @@ struct App {
     first_step: Option<(String, String, Instant)>,
     pw_never: Vec<String>,
     flags: Arc<privacy::Flags>,
+    leaving: Option<SideState>,
     side: Option<SideState>,
     /// Side panels that were closed but kept loaded (only when "keep panels loaded" is on).
     kept: Vec<SideState>,
@@ -1666,6 +1771,12 @@ struct App {
     /// The tab stuck to the mouse, what it should show, and the window it would join (0: none).
     ghost: Option<Ghost>,
     ghost_want: Option<Value>,
+    /// The Steam game being played (id, name, seconds this time) and the time of the last days.
+    playing: Option<(u32, String, u64)>,
+    play: habits::Play,
+    /// The break reminder: its text and the seconds it stays.
+    nudge: Option<(String, u32)>,
+    nudge_view: Option<Ghost>,
     drop_on: u32,
     closing: Vec<u32>,
     /// Something changed that the other windows may show too.
@@ -1680,6 +1791,8 @@ struct Win {
     tabs: Vec<Tab>,
     side: Option<SideState>,
     kept: Vec<SideState>,
+    /// The side panel before this one, on screen until the new one is ready.
+    leaving: Option<SideState>,
     toast_view: Option<WebView>,
     menu_view: Option<WebView>,
     /// The list beside the menu: kept hidden while the menu is open, so the next one shows at once.
@@ -1722,7 +1835,7 @@ impl Ghost {
     fn new(target: &EventLoopWindowTarget<(u32, UserEvent)>, data: &Value, at: (i32, i32), ext: bool, proxy_port: u16, _events: Events) -> Option<Ghost> {
         let b = WindowBuilder::new()
             .with_title("Bumpyerion tab")
-            .with_inner_size(LogicalSize::new(220.0, 38.0))
+            .with_inner_size(LogicalSize::new(data["w"].as_f64().unwrap_or(220.0), 38.0))
             .with_decorations(false)
             .with_resizable(false)
             .with_always_on_top(true)
@@ -1787,8 +1900,9 @@ impl Ghost {
         p.load_from_data(css.as_bytes()).ok()?;
         w.style_context().add_provider(&p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         label.style_context().add_provider(&p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-        w.set_default_size(220, 38);
-        w.set_size_request(220, 38);
+        let wide = data["w"].as_i64().unwrap_or(220) as i32;
+        w.set_default_size(wide, 38);
+        w.set_size_request(wide, 38);
         let mut g = Ghost(w, None);
         g.place(at);
         g.0.show_all();
@@ -1880,7 +1994,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side kept toast_view menu_view sub_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view shot_view panel_view head_view chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2092,6 +2206,7 @@ impl App {
             wid,
             tabs: Vec::new(),
             side: None,
+            leaving: None,
             kept: Vec::new(),
             toast_view: None,
             menu_view: None,
@@ -2166,6 +2281,17 @@ impl App {
 
     /// After every event: open and close windows, and show changes everywhere.
     fn settle(&mut self, target: &EventLoopWindowTarget<(u32, UserEvent)>) {
+        // The break reminder uses the same small window on top of everything as a dragged tab.
+        if let Some((text, left)) = &mut self.nudge {
+            if self.nudge_view.is_none() && *left > 0 {
+                let look = serde_json::json!({ "title": text.as_str(), "w": 380, "look": self.settings.look });
+                let at = target.primary_monitor().map_or((40, 40), |m| (m.position().x + m.size().width as i32 / 2 - (190.0 * m.scale_factor()) as i32, m.position().y + 40));
+                self.nudge_view = Ghost::new(target, &look, at, self.ext, self.proxy_port, self.events.clone());
+            } else if *left == 0 {
+                self.nudge = None;
+                self.nudge_view = None;
+            }
+        }
         if let Some(what) = self.ghost_want.take() {
             self.ghost_show(target, &what);
         }
@@ -2241,6 +2367,15 @@ impl App {
     }
 
     /// Where the side panel's webview goes (below its 36px header, which the chrome draws).
+    /// Where the side panel is now: outside the window as long as the one before it is on screen.
+    fn side_place(&self) -> Rect {
+        let mut r = self.side_rect();
+        if self.leaving.is_some() && !self.side_in {
+            r.position = LogicalPosition::new(-5000.0, 0.0).into();
+        }
+        r
+    }
+
     fn side_rect(&self) -> Rect {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
@@ -2273,6 +2408,9 @@ impl App {
             }
         }
         if let Some(s) = &self.side {
+            let _ = s.view.set_bounds(self.side_place());
+        }
+        if let Some(s) = &self.leaving {
             let _ = s.view.set_bounds(self.side_rect());
         }
         if let Some(h) = &self.head_view {
@@ -2299,7 +2437,8 @@ impl App {
     /// Everything that floats goes in front of the pages, in this order.
     fn restack(&self) {
         let side = self.side.as_ref().map(|s| &s.view);
-        for v in [side, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref()].into_iter().flatten() {
+        let before = self.leaving.as_ref().map(|s| &s.view);
+        for v in [side, before, self.head_view.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref()].into_iter().flatten() {
             raise(v);
         }
     }
@@ -2308,11 +2447,19 @@ impl App {
         Self::mk_rect(self.side_w(), self.top_h(), self.settings.side_panel_w as f64, SIDE_HEAD_H)
     }
 
+    /// The colour of Bumpyerion's own panels, so they don't flash white before they are drawn.
+    fn own_back(&self) -> (u8, u8, u8, u8) {
+        let c = self.head_vars["bg2"].as_str().and_then(|c| u32::from_str_radix(c.strip_prefix('#')?, 16).ok().filter(|_| c.len() == 7)).unwrap_or(0x14141c);
+        ((c >> 16) as u8, (c >> 8) as u8, c as u8, 255)
+    }
+
     /// The side panel's little header (name, pin, reload, open as tab, close) floats over the page too.
     fn make_head(&mut self) {
+        let back = self.own_back();
         let ev = self.events.clone();
         let init = format!("window.__init = {};", serde_json::json!({ "vars": self.head_vars }));
         let view = new_view(self.ext)
+            .with_background_color(back)
             .with_bounds(self.head_rect())
             // Same proxy config as every other view, or WebView2 refuses to share its browser process.
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
@@ -2427,6 +2574,7 @@ impl App {
         }
         let ev = self.events.clone();
         self.sub_view = new_view(self.ext)
+            .with_background_color(self.own_back())
             .with_bounds(self.sub_rect())
             .with_visible(cfg!(target_os = "linux")) // one that starts hidden stays black there
             .with_focused(false)
@@ -2510,6 +2658,7 @@ impl App {
         let ev = self.events.clone();
         let script = format!("window.__init = {};", init);
         let view = new_view(self.ext)
+            .with_background_color(self.own_back())
             .with_bounds(self.menu_rect())
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
             .with_html(MENU_HTML.replace("__IC__", ICONS))
@@ -2687,6 +2836,13 @@ impl App {
         JUNK_SCRIPT.replace("__POPOK__", &serde_json::to_string(&self.may_open_tabs()).unwrap_or_else(|_| "[]".into()))
     }
 
+    fn video_script(&self) -> String {
+        let mut free: Vec<&str> = PLAYERS.to_vec();
+        free.extend(self.settings.site_prefs.iter().filter(|(_, p)| p.play_ok).map(|(h, _)| h.as_str()));
+        let auto = if ["all", "none"].contains(&self.settings.autoplay.as_str()) { self.settings.autoplay.as_str() } else { "sound" };
+        VIDEO_SCRIPT.replace("__TOOLS__", if self.settings.video_tools { "true" } else { "false" }).replace("__AUTO__", auto).replace("__FREE__", &serde_json::json!(free).to_string())
+    }
+
     fn keys_json(&self) -> String {
         serde_json::to_string(&self.settings.custom_keys).unwrap_or_else(|_| "[]".into())
     }
@@ -2716,6 +2872,7 @@ impl App {
             .with_incognito(private)
             .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
             .with_initialization_script_for_main_only(if self.settings.block_popups && !is_side(id) { self.junk_script() } else { String::new() }, false)
+            .with_initialization_script_for_main_only(self.video_script(), false)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
             .with_navigation_handler(move |u: String| {
@@ -3293,6 +3450,47 @@ impl App {
         }
     }
 
+    /// Give a tab a group, and put it beside the others of that group.
+    fn join_group(&mut self, id: u32, g: u8) {
+        let Some(at) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let mut t = self.tabs.remove(at);
+        t.group = g;
+        let to = self.tabs.iter().rposition(|x| g > 0 && x.group == g && x.pinned == t.pinned).map_or(at, |i| i + 1);
+        self.tabs.insert(to, t);
+    }
+
+    fn group_do(&mut self, g: u8, what: &str, name: &str) {
+        let ids: Vec<u32> = self.tabs.iter().filter(|t| t.group == g).map(|t| t.id).collect();
+        match what {
+            "name" => {
+                self.settings.group_names.resize(6, String::new());
+                self.settings.group_names[g as usize - 1] = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(24).collect();
+                self.settings.save();
+            }
+            "add" => {
+                if let Some(id) = self.active {
+                    self.join_group(id, g);
+                }
+            }
+            "clear" => self.tabs.iter_mut().filter(|t| t.group == g).for_each(|t| t.group = 0),
+            "close" => ids.into_iter().for_each(|id| self.close_tab(id)),
+            "save" => {
+                let tabs: Vec<SessionTab> = self.tabs.iter().filter(|t| t.group == g && !t.private && is_real_url(&t.url)).map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: false, group: g }).collect();
+                let name = if name.trim().is_empty() { "Group".to_string() } else { name.trim().chars().take(40).collect() };
+                if tabs.is_empty() {
+                    self.set_status("Open a page in this group first");
+                } else {
+                    self.workspaces.retain(|w| w.name != name);
+                    self.workspaces.push(Workspace { name: name.clone(), tabs, group: g });
+                    store::save_json("workspaces.json", &self.workspaces);
+                    self.set_status(format!("Saved the group {name}. Find it in Menu, Tab groups"));
+                }
+            }
+            _ => {}
+        }
+        self.push_state();
+    }
+
     fn sort_pinned(&mut self) {
         self.tabs.sort_by_key(|t| !t.pinned); // stable: keeps the order inside each part
     }
@@ -3485,6 +3683,44 @@ impl App {
                 let _ = v.evaluate_script(&js);
             }
         }
+    }
+
+    /// Ask Steam for the wishlist of the account that used Steam last on this computer.
+    fn wish_get(&mut self) {
+        let Some(id) = steam::account() else {
+            self.set_status("Steam was not found on this computer, or nobody signed in yet");
+            self.push_state();
+            return;
+        };
+        if std::mem::replace(&mut self.wish_busy, true) {
+            return;
+        }
+        let ev = self.events.clone();
+        std::thread::spawn(move || {
+            let ids = steam::wishlist(&fetch_text(&steam::wish_url(id), 20));
+            let games = ids.map(|ids| {
+                let names: std::collections::HashMap<u32, String> = ids.chunks(50).flat_map(|c| steam::names(&fetch_text(&steam::names_url(c), 20))).collect();
+                ids.into_iter().map(|i| (i, names.get(&i).cloned().unwrap_or_default())).collect()
+            });
+            let _ = ev.send_event(UserEvent::Wishlist(games));
+        });
+        self.set_status("Asking Steam for your wishlist...");
+        self.push_state();
+    }
+
+    fn wish_got(&mut self, games: Option<Vec<(u32, String)>>) {
+        self.wish_busy = false;
+        match games {
+            None => self.set_status("Steam did not answer. Try again later"),
+            Some(g) if g.is_empty() => self.set_status("Your wishlist is empty or private. In Steam: Edit Profile, Privacy Settings, set Game details to Public"),
+            Some(g) => {
+                let (new, full) = self.alerts.follow_all(&g);
+                self.save_alerts();
+                self.set_status(format!("{new} games added from your wishlist{}", if full { ". The list is full now" } else { "" }));
+                self.check_alerts();
+            }
+        }
+        self.push_state();
     }
 
     fn save_alerts(&self) {
@@ -4052,6 +4288,7 @@ impl App {
         self.toast_kind = note.kind;
         let ev = self.events.clone();
         self.toast_view = new_view(self.ext)
+            .with_background_color(self.own_back())
             .with_bounds(self.toast_rect())
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
             .with_html(TOAST_HTML)
@@ -4071,8 +4308,35 @@ impl App {
         Self::mk_rect((x + w - tw - 18.0).max(x), (y + h - th - 18.0).max(y), tw, th)
     }
 
+    /// The game timer: starts, or stops and saves.
+    fn game_time(&mut self, id: u32) {
+        self.playing = (id > 0).then(|| {
+            if self.games.is_empty() {
+                self.games = steam::games();
+            }
+            (id, self.games.iter().find(|g| g.id == id).map_or(format!("Game {id}"), |g| g.name.clone()), 0)
+        });
+        store::save_json("play.json", &self.play);
+    }
+
+    /// Once a second while a game runs.
+    fn play_tick(&mut self) {
+        let Some((_, name, secs)) = &mut self.playing else { return };
+        *secs += 1;
+        let (now, every) = (*secs, self.settings.break_min * 60);
+        self.play.add(name, 1, ((store::now_secs() as i64 + self.tz_min * 60) / 86_400).max(0) as u64);
+        if now % 60 == 0 {
+            store::save_json("play.json", &self.play);
+        }
+        if every > 0 && now % every == 0 {
+            self.nudge = Some((format!("You've played for {}. Time for a short break?", habits::fmt_dur(now)), 12));
+            self.window.request_user_attention(Some(tao::window::UserAttentionType::Informational));
+        }
+    }
+
     /// A Steam game started or stopped: make room for it, then put things back.
     fn game_changed(&mut self, id: u32) {
+        self.game_time(id);
         if id > 0 && self.settings.game_mode {
             if self.games.is_empty() {
                 self.games = steam::games();
@@ -4143,7 +4407,44 @@ impl App {
     /// Take the open side panel away: keep it loaded (hidden) or drop it, per the setting.
     fn stash_side(&mut self) {
         self.head_view = None;
-        if let Some(mut sp) = self.side.take() {
+        self.side_left();
+        if let Some(sp) = self.side.take() {
+            self.put_away(sp);
+        }
+        // Keyboard focus was in the closed panel: give it back to the page.
+        self.focused.clear();
+        if let Some(id) = self.active {
+            self.focus_view(&format!("t{id}"));
+        }
+    }
+
+    /// The next panel has loaded (or it takes too long). It goes behind the one before it, to draw itself there.
+    fn side_loaded(&mut self) {
+        if self.leaving.is_none() || std::mem::replace(&mut self.side_in, true) {
+            return;
+        }
+        self.relayout();
+        self.restack();
+        let (ev, seq) = (self.events.clone(), self.side_seq);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(180));
+            let _ = ev.send_event(UserEvent::SideReady(seq, true));
+        });
+    }
+
+    /// The panel before this one may go now.
+    fn side_left(&mut self) {
+        if let Some(sp) = self.leaving.take() {
+            if let Some(s) = &self.side {
+                let _ = s.view.set_bounds(self.side_rect());
+            }
+            self.restack();
+            self.put_away(sp);
+        }
+    }
+
+    fn put_away(&mut self, mut sp: SideState) {
+        {
             if self.settings.keep_sites.contains(&sp.site) {
                 let _ = sp.view.set_visible(false);
                 sp.hidden_at = Instant::now();
@@ -4155,11 +4456,6 @@ impl App {
             } else {
                 self.park(sp.id, Some(sp.view));
             }
-        }
-        // Keyboard focus was in the closed panel: give it back to the page.
-        self.focused.clear();
-        if let Some(id) = self.active {
-            self.focus_view(&format!("t{id}"));
         }
     }
 
@@ -4176,14 +4472,26 @@ impl App {
     }
 
     fn open_side(&mut self, name: &str, url: &str) {
-        self.stash_side();
+        // The panel that is open stays in front until the new one has something to show.
+        self.side_left();
+        self.leaving = self.side.take();
+        self.side_in = false;
+        let (ev, seq) = (self.events.clone(), self.side_seq + 1);
+        let wait = |ms: u64, ev: Events| {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(ms));
+                let _ = ev.send_event(UserEvent::SideReady(seq, false));
+            });
+        };
         if let Some(pos) = self.kept.iter().position(|k| k.site == url) {
             // Bring a kept panel back exactly as you left it.
             let sp = self.kept.remove(pos);
-            let _ = sp.view.set_bounds(self.side_rect());
+            let _ = sp.view.set_bounds(self.side_place());
             let _ = sp.view.set_visible(true);
             let _ = sp.view.focus();
             self.side = Some(sp);
+            self.side_seq += 1;
+            wait(60, ev);
             self.rest_pages();
             self.restack(); // pages opened since then are in front of it
             self.make_head();
@@ -4193,7 +4501,7 @@ impl App {
         }
         self.side_seq += 1;
         let id = SIDE_BASE + self.side_seq;
-        match self.make_view(id, url, false, self.side_rect()) {
+        match self.make_view(id, url, false, self.side_place()) {
             Ok(v) => {
                 if self.settings.muted_panels.iter().any(|x| x == url) {
                     mute_view(&v, true);
@@ -4209,10 +4517,16 @@ impl App {
                     url: url.to_string(),
                     rest: Rest::default(),
                 });
+                wait(1500, ev);
+                self.restack();
                 self.make_head();
                 self.relayout();
             }
-            Err(_) => self.set_status("Couldn't open the side panel"),
+            Err(_) => {
+                self.side_left();
+                self.head_view = None;
+                self.set_status("Couldn't open the side panel")
+            }
         }
         self.push_state();
     }
@@ -4657,6 +4971,8 @@ impl App {
             "tabs": tabs,
             "settings": self.settings,
             "stats": self.stats,
+            "play": { "now": self.playing.as_ref().map(|p| (&p.1, p.2)), "days": self.play.days(((store::now_secs() as i64 + self.tz_min * 60) / 86_400).max(0) as u64) },
+            "wish_busy": self.wish_busy,
             "started_ms": STEPS.lock().ok().and_then(|s| s.iter().find(|x| x.0 == "toolbar ready").map(|x| x.1 as u64)),
             "blocklist_n": self.proxy.extra_len(),
             "blocked": self.proxy.blocked.load(Ordering::Relaxed),
@@ -4669,7 +4985,7 @@ impl App {
             "downloads": downloads,
             "dl_active": self.downloads.iter().filter(|d| !d.done).count(),
             "scripts": self.scripts.iter().map(|x| serde_json::json!({ "id": x.id, "name": x.name, "matches": x.matches, "enabled": x.enabled, "css_n": x.css.len(), "js_n": x.js.len() })).collect::<Vec<_>>(),
-            "workspaces": self.workspaces.iter().map(|w| serde_json::json!({ "name": w.name, "n": w.tabs.len() })).collect::<Vec<_>>(),
+            "workspaces": self.workspaces.iter().map(|w| serde_json::json!({ "name": w.name, "n": w.tabs.len(), "g": w.group })).collect::<Vec<_>>(),
             "vault": {
                 "exists": self.vault.exists(),
                 "unlocked": self.vault.unlocked(),
@@ -4782,6 +5098,7 @@ impl App {
             self.state_value()
         );
         let view = new_view(self.ext)
+            .with_background_color(self.own_back())
             .with_bounds(self.panel_rect())
             .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: self.proxy_port.to_string() }))
             .with_html(ui_html())
@@ -5152,10 +5469,14 @@ impl App {
             "tab_group" => {
                 if let Some(id) = id {
                     let g = msg["group"].as_u64().unwrap_or(0).min(6) as u8;
-                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                        t.group = g;
-                    }
+                    self.join_group(id, g);
                     self.push_state();
+                }
+            }
+            "group" => {
+                let g = msg["g"].as_u64().unwrap_or(0).min(6) as u8;
+                if g > 0 {
+                    self.group_do(g, msg["do"].as_str().unwrap_or(""), msg["name"].as_str().unwrap_or(""));
                 }
             }
             "site_mute" => {
@@ -5295,6 +5616,9 @@ impl App {
                     if let Some(b) = msg["adblock_off"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().adblock_off = b;
                     }
+                    if let Some(b) = msg["play_ok"].as_bool() {
+                        self.settings.site_prefs.entry(host.clone()).or_default().play_ok = b;
+                    }
                     if let Some(b) = msg["tabs_ok"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().tabs_ok = b;
                     }
@@ -5307,6 +5631,17 @@ impl App {
                     self.save_prefs();
                     self.push_state();
                 }
+            }
+            "wish_get" => self.wish_get(),
+            "unfollow_all" => {
+                self.alerts.games.clear();
+                self.save_alerts();
+                self.push_state();
+            }
+            "play_clear" => {
+                self.play = Default::default();
+                store::save_json("play.json", &self.play);
+                self.push_state();
             }
             "unallow" => {
                 if let Some(h) = msg["host"].as_str() {
@@ -5660,7 +5995,7 @@ impl App {
                     self.set_status("Give the workspace a name and open at least one page");
                 } else {
                     self.workspaces.retain(|w| w.name != name);
-                    self.workspaces.push(Workspace { name: name.clone(), tabs });
+                    self.workspaces.push(Workspace { name: name.clone(), tabs, group: 0 });
                     self.workspaces.truncate(30);
                     store::save_json("workspaces.json", &self.workspaces);
                     self.set_status(format!("Saved workspace {name}"));
@@ -6296,6 +6631,15 @@ impl App {
                 if let Some(v) = msg["toolbar_icons"].as_bool() {
                     s.toolbar_icons = v;
                 }
+                if let Some(v) = msg["video_tools"].as_bool() {
+                    s.video_tools = v;
+                }
+                if let Some(v) = msg["autoplay"].as_str().filter(|v| ["all", "sound", "none"].contains(v)) {
+                    s.autoplay = v.into();
+                }
+                if let Some(v) = msg["break_min"].as_u64() {
+                    s.break_min = v.min(600);
+                }
                 if let Some(v) = msg["pip_button"].as_bool() {
                     s.pip_button = v;
                 }
@@ -6630,6 +6974,10 @@ impl App {
 
     fn on_tick(&mut self) {
         self.ticks += 1;
+        self.play_tick();
+        if let Some((_, left)) = &mut self.nudge {
+            *left = left.saturating_sub(1);
+        }
         // Shortly after starting, then every four hours.
         if self.ticks % (4 * 3600) == 12 && self.settings.update_mode != "off" && self.game.is_none() {
             self.update_check(false, false);
@@ -7739,6 +8087,8 @@ fn main() -> wry::Result<()> {
         hello_on: cfg!(windows) && hello::file().exists(),
         hello_can: false,
         hello_busy: false,
+        side_in: false,
+        wish_busy: false,
         corner_token: vault::random_token(),
         away: false,
         hold: false,
@@ -7772,6 +8122,7 @@ fn main() -> wry::Result<()> {
         pw_never: store::load_json("pw_never.json"),
         flags,
         side: None,
+        leaving: None,
         kept: Vec::new(),
         workspaces: store::load_json("workspaces.json"),
         habits: store::load_json("habits.json"),
@@ -7806,6 +8157,10 @@ fn main() -> wry::Result<()> {
         want: Vec::new(),
         ghost: None,
         ghost_want: None,
+        playing: None,
+        play: store::load_json("play.json"),
+        nudge: None,
+        nudge_view: None,
         drop_on: 0,
         closing: Vec::new(),
         stale: std::cell::Cell::new(false),
@@ -8013,7 +8368,16 @@ fn main() -> wry::Result<()> {
                         app.push_state();
                     }
                 }
-                UserEvent::Loaded(id, _) if is_side(id) => {}
+                UserEvent::Loaded(id, _) if is_side(id) => {
+                    if app.leaving.is_some() && app.side.as_ref().is_some_and(|s| s.id == id) {
+                        app.side_loaded();
+                    }
+                }
+                UserEvent::SideReady(seq, drawn) => {
+                    if app.side_seq == seq {
+                        if drawn { app.side_left() } else { app.side_loaded() }
+                    }
+                }
                 UserEvent::Loaded(id, _) if { step("page loaded"); let _ = id; false } => {}
                 UserEvent::Load(id, url) if is_side(id) => {
                     if let Some(sp) = app.side_by_id(id) {
@@ -8238,6 +8602,7 @@ fn main() -> wry::Result<()> {
                     }
                     app.games = list;
                 }
+                UserEvent::Wishlist(g) => app.wish_got(g),
                 UserEvent::GameRunning(id) => app.game_changed(id),
                 UserEvent::ToastMsg(what) => {
                     app.toast_view = None;

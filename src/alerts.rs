@@ -8,7 +8,7 @@ use serde_json::Value;
 /// Stores that can be picked for free game alerts: our name, and the one in the feed.
 pub const STORES: [(&str, &str); 5] = [("steam", "Steam"), ("epic", "Epic Games Store"), ("gog", "GOG"), ("itch", "Itch.io"), ("ubisoft", "Ubisoft")];
 pub const FREE_FEED: &str = "https://www.gamerpower.com/api/giveaways?platform=pc&type=game&sort-by=date";
-const MAX_GAMES: usize = 100;
+const MAX_GAMES: usize = 400;
 const MAX_PAST: usize = 40;
 /// Kinds of alerts that can be switched off. The others always show.
 pub const KINDS: [&str; 5] = ["free", "sale", "update", "new", "popup"];
@@ -121,6 +121,17 @@ impl Alerts {
             self.games.push(Followed { id, name: if name.is_empty() { format!("Game {id}") } else { name }, ..Default::default() });
         }
         self.follows(id)
+    }
+
+    /// Follow all of these. Returns how many are new, and whether the list is full.
+    pub fn follow_all(&mut self, games: &[(u32, String)]) -> (usize, bool) {
+        let before = self.games.len();
+        for (id, name) in games {
+            if !self.follows(*id) {
+                self.toggle(*id, name);
+            }
+        }
+        (self.games.len() - before, self.games.len() >= MAX_GAMES)
     }
 
     /// Take in Steam's answer to `price_url`. A note when a sale starts or gets better.

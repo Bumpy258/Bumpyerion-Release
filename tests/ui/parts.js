@@ -10,6 +10,7 @@ const fill = (s, v) => s.replace(/__([A-Z]+)__/g, (m, k) => (k in v ? v[k] : m))
 const tab = (o = {}) => fill(embedded("TAB_SCRIPT"), { GPC: true, POPUPS: true, PIP: true, SIDE: false, PIPCUSTOM: false, PIPCC: true, PIPSZ: 2, PIPOP: "1.00", PWGEN: true, STEAM: true, COOKIES: true, KEYS: "[]", ...o });
 const parts = {
   "tab_script.js": () => tab(),
+  "video_script.js": () => fill(embedded("VIDEO_SCRIPT"), { TOOLS: true, AUTO: "sound", FREE: '["youtube.com"]' }),
   "junk_script.js": () => fill(embedded("JUNK_SCRIPT"), { POPOK: "[]" }),
   "tab_script_nocookie.js": () => tab({ COOKIES: false }),
   "pip_script.js": () => fill(embedded("PIP_SCRIPT"), { T: "42.0", PAUSED: false }),

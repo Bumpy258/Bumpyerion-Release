@@ -197,6 +197,36 @@ impl Habits {
     }
 }
 
+/// Time in Steam games, per day (days since 1970, local time). Only on this computer.
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Play {
+    days: std::collections::BTreeMap<u64, HashMap<String, u64>>,
+}
+
+impl Play {
+    pub fn add(&mut self, game: &str, secs: u64, day: u64) {
+        *self.days.entry(day).or_default().entry(game.to_string()).or_default() += secs;
+        while self.days.len() > 30 {
+            self.days.pop_first();
+        }
+    }
+
+    /// Today and the last seven days: seconds per game, most first.
+    pub fn days(&self, today: u64) -> [Vec<(String, u64)>; 2] {
+        [today, today.saturating_sub(6)].map(|from| {
+            let mut sum: HashMap<&str, u64> = HashMap::new();
+            for (g, s) in self.days.range(from..=today).flat_map(|(_, d)| d) {
+                *sum.entry(g).or_default() += s;
+            }
+            let mut v: Vec<_> = sum.into_iter().map(|(g, s)| (g.to_string(), s)).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            v.truncate(12);
+            v
+        })
+    }
+}
+
 pub fn fmt_dur(secs: u64) -> String {
     let m = secs / 60;
     if m < 1 { "under a minute".into() } else if m < 60 { format!("{m} min") } else { format!("{}h {:02}m", m / 60, m % 60) }
@@ -212,6 +242,21 @@ mod tests {
     use super::*;
     fn ctx() -> Ctx {
         Ctx { sidebar_hosts: vec!["discord.com".into()], cookie_banners: false, mru_tabs: false, workspaces: 0 }
+    }
+
+    #[test]
+    fn play_time_per_day() {
+        let mut p = Play::default();
+        p.add("A", 60, 100);
+        p.add("B", 90, 100);
+        p.add("A", 60, 95);
+        p.add("A", 999, 80);
+        let [today, week] = p.days(100);
+        assert_eq!(today, [("B".to_string(), 90), ("A".to_string(), 60)]);
+        assert_eq!(week, [("A".to_string(), 120), ("B".to_string(), 90)]);
+        assert!(p.days(120)[0].is_empty());
+        (0..50).for_each(|d| p.add("C", 1, 200 + d));
+        assert_eq!(p.days.len(), 30);
     }
 
     #[test]

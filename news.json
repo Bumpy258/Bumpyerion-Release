@@ -1,4 +1,12 @@
 [
+  { "v": "0.2.0.36", "date": "December 25, 2026", "items": [
+    ["fixed", "✨", "Side panels don't blink", "When you pressed another icon in the sidebar, the panel vanished for a moment. Now the old one stays until the new one is ready."],
+    ["new", "🎬", "Buttons on videos", "Rest your mouse on a video: skip 10 seconds, speed up to 3x, louder and loop. Right-click the speed to go slower.", "settings:Sidebar and video"],
+    ["new", "🔇", "No surprise videos", "Videos with sound wait until you click something on the page. Video sites like YouTube still start right away. The shield can allow a site.", "settings:Sidebar and video"],
+    ["better", "🗂️", "Tab groups with names", "Menu, Tab groups: name a group, fold it, close it, or keep it for later and open it again."],
+    ["new", "🎁", "Your Steam wishlist", "Bring it in with one click and hear when any of those games goes on sale.", "settings:Alerts"],
+    ["new", "⏱️", "Game timer", "Bumpy Control shows how long you played today and this week. It can remind you to take a break.", "control"]
+  ] },
   { "v": "0.2.0.35", "date": "December 25, 2026", "items": [
     ["new", "☰", "Lists open beside the menu", "Rest your mouse on a row with an arrow and its list opens next to the menu, which stays open. For History, Passwords, Downloads, Bookmarks, Google and more."],
     ["new", "⚙️", "Settings in the menu", "Go straight to any page, or turn the ad blocker, last tabs and pop-ups on or off without leaving the menu."],

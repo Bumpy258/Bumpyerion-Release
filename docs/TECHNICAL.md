@@ -391,6 +391,14 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - `edit_page`: Windows sends the engine an editing command (`Input.dispatchKeyEvent`); Linux uses WebKit's editing commands.
 - Full screen keeps the toolbar. The size of the window is not remembered while it is on.
 
+## v0.2.0.36
+
+- **Side panels**: `leaving` holds the panel before this one. It stays in front of the new one until that has loaded, or after 1.5 seconds (`SideReady`). `tests/windows/blink.ps1` films one pixel while switching.
+- `VIDEO_SCRIPT` runs in every frame. Louder uses Web Audio, only when the sound comes from the same site (or a blob), because other sound would go silent. Autoplay: `play()` is refused like browsers do until the page was used; `PLAYERS` and sites with `play_ok` are free.
+- **Groups**: names in `group_names`; kept groups are workspaces with a `group` colour.
+- **Wishlist**: account number from Steam's `loginusers.vdf`, then `IWishlistService/GetWishlist` and `IStoreBrowseService/GetItems` (no key, undocumented).
+- **Game timer**: `play.json`, 30 days, seconds per game. The break reminder uses the dragged-tab window (`Ghost`).
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

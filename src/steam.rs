@@ -117,6 +117,50 @@ pub fn root() -> Option<PathBuf> {
         .find(|p| p.join("steamapps").is_dir())
 }
 
+/// The number of the account that used Steam last on this computer.
+pub fn account() -> Option<u64> {
+    account_in(&std::fs::read_to_string(root()?.join("config").join("loginusers.vdf")).ok()?)
+}
+
+fn account_in(text: &str) -> Option<u64> {
+    let (mut id, mut first) = (None, None);
+    for w in text.lines().map(quoted) {
+        if w.len() == 1 {
+            if let Ok(n) = w[0].parse::<u64>() {
+                id = Some(n);
+                first = first.or(id);
+            }
+        } else if w.len() == 2 && w[0].eq_ignore_ascii_case("MostRecent") && w[1] == "1" {
+            return id;
+        }
+    }
+    first
+}
+
+pub fn wish_url(account: u64) -> String {
+    format!("https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid={account}")
+}
+
+/// The game numbers in the answer. None: this is no answer. An empty or private wishlist has no items.
+pub fn wishlist(json: &str) -> Option<Vec<u32>> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let r = v.get("response")?;
+    Some(r["items"].as_array().map(|a| a.iter().filter_map(|i| i["appid"].as_u64().and_then(|n| u32::try_from(n).ok())).take(400).collect()).unwrap_or_default())
+}
+
+pub fn names_url(ids: &[u32]) -> String {
+    let ids: Vec<_> = ids.iter().map(|i| serde_json::json!({ "appid": i })).collect();
+    let q = serde_json::json!({ "ids": ids, "context": { "language": "english", "country_code": "US" } }).to_string();
+    let q: String = q.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={q}")
+}
+
+pub fn names(json: &str) -> Vec<(u32, String)> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let list = v["response"]["store_items"].as_array().cloned().unwrap_or_default();
+    list.iter().filter_map(|i| Some((u32::try_from(i["appid"].as_u64()?).ok()?, i["name"].as_str()?.to_string()))).collect()
+}
+
 /// Steam apps people leave running all day: Wallpaper Engine, SteamVR, Soundpad, Lossless Scaling, OBS.
 const NOT_GAMES: [u32; 5] = [431_960, 250_820, 629_520, 993_090, 1_905_180];
 
@@ -140,6 +184,19 @@ fn running_app() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wishlist_of_the_last_account() {
+        let users = "\"users\"\n{\n\t\"76561190000000001\"\n\t{\n\t\t\"PersonaName\"\t\"a\"\n\t\t\"MostRecent\"\t\"0\"\n\t}\n\t\"76561190000000002\"\n\t{\n\t\t\"MostRecent\"\t\"1\"\n\t}\n}";
+        assert_eq!(account_in(users), Some(76561190000000002));
+        assert_eq!(account_in(&users.replace("\"1\"", "\"0\"")), Some(76561190000000001));
+        assert_eq!(account_in("nothing"), None);
+        assert_eq!(wishlist(r#"{"response":{"items":[{"appid":440,"priority":1},{"appid":620}]}}"#), Some(vec![440, 620]));
+        assert_eq!(wishlist(r#"{"response":{}}"#), Some(vec![]));
+        assert_eq!(wishlist("<html>"), None);
+        assert!(names_url(&[440]).ends_with("%7D") && !names_url(&[440]).contains(['{', '"']));
+        assert_eq!(names(r#"{"response":{"store_items":[{"appid":440,"name":"Team Fortress 2"},{"appid":1}]}}"#), vec![(440, "Team Fortress 2".to_string())]);
+    }
 
     #[test]
     fn reads_library_files() {

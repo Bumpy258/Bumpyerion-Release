@@ -31,6 +31,8 @@ pub struct SitePref {
     pub adblock_off: bool,
     /// This site may open new tabs to other sites.
     pub tabs_ok: bool,
+    /// Videos on this site may start by themselves.
+    pub play_ok: bool,
     /// Force a dark look on this site.
     pub dark: bool,
 }
@@ -253,7 +255,7 @@ pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> 
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok)
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok)
         })
         .take(500)
         .collect()
@@ -370,6 +372,14 @@ pub struct Settings {
     pub app_lock: bool,
     /// Picture-in-picture button over videos.
     pub pip_button: bool,
+    /// The small bar on videos: skip, speed, louder, loop.
+    pub video_tools: bool,
+    /// Videos that start by themselves: "all" may, "sound" (only silent ones may) or "none".
+    pub autoplay: String,
+    /// Names of the six tab groups; empty: the colour.
+    pub group_names: Vec<String>,
+    /// Remind me to take a break after this many minutes in a game. 0: never.
+    pub break_min: u64,
     /// Also show the individual toolbar icons next to the Menu button.
     pub toolbar_icons: bool,
     /// Keep side panels loaded (hidden) after closing them.
@@ -488,6 +498,10 @@ impl Default for Settings {
             clear_on_exit: false,
             app_lock: false,
             pip_button: true,
+            video_tools: true,
+            autoplay: "sound".into(),
+            group_names: Vec::new(),
+            break_min: 0,
             toolbar_icons: false,
             side_keep: false,
             keep_sites: Vec::new(),
