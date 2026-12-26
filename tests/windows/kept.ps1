@@ -37,7 +37,7 @@ foreach ($pin in "false", "true") {
       [W]::Click($h, 22, 234); Start-Sleep 2
     }
   }
-  foreach ($n in 1..2) { [W]::Click($h, 22, 196); Start-Sleep 2; [W]::Click($h, 22, 196); $a = [W]::Film($h, 300, 600, 1500); [W]::Click($h, 22, 196); "  close and open ${n}: $a / $([W]::Film($h, 300, 600, 2500))" }
+  foreach ($n in 1..2) { [W]::Click($h, 22, 196); Start-Sleep 2; [W]::Click($h, 22, 196); $a = [W]::Film($h, 300, 600, 1500); [W]::Click($h, 22, 196); $b = [W]::Film($h, 300, 600, 2500); "  close and open ${n}: $a / $b"; if ("$a$b" -match "ffffff") { $bad += "close and open, pinned $pin" } }
   if ($p.HasExited) { throw "Bumpyerion stopped" }
   Stop-Process $p -Force; Start-Sleep 3
 }
