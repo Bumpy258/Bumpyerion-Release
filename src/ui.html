@@ -971,7 +971,7 @@
       if (g && collapsedG.has(g) && !t.active) return;
       const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
         : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : "";
-      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" title="${esc(t.title)}">` +
+      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" aria-label="${esc(t.title || "Tab")}">` +
         `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
     });
     el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;

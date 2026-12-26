@@ -33,7 +33,7 @@ d.getElementById("palq").dispatchEvent(new w.KeyboardEvent("keydown",{key:"Escap
 ok(!!d.querySelector('.tab[data-id="2"] .kp'),"keep-awake marker on tab");
 // tab tip
 const tab=d.querySelector('.tab[data-id="2"]');tab.getBoundingClientRect=()=>({left:100,bottom:40,top:10,right:200,width:100,height:30});tab.dispatchEvent(new w.MouseEvent("mouseenter"));await sleep(700);ok((sent.filter(m=>m.cmd==="tip_show").pop()||{tip:{s:""}}).tip.s.includes("Sleeping"),"hover card after delay");
-tab.dispatchEvent(new w.MouseEvent("mouseleave"));ok(d.getElementById("tabtip").style.display==="none","hover card hides");
+tab.dispatchEvent(new w.MouseEvent("mouseleave"));ok(sent.some(m=>m.cmd==="tip_hide"),"hover card hides");
 // find UI
 w.ferrox.findres(7,2);ok(true,"findres ok");d.getElementById("fq").value="x";w.ferrox.findres(7,2);ok(d.getElementById("fcount").textContent==="2 of 7","find counter text");
 d.getElementById("fq").dispatchEvent(new w.Event("input"));ok(last().cmd==="find"&&last().step===0&&last().all===true&&last().case===false,"find input");
