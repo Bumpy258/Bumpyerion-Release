@@ -15,6 +15,15 @@ public class W {
     P p = new P(); p.X = x; p.Y = y; ClientToScreen(h, ref p); SetForegroundWindow(h); SetCursorPos(p.X, p.Y);
     System.Threading.Thread.Sleep(300); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
   }
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+  // Watch one point of a window: each colour it gets, and after how many ms.
+  public static string Film(IntPtr h, int x, int y, int ms) {
+    P p = new P(); p.X = x; p.Y = y; ClientToScreen(h, ref p); IntPtr dc = GetDC(IntPtr.Zero);
+    var w = System.Diagnostics.Stopwatch.StartNew(); uint last = 0xFFFFFFFF; string s = "";
+    while (w.ElapsedMilliseconds < ms) { uint c = GetPixel(dc, p.X, p.Y); if (c != last) { last = c; s += w.ElapsedMilliseconds + "ms:" + ((c & 255) << 16 | c & 0xFF00 | c >> 16 & 255).ToString("x6") + " "; } }
+    return s;
+  }
   [DllImport("user32.dll")] static extern bool EnumWindows(CB cb, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
