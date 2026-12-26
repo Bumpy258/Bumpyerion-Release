@@ -1,0 +1,19 @@
+name: probe
+on: { push: { branches: ["try/v41"] } }
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Start-Process python -ArgumentList "tests\windows\server.py"; Start-Sleep 2
+          Get-Service Audiosrv, AudioEndpointBuilder | Format-Table Name, Status
+          Start-Service Audiosrv -ErrorAction Continue
+          $p = Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File tests\windows\player.ps1" -PassThru -RedirectStandardError err.txt
+          Start-Sleep 8; "LOG"; Get-Content player.log; "ERR"; Get-Content err.txt | Select-Object -First 25
+          "LIST 1:"; powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows\songs.ps1
+          Start-Process msedge -ArgumentList "--no-first-run --autoplay-policy=no-user-gesture-required http://127.0.0.1:8098/song"; Start-Sleep 12
+          "LIST 2:"; powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows\songs.ps1
+          (Invoke-RestMethod "http://127.0.0.1:8098/hits") | ConvertTo-Json -Compress
