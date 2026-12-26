@@ -23,7 +23,7 @@ Start-Process $exe -ArgumentList "http://127.0.0.1:8098/junk" -Wait; Start-Sleep
 [W]::Right($h, 140, 150); Start-Sleep 2; [W]::Click($h, 210, 246); Start-Sleep 2; $link = Get-Clipboard
 # The second icon: "Open under One".
 [W]::Click($h, 22, 196); Start-Sleep 5; [W]::Right($h, 22, 234); Start-Sleep 2; $menu = Look 0 200 500 200; [W]::Click($h, 140, 267); Start-Sleep 6
-$up = Colour 300 350; $down = Colour 300 700; $page = Colour 1000 600
+$up = Colour 300 350; $down = Colour 300 600; $page = Colour 1000 600
 [W]::Click($h, 22, 196); Start-Sleep 4; $left = Colour 300 350
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
