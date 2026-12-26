@@ -12,8 +12,8 @@ $bad = @()
 function Check($ok, $what) { "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $what"; if (-not $ok) { $script:bad += $what } }
 function Ev { ((Invoke-RestMethod "http://127.0.0.1:8098/hits").PSObject.Properties.Name | Where-Object { $_ -match "/song-" }) -join " " }
 function Shot($n) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\$n.png"); $script:pic = $b }
-$edge = Start-Process msedge -ArgumentList "--no-first-run --autoplay-policy=no-user-gesture-required --window-position=600,300 --window-size=400,300 --app=http://127.0.0.1:8098/song" -PassThru
-Start-Sleep 12; "Edge: $(Ev)"
+$edge = Start-Process msedge -ArgumentList "--no-first-run --autoplay-policy=no-user-gesture-required --window-position=600,300 --window-size=500,400 http://127.0.0.1:8098/song" -PassThru
+Start-Sleep 14; "Edge: $(Ev)"
 # What Windows itself says, to know if this computer can do it at all.
 $ids = @(powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\songs.ps1" 2>&1 | ForEach-Object { "$_" }) -join ", "
 "Windows says these apps play: [$ids]"
