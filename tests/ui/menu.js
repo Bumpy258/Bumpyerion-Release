@@ -38,7 +38,8 @@ sent.length=0;d.getElementById("menubtn").click();d.getElementById("url").dispat
   pick("2 tabs"); ok(names().join("|") === "\u2039  Back|Open all 2 tabs|Closed window|x|y", "its tabs are one step away"); pick("\u2039"); ok(names().includes("one"), "and back");
   pick("2 tabs"); sent.length = 0; pick2(); function pick2() { w.ferrox.subPick(2, ""); }
   ok(sent[0].cmd === "menu_close" && sent.filter((m) => m.cmd === "new_tab").map((m) => m.url).join() === "https://y.com/,https://x.com/", "opens all of them and closes the menu");
-  click(); for (const l of ["Passwords", "Downloads", "Bookmarks", "Google", "Find and edit", "This page", "Settings", "More tools"]) { show(l); if (!names().length) ok(false, l); }
+  click(); for (const l of ["Passwords", "Downloads", "Bookmarks", "Google", "Find and edit", "This page", "Settings", "More tools"]) { show(l); if (!names().length) ok(false, l); if (/&#?\w+;/.test(JSON.stringify(last("sub_open").items))) ok(false, l + ": codes instead of icons"); }
+  show("Google"); { const g = last("sub_open").items[0]; ok(g.l === "Gmail" && g.f === "\u2709" && g.u === "https://mail.google.com/favicon.ico", "Google list has icons"); }
   show("Settings"); ok(names().slice(0, 5).join() === "All settings,Block ads and trackers,Reopen last tabs,Quiet: no pop-ups,Look" && names().includes("Updates"), "settings in the menu");
   const sw = () => last("sub_open").items[nth("Block ads")].sw, was = sw(), opens = sent.filter((m) => m.cmd === "menu_close").length; pick("Block ads"); ok(last("set").adblock === !was && sw() === !was && sent.filter((m) => m.cmd === "menu_close").length === opens, "a switch works without leaving");
   pick("Alerts"); ok(last("set").set_cat === "Alerts" && last("panel").name === "settings", "straight to a page");

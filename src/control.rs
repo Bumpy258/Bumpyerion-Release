@@ -33,6 +33,8 @@ pub struct SitePref {
     pub tabs_ok: bool,
     /// Videos on this site may start by themselves.
     pub play_ok: bool,
+    /// The PiP button shows on this site too.
+    pub pip_ok: bool,
     /// Force a dark look on this site.
     pub dark: bool,
 }
@@ -255,7 +257,7 @@ pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> 
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok)
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok)
         })
         .take(500)
         .collect()
@@ -370,8 +372,10 @@ pub struct Settings {
     pub block_notifications: bool,
     pub clear_on_exit: bool,
     pub app_lock: bool,
-    /// Picture-in-picture button over videos.
+    /// Picture-in-picture button over videos, and Alt+P.
     pub pip_button: bool,
+    /// The button on every site, not only on video sites.
+    pub pip_all: bool,
     /// Bumpyerion's own right-click menu in pages.
     pub own_ctx: bool,
     /// Videos that start by themselves: "all" may, "sound" (only silent ones may) or "none".
@@ -497,6 +501,7 @@ impl Default for Settings {
             clear_on_exit: false,
             app_lock: false,
             pip_button: true,
+            pip_all: false,
             own_ctx: true,
             autoplay: "sound".into(),
             group_names: Vec::new(),
@@ -801,8 +806,9 @@ mod tests {
         m.insert("b.com".to_string(), SitePref::default());
         m.insert("c.com".to_string(), SitePref { zoom: 9.0, adblock_off: true, ..Default::default() });
         m.insert("d.com".to_string(), SitePref { tabs_ok: true, ..Default::default() });
+        m.insert("e.com".to_string(), SitePref { pip_ok: true, ..Default::default() });
         let m = clean_prefs(m);
-        assert!(m.len() == 2 && m["d.com"].tabs_ok);
+        assert!(m.len() == 3 && m["d.com"].tabs_ok && m["e.com"].pip_ok);
     }
 
     #[test]

@@ -1,7 +1,13 @@
 // Runs in every page and in every box in it: the PiP button on videos, Alt+P, and going on at the same spot afterwards.
 (function () {
   if (window.__bumpPip) return;
-  var TOP = window.top === window, cur = null, curUrl = '', btn = null, over = null, hide = 0, last = 0;
+  var TOP = window.top === window, cur = null, curUrl = '', btn = null, over = null, hide = 0, last = 0, SITES = __SITES__;
+  // The site in the address bar counts, also for a box from another site.
+  var here = function () {
+    var a = location.ancestorOrigins, h = location.hostname;
+    try { if (!TOP && a && a.length) h = new URL(a[a.length - 1]).hostname; } catch (e) {}
+    return !SITES || TOP && /(^|\.)amazon\./.test(h) && /\/(gp\/)?video\//.test(location.pathname) || SITES.some(function (s) { return h === s || h.slice(-s.length - 1) === '.' + s; });
+  };
   var tell = function (d) { for (var i = 0; i < window.frames.length; i++) try { window.frames[i].postMessage({ __bumpDo: d }, '*'); } catch (e) {} };
   var best = function () {
     var b = null, top = 0;
@@ -18,6 +24,7 @@
     if (TOP) window.ipc.postMessage(JSON.stringify(m)); else window.top.postMessage({ __bumpAsk: m }, '*');
   };
   var act = function (d) {
+    if ('sites' in d) SITES = d.sites;
     if (d.find) { var b = best(); if (b) { open(b); return; } }
     if (d.pause && cur) cur.pause();
     // Only if the page still shows that video. Netflix breaks when its video is moved from outside.
@@ -50,7 +57,7 @@
   document.addEventListener('mousemove', function (e) {
     if (btn && e.composedPath().indexOf(btn) >= 0) { clearTimeout(hide); return; }
     var hit = null;
-    if (!document.fullscreenElement) [].forEach.call(document.getElementsByTagName('video'), function (v) {
+    if (!document.fullscreenElement && here()) [].forEach.call(document.getElementsByTagName('video'), function (v) {
       var r = v.getBoundingClientRect();
       if (r.width > 200 && r.height > 120 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom && !v.disablePictureInPicture) hit = v;
     });

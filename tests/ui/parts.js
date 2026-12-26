@@ -14,7 +14,7 @@ const parts = {
   "junk_script.js": () => fill(embedded("JUNK_SCRIPT"), { POPOK: "[]" }),
   "tab_script_nocookie.js": () => tab({ COOKIES: false }),
   "pip_script.js": (o = {}) => fill(src("pip.js"), { T: "42.0", PAUSED: false, BOX: false, OP: "1.00", ...o }),
-  "pip_button.js": () => src("pip_button.js"),
+  "pip_button.js": (sites = ["example.com"]) => src("pip_button.js").replace("__SITES__", JSON.stringify(sites)),
   "head.html": () => embedded("HEAD_HTML"),
   "menu.html": () => embedded("MENU_HTML").replace("__IC__", icons),
   "shot.html": () => embedded("SHOT_HTML"),

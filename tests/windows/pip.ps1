@@ -3,7 +3,7 @@ param([string]$exe = "target\release\ferrox.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null
-Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[],"bookmarks_bar":true}'
+Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[],"bookmarks_bar":true,"site_prefs":{"127.0.0.1":{"pip_ok":true}}}'
 Set-Content "$cfg\session.json" '{"tabs":[],"active":0,"place":{"x":0,"y":0,"w":1000,"h":700,"max":false}}'
 . "$PSScriptRoot\window.ps1"
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru
@@ -45,6 +45,10 @@ foreach ($t in "pip", "pipbox") {
   Check (@($ev | Where-Object { $_ -match "/ev-tab-play-(.+)$" -and [double]$Matches[1] -ge $mini -and [double]$Matches[1] -le $mini + 4 }).Count -gt 0) "${t}: goes on in the tab at $mini"
   "What happened: $($ev -join ' ')"
 }
+# A site that is not for watching: no button, but Alt+P.
+Start-Process $exe -ArgumentList "http://localhost:8098/pip" -Wait; Start-Sleep 5
+[W]::Click($h, 200, 250); Start-Sleep 3; [W]::Click($h, 517, 158); Start-Sleep 5; Check ((Mini) -eq [IntPtr]::Zero) "other site: no button"
+[System.Windows.Forms.SendKeys]::SendWait("%p"); Start-Sleep 6; Check ((Mini) -ne [IntPtr]::Zero) "other site: Alt+P"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Bumpyerion stopped" }

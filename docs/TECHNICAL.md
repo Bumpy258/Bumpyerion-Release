@@ -416,6 +416,9 @@ saves `pip_place`. Every half second `pip_at` tells where the video is, so the t
 `nag.js` closes layers that only talk about the ad blocker (`hide_nags`). Text about paying, subscribing or signing in is
 left alone on purpose. Right-click or hold on Back and Forward: `nav_list` asks the engine, `navMenu` shows it.
 
+The PiP button (v0.2.0.39) shows on `pip::SITES` and on sites with `pip_ok` (shield); `pip_all` shows it everywhere. The site
+in the address bar decides, also for boxes. Alt+P does not look at the list.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

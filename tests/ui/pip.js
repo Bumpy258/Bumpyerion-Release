@@ -18,6 +18,10 @@ const key = (w, k, o = {}) => w.dispatchEvent(new w.KeyboardEvent("keydown", { k
   const ask = () => { const e = new p.w.MessageEvent("message", { data: { __bumpAsk: { t: 7 } } }); p.w.dispatchEvent(e); }; p.w.navigator.userActivation = { isActive: false }; ask(); ok(p.sent.length === n + 1, "a box without a click gets nothing");
   p.w.navigator.userActivation.isActive = true; ask(); ask(); ok(p.sent.length === n + 2 && p.last("pip_open").box && p.last("pip_open").t === 7, "a box with a video, once");
 
+  const shows = (url, sites, tell) => { const q = page("<video></video>", url, part("pip_button.js", sites)); if (tell) q.w.__bumpPip(tell); q.v.dispatchEvent(new q.w.MouseEvent("mousemove", { bubbles: true, composed: true, clientX: 50, clientY: 50 })); const e = q.d.querySelector("body > div"); key(q.w, "p", { altKey: true }); return [!!e, !!q.last("pip_open")].join(); };
+  ok(shows("https://www.facebook.com/", ["youtube.com"]) === "false,true" && shows("https://notyoutube.com/", ["youtube.com"]) === "false,true", "no button on other sites, Alt+P works"); ok(shows("https://www.youtube.com/watch", ["youtube.com"]) === "true,true" && shows("https://a.com/", null) === "true,true", "button on video sites, or on all");
+  ok(shows("https://www.amazon.com/gp/video/detail/1", ["youtube.com"]) === "true,true" && shows("https://www.amazon.com/dp/1", ["youtube.com"]) === "false,true", "Prime Video, not the shop"); ok(shows("https://a.com/", ["youtube.com"], { sites: ["a.com"] }) === "true,true", "added with the shield: right away");
+
   p = page('<div id="a"><video controls></video></div><p>x</p>', "https://example.org/a", part("pip_script.js")); const ui = () => p.d.documentElement.lastElementChild.shadowRoot, btn = (t) => [...ui().querySelectorAll("button,input")].find((x) => x.title.startsWith(t));
   ok(p.v.classList.contains("__bpv") && p.d.getElementById("a").classList.contains("__bpa") && p.d.documentElement.classList.contains("__bp"), "only the video shows");
   ok(p.v.currentTime === 42 && p.playing() && !p.v.controls && p.last("pip_ratio").r === 640 / 360 && !ui().querySelector(".cover"), "same spot, plays, says its shape");

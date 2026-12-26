@@ -2624,6 +2624,10 @@ impl App {
         JUNK_SCRIPT.replace("__POPOK__", &serde_json::to_string(&self.may_open_tabs()).unwrap_or_else(|_| "[]".into()))
     }
 
+    fn pip_sites(&self) -> Value {
+        pip::sites(self.settings.pip_all, self.settings.site_prefs.iter().filter(|(_, p)| p.pip_ok).map(|(h, _)| h.as_str()))
+    }
+
     fn video_script(&self) -> String {
         let mut free: Vec<&str> = PLAYERS.to_vec();
         free.extend(self.settings.site_prefs.iter().filter(|(_, p)| p.play_ok).map(|(h, _)| h.as_str()));
@@ -2661,7 +2665,7 @@ impl App {
             .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
             .with_initialization_script_for_main_only(if self.settings.block_popups && !is_side(id) { self.junk_script() } else { String::new() }, false)
             .with_initialization_script_for_main_only(self.video_script(), false)
-            .with_initialization_script_for_main_only(if self.settings.pip_button { pip::BUTTON_JS } else { "" }, false)
+            .with_initialization_script_for_main_only(if self.settings.pip_button { pip::button(&self.pip_sites()) } else { String::new() }, false)
             .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
@@ -3888,6 +3892,8 @@ impl App {
                 }
             }
         }
+        // The list may have changed since this tab was made.
+        self.pip_tell(id, serde_json::json!({ "sites": self.pip_sites() }));
         if self.tabs[idx].muted {
             if let Some(v) = &self.tabs[idx].view {
                 let _ = v.evaluate_script("window.__ferMute && window.__ferMute(true)");
@@ -5567,6 +5573,12 @@ impl App {
                     if let Some(b) = msg["play_ok"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().play_ok = b;
                     }
+                    if let Some(b) = msg["pip_ok"].as_bool() {
+                        self.settings.site_prefs.entry(host.clone()).or_default().pip_ok = b;
+                        if let Some(id) = self.active {
+                            self.pip_tell(id, serde_json::json!({ "sites": self.pip_sites() }));
+                        }
+                    }
                     if let Some(b) = msg["tabs_ok"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().tabs_ok = b;
                     }
@@ -6612,6 +6624,9 @@ impl App {
                 }
                 if let Some(v) = msg["break_min"].as_u64() {
                     s.break_min = v.min(600);
+                }
+                if let Some(v) = msg["pip_all"].as_bool() {
+                    s.pip_all = v;
                 }
                 if let Some(v) = msg["pip_button"].as_bool() {
                     s.pip_button = v;

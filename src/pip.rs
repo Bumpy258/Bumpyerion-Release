@@ -6,7 +6,18 @@ use tao::dpi::{PhysicalPosition, PhysicalSize};
 use tao::window::{ResizeDirection, Window};
 use wry::WebView;
 
-pub const BUTTON_JS: &str = include_str!("pip_button.js");
+const BUTTON_JS: &str = include_str!("pip_button.js");
+/// Sites that are for watching: the button shows there.
+const SITES: [&str; 13] = ["youtube.com", "twitch.tv", "kick.com", "netflix.com", "disneyplus.com", "primevideo.com", "hulu.com", "max.com", "hbomax.com", "crunchyroll.com", "paramountplus.com", "vimeo.com", "plex.tv"];
+
+/// Where the button shows: our list and the user's own sites. Null: everywhere.
+pub fn sites<'a>(all: bool, own: impl Iterator<Item = &'a str>) -> Value {
+    if all { Value::Null } else { SITES.into_iter().chain(own).collect::<Vec<_>>().into() }
+}
+
+pub fn button(sites: &Value) -> String {
+    BUTTON_JS.replace("__SITES__", &sites.to_string())
+}
 const MINI_JS: &str = include_str!("pip.js");
 const GAP: i32 = 12;
 
@@ -235,6 +246,13 @@ mod tests {
         assert_eq!(fit((12, 12, 480, 540), 16.0 / 9.0, true, A), (12, 12, 960, 540));
         let tall = fit((12, 12, 900, 500), 9.0 / 16.0, false, A);
         assert!(tall.3 <= 1040 && (tall.2 as f64 / tall.3 as f64 - 0.5625).abs() < 0.01);
+    }
+
+    #[test]
+    fn button_only_where_wanted() {
+        let s = sites(false, ["my.site"].into_iter());
+        assert!(s.as_array().unwrap().iter().any(|x| x == "my.site") && !s.to_string().contains("facebook"));
+        assert!(button(&s).contains("\"youtube.com\"") && button(&sites(true, [].into_iter())).contains("SITES = null"));
     }
 
     #[test]
