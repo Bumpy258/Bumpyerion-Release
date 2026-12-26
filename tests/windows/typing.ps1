@@ -25,7 +25,7 @@ $at = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$at)
 $list = $pic.GetPixel($at.X + 600, $at.Y + 100); $page = $pic.GetPixel($at.X + 600, $at.Y + 400); "List $list, page $page"
 Check ($list.B -lt 80 -and $page.B -gt 200) "the list is over the page, and the page stays"
 [W]::Click($h, 300, 128); Start-Sleep 5; Check ((Now) -eq "http://127.0.0.1:8098/pics") "a click opens the page ($(Now))"
-Open3; [W]::Click($h, 400, 56); Keys "cat pict"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep 4; Check ((Now) -eq "http://127.0.0.1:8098/pics") "arrow and Enter ($(Now))"
+Open3; [W]::Click($h, 400, 56); Keys "pics 8098"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep 4; Check ((Now) -eq "http://127.0.0.1:8098/pics") "arrow and Enter ($(Now))"
 Open3; [W]::Click($h, 400, 56); Keys "25*4"; [W]::Click($h, 300, 128); Start-Sleep 2; Check ((Get-Clipboard) -eq "100") "a sum is copied ($(Get-Clipboard))"
 # The past searches: remove the newest, then keep typing without another click.
 [W]::Click($h, 400, 56); Keys "{DEL}"; Shot "typing-2"
@@ -33,7 +33,7 @@ $bar = $null; for ($x = 990; $x -gt 300 -and -not $bar; $x--) { if ([Math]::Abs(
 "Right edge of the list: $bar"
 [W]::Click($h, ($bar - 50), 94); Start-Sleep 2; Shot "typing-3"
 $left = Get-Content "$cfg\history.json" -Raw; Check ($left -notmatch "old\+thing" -and $left -match "weather") "the cross removes a search"
-Keys "cats"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep 4; Check ((Now) -eq "http://127.0.0.1:8098/pics") "the bar still has the keyboard ($(Now))"
+Keys "8098 pics"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep 4; Check ((Now) -eq "http://127.0.0.1:8098/pics") "the bar still has the keyboard ($(Now))"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Bumpyerion stopped" }
