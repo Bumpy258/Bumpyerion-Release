@@ -8385,6 +8385,7 @@ fn main() -> wry::Result<()> {
                 UserEvent::PipMsg(raw) => {
                     let (Some(p), Ok(m)) = (&mut pip, serde_json::from_str::<Value>(&raw)) else { return };
                     let mut place = None;
+                    if m["k"] != "pip_at" { eprintln!("PIPDBG {raw} held {} {:?} {:?}", pip::held(), p.win.outer_position().ok(), p.win.inner_size()); }
                     match m["k"].as_str() {
                         Some("pip_close") => app.pip_end(pip.take(), false),
                         Some("pip_tab") => app.pip_end(pip.take(), true),

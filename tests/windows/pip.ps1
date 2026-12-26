@@ -8,7 +8,7 @@ Set-Content "$cfg\session.json" '{"tabs":[],"active":0,"place":{"x":0,"y":0,"w":
 . "$PSScriptRoot\window.ps1"
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru
 Start-Sleep 3
-$p = Start-Process $exe -PassThru
+$p = Start-Process $exe -PassThru -RedirectStandardError "pip.log"
 Start-Sleep 15
 $h = [W]::Windows($p.Id)[0]
 $bad = @()
@@ -38,12 +38,14 @@ foreach ($t in "pip", "pipbox") {
   Start-Sleep 2; Check ((Far "mini") -gt $mini -and (Far "tab") -eq $tab) "${t}: still playing, the tab waits"
   $was = $r; $by = $(if ($t -eq "pip") { 90 } else { -90 }); [W]::Drag($w, ($r.W - 3), ($r.H - 3), $w, ($r.W - 3 + $by), ($r.H + 7)); Start-Sleep 2; $r = Rect $w; "${t}: resized to $r"
   Check ([Math]::Abs($r.W - $was.W - $by) -le 4 -and [Math]::Abs($r.W / $r.H - 16 / 9) -lt 0.02) "${t}: new size, no black bars"
+  foreach ($i in 1..6) { $was = $r; $by = $(if ($i % 2) { 60 } else { -60 }); "try $i"; [W]::Drag($w, ($r.W - 3), ($r.H - 3), $w, ($r.W - 3 + $by), ($r.H - 3)); Start-Sleep 2; $r = Rect $w; Check ([Math]::Abs($r.W - $was.W - $by) -le 4) "${t}: size again $i ($r)"; $n = @(Get-Content pip.log).Count }
   Shot "$t-size"; $last = $r
   if ($t -eq "pip") { [W]::Click($w, 30, 19); Start-Sleep 2; Shot "$t-see"; Check ((Get-Content "$cfg\settings.json" -Raw | ConvertFrom-Json).pip_opacity -eq 0.75) "see-through"; foreach ($i in 1..3) { [W]::Click($w, 30, 19); Start-Sleep 1 } }
   $mini = Far "mini"; [W]::Click($w, ($r.W - 52), 19); Start-Sleep 4; Shot "$t-back"
   Check ((Mini) -eq [IntPtr]::Zero) "${t}: Back to tab closes it"; $tab = Far "tab"; Check ($tab -ge $mini -and $tab -le $mini + 7) "${t}: goes on in the tab ($mini, $tab)"
   "What happened: " + (((Invoke-RestMethod "http://127.0.0.1:8098/hits").PSObject.Properties.Name | Where-Object { $_ -match "/ev-" }) -join " ")
 }
+Get-Content pip.log | Where-Object { $_ -match "PIPDBG" }
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Bumpyerion stopped" }

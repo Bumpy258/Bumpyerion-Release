@@ -21,7 +21,9 @@
     '.__bpv video.html5-main-video{left:0!important;top:0!important;width:100%!important;height:100%!important}' +
     '.__bpv .ytp-chrome-top,.__bpv .ytp-chrome-bottom,.__bpv .ytp-gradient-top,.__bpv .ytp-gradient-bottom,.__bpv .ytp-ce-element,.__bpv .ytp-pause-overlay,.__bpv .ytp-cards-teaser,.__bpv .player-controls,.__bpv .top-bar{display:none!important}';
   var UI = ':host{all:initial;position:fixed!important;left:0;top:0;width:0;height:0;z-index:2147483647!important;visibility:visible!important;font:12px system-ui,sans-serif;color:#fff;user-select:none}' +
-    '.bar{position:fixed;left:0;right:0;display:flex;align-items:center;gap:2px;padding:5px 7px;opacity:0;pointer-events:none;transition:opacity .15s}.on .bar{opacity:1;pointer-events:auto}' +
+    '.bar{position:fixed;left:0;right:0;display:flex;align-items:center;gap:2px;padding:5px 7px;opacity:0;pointer-events:none;transition:opacity .15s}.on .bar{opacity:1}' +
+    // Also while they can't be seen: Windows says the mouse left when the window becomes see-through.
+    '.bar button,.bar input{pointer-events:auto}' +
     '.t{top:0;padding-bottom:18px;background:linear-gradient(rgba(0,0,0,.7),transparent)}.b{bottom:0;flex-wrap:wrap;padding-top:18px;background:linear-gradient(transparent,rgba(0,0,0,.8))}' +
     'button{all:unset;box-sizing:border-box;height:28px;min-width:28px;padding:0 6px;border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:600}button:hover{background:rgba(255,255,255,.2)}' +
     'button:focus-visible{outline:2px solid #fff}button.y{background:rgba(255,255,255,.28)}svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}svg.f{fill:#fff;stroke:none}.sp{flex:1}' +
@@ -158,6 +160,7 @@
   }, true);
   document.addEventListener('mouseout', function (e) { if (ui && !e.relatedTarget) U.box.className = ''; }, true);
   document.addEventListener('mousedown', function (e) {
+    if (ui) wake(e);
     if (ours(e) && e.composedPath()[0].closest('button,input,.e')) return;
     if (e.button === 0) { down = [e.screenX, e.screenY]; if (!button(e)) e.preventDefault(); }
   }, true);
