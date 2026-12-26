@@ -405,6 +405,17 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 - Right-click: `TAB_SCRIPT` sends `ctx` with what was clicked; the toolbar makes the menu (`ctxMenu`). The app only listens right after real input, for a page that is on screen. Text boxes, frames of other sites, videos and pages with a menu of their own keep the usual menu, and so does Shift.
 - Save picture: the page fetches it with its login; if it may not read it, `curl` gets it, only for the address that was picked.
 
+## Mini player (v0.2.0.38)
+
+`pip_button.js` runs in every page and box: the button, Alt+P, and `__bumpPip({pause|back})` from the app. `pip.rs` makes the
+window (no frame, always on top, square corners) and loads the page again with `pip.js`, which shows only the video. A box
+with a video tells its parent `__bumpHere`; the page answers `__bumpGo` to the biggest one, and that one draws the controls.
+Dragging and resizing go through the system (`drag_window`), and `pip_drop` afterwards snaps, takes the video's shape and
+saves `pip_place`. Every half second `pip_at` tells where the video is, so the tab can go on from there.
+
+`nag.js` closes layers that only talk about the ad blocker (`hide_nags`). Text about paying, subscribing or signing in is
+left alone on purpose. Right-click or hold on Back and Forward: `nav_list` asks the engine, `navMenu` shows it.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
