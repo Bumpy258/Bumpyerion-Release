@@ -388,7 +388,7 @@ The installer removes the old shortcuts. On Linux `update::new_name` gives the m
 
 - `sub_view` is a second small web view with the same page as the menu (`fly`). The menu sends `sub` with the row; the toolbar makes the rows (`openSub`) and the view tells its height (`h`). It is hidden, not closed, between lists. On Linux it is made anew, because one that starts hidden stays black.
 - An item with `sub` opens a list, `sw` is a switch that keeps the menu open.
-- `edit_page`: Windows presses Ctrl+X, C or V in the page; Linux uses WebKit's editing commands.
+- `edit_page`: Windows sends the engine an editing command (`Input.dispatchKeyEvent`); Linux uses WebKit's editing commands.
 - Full screen keeps the toolbar. The size of the window is not remembered while it is on.
 
 ## Releases

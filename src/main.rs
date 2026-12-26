@@ -2473,28 +2473,26 @@ impl App {
         self.push_state();
     }
 
-    /// Cut, copy or paste in the page, as if its keys were pressed there.
+    /// Cut, copy or paste in the page.
     fn edit_page(&mut self, what: &str) {
         let Some(id) = self.active else { return };
         self.focused.clear();
         self.focus_view(&format!("t{id}"));
         #[cfg(windows)]
-        {
-            #[link(name = "user32")]
-            extern "system" {
-                fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
-            }
-            let key = match what {
-                "cut" => b'X',
-                "copy" => b'C',
-                _ => b'V',
+        if let Some(v) = self.active_view() {
+            use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
+            use wry::WebViewExtWindows;
+            // Only the command, without a key: with Ctrl+V as well it would paste twice.
+            let cmd = match what {
+                "cut" => "cut",
+                "copy" => "copy",
+                _ => "paste",
             };
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(150)); // the page has the keyboard by then
-                for (k, up) in [(0x11, 0), (key, 0), (key, 2), (0x11, 2)] {
-                    unsafe { keybd_event(k, 0, up, 0) };
-                }
-            });
+            for (kind, commands) in [("rawKeyDown", vec![cmd]), ("keyUp", vec![])] {
+                let args = windows_core::HSTRING::from(serde_json::json!({ "type": kind, "commands": commands }).to_string());
+                let done = Done::create(Box::new(|_, _| Ok(())));
+                let _ = unsafe { v.webview().CallDevToolsProtocolMethod(windows_core::w!("Input.dispatchKeyEvent"), &args, &done) };
+            }
         }
         #[cfg(target_os = "linux")]
         if let Some(v) = self.active_view() {
