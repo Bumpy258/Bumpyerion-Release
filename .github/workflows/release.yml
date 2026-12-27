@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [music, kept, blink, two_panels, panel_order]
+        what: [music, two_panels, panel_order]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

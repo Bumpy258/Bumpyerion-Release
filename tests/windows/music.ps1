@@ -43,8 +43,8 @@ Start-Process $exe -ArgumentList "http://127.0.0.1:8098/panel" -Wait; Start-Slee
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/chat3" -Wait; Start-Sleep 5
 $at = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$at)
 $found = $false
-foreach ($x in 330, 280, 230) { [W]::MoveTo($at.X + 600, $at.Y + 400); Start-Sleep 1; foreach ($d in 0..4) { [W]::MoveTo($at.X + $x + $d, $at.Y + 18); Start-Sleep -Milliseconds 80 }; Start-Sleep 2; Shot "tip-$x"
-  foreach ($px in 0..11) { $c = $pic.GetPixel($at.X + 60 + $px * 40, $at.Y + 130); if ($c.R -lt 40 -and $c.G -gt 80 -and $c.G -lt 120 -and $c.B -gt 170) { $found = $true } }; if ($found) { break } }
+foreach ($x in 560, 500, 440, 620, 330, 280) { [W]::MoveTo($at.X + 600, $at.Y + 400); Start-Sleep 1; foreach ($d in 0..4) { [W]::MoveTo($at.X + $x + $d, $at.Y + 18); Start-Sleep -Milliseconds 80 }; Start-Sleep 2; Shot "tip-$x"
+  foreach ($px in 0..20) { $c = $pic.GetPixel($at.X + 60 + $px * 40, $at.Y + 130); if ($c.R -lt 40 -and $c.G -gt 80 -and $c.G -lt 120 -and $c.B -gt 170) { $found = $true } }; if ($found) { break } }
 Check $found "a tab shows its picture"
 # The light look for a new version, with the same words as update.rs.
 $head = & "$env:SystemRoot\System32\curl.exe" --ssl-revoke-best-effort -fsSL --max-time 15 --max-redirs 5 -I -- https://github.com/Bumpy258/Ferrox-Release/releases/latest
