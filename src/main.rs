@@ -1002,6 +1002,8 @@ enum UserEvent {
     Url(u32, String),
     /// The page swapped its content and address without loading a new page (YouTube, CurseForge, ...).
     InPage(u32, String),
+    /// A page wants the whole screen for its video, or is done with it.
+    FillScreen(u32, bool),
     /// A tab finished loading a URL.
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
@@ -1090,7 +1092,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1569,6 +1571,8 @@ struct App {
     /// A second side panel, under the first, and its header.
     low: Option<SideState>,
     low_head: Option<WebView>,
+    /// The page that fills the whole screen (its video), and if the window was full screen before that.
+    cinema: Option<(u32, bool)>,
     head_vars: Value,
     scripts: Vec<UserScript>,
     mru: Vec<u32>,
@@ -1635,6 +1639,8 @@ struct Win {
     /// A second side panel, under the first, and its header.
     low: Option<SideState>,
     low_head: Option<WebView>,
+    /// The page that fills the whole screen (its video), and if the window was full screen before that.
+    cinema: Option<(u32, bool)>,
     chrome: WebView,
     chrome_rest: Rest,
     window: Window,
@@ -1829,7 +1835,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head cinema chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2052,6 +2058,7 @@ impl App {
             head_view: None,
             low: None,
             low_head: None,
+            cinema: None,
             chrome,
             chrome_rest: Rest::default(),
             window,
@@ -2288,6 +2295,45 @@ impl App {
             let (x, y, w, h) = self.page_geom();
             let _ = v.set_bounds(Self::mk_rect(x, y, w, h));
         }
+        if let Some(v) = self.cinema_view() {
+            let _ = v.set_bounds(self.chrome_rect());
+        }
+    }
+
+    fn cinema_view(&self) -> Option<&WebView> {
+        let id = self.cinema?.0;
+        let tab = self.tabs.iter().find(|t| t.id == id && (self.active == Some(id) || self.split == Some(id)));
+        tab.and_then(|t| t.view.as_ref()).or_else(|| self.side.as_ref().filter(|s| s.id == id).map(|s| &s.view))
+    }
+
+    /// A page starts or stops filling the screen: the window and the page grow with it.
+    fn set_cinema(&mut self, id: u32, on: bool) {
+        match self.cinema {
+            None if on && !self.locked => {
+                self.cinema = Some((id, self.window.fullscreen().is_some()));
+                if self.cinema_view().is_none() {
+                    self.cinema = None; // nobody sees this page
+                    return;
+                }
+                self.window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+            }
+            Some((now, was)) if !on && now == id => {
+                self.cinema = None;
+                if !was {
+                    self.window.set_fullscreen(None);
+                }
+            }
+            _ => return,
+        }
+        self.relayout();
+        self.restack();
+        self.push_state();
+    }
+
+    fn leave_cinema(&mut self) {
+        let Some((id, _)) = self.cinema else { return };
+        self.run_in_page(id, "document.exitFullscreen && document.exitFullscreen().catch(function () {})");
+        self.set_cinema(id, false);
     }
 
     /// Everything that floats goes in front of the pages, in this order.
@@ -2296,6 +2342,9 @@ impl App {
         let before = self.leaving.as_ref().map(|s| &s.view);
         let low = self.low.as_ref().map(|s| &s.view);
         for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.pops[0].view.as_ref(), self.pops[1].view.as_ref()].into_iter().flatten() {
+            raise(v);
+        }
+        if let Some(v) = self.cinema_view() {
             raise(v);
         }
     }
@@ -2565,6 +2614,9 @@ impl App {
 
     /// The window fills the screen, or not any more.
     fn toggle_fullscreen(&mut self) {
+        if self.cinema.is_some() {
+            return self.leave_cinema();
+        }
         let on = self.window.fullscreen().is_none();
         self.window.set_fullscreen(on.then_some(tao::window::Fullscreen::Borderless(None)));
         self.set_status(if on { "Full screen. Press F11 to go back" } else { "Full screen is off" });
@@ -2899,11 +2951,13 @@ impl App {
             dlop::watch(v);
             watch_boxes(v, id, self.events.clone());
             watch_address(v, id, self.events.clone());
+            watch_fullscreen(v, id, self.events.clone());
         }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
             watch_address(v, id, self.events.clone());
+            watch_fullscreen(v, id, self.events.clone());
             linux_popups(&wry::WebViewExtUnix::webview(v), id, ev_new);
         }
         self.restack(); // a new page starts out in front of everything
@@ -2969,6 +3023,9 @@ impl App {
     }
 
     fn activate(&mut self, id: u32) {
+        if self.cinema.is_some_and(|c| c.0 != id) {
+            self.leave_cinema();
+        }
         if self.side.is_some() && !self.settings.side_docked {
             // A floating panel closes when you switch tabs.
             self.stash_side();
@@ -7305,6 +7362,9 @@ impl App {
     /// The part of the tick that each window has for itself. True when something changed.
     fn tick_window(&mut self) -> bool {
         self.update_hold();
+        if self.cinema.is_some() && self.cinema_view().is_none() {
+            self.leave_cinema(); // its tab or panel was closed
+        }
         if self.window.is_minimized() || self.window.fullscreen().is_some() {
         } else if self.window.is_maximized() {
             self.place = Some(store::Place { max: true, ..self.place.unwrap_or(store::Place { x: 60, y: 60, w: 1280, h: 820, max: true }) });
@@ -7534,6 +7594,40 @@ fn watch_address(v: &WebView, id: u32, ev: Events) {
         if let Some(u) = w.uri().filter(|_| !w.is_loading()) {
             let _ = ev.send_event(UserEvent::InPage(id, u.to_string()));
         }
+    });
+}
+
+/// Tell when a page wants the whole screen. By itself it only fills its own part of the window.
+#[cfg(windows)]
+fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    use wry::WebViewExtWindows;
+    let mut token = Default::default();
+    let h = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |w, _| {
+        if let Some(w) = w {
+            let mut on = Default::default();
+            unsafe { w.ContainsFullScreenElement(&mut on)? };
+            let _ = ev.send_event(UserEvent::FillScreen(id, on.as_bool()));
+        }
+        Ok(())
+    }));
+    let _ = unsafe { v.webview().add_ContainsFullScreenElementChanged(&h, &mut token) };
+}
+
+#[cfg(target_os = "linux")]
+fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
+    use webkit2gtk::WebViewExt;
+    let (w, ev2, ev3) = (wry::WebViewExtUnix::webview(v), ev.clone(), ev.clone());
+    // true: we do it. WebKit would only grow the page's own little window.
+    w.connect_enter_fullscreen(move |_| ev.send_event(UserEvent::FillScreen(id, true)).is_ok());
+    w.connect_leave_fullscreen(move |_| ev2.send_event(UserEvent::FillScreen(id, false)).is_ok());
+    // Because we do it, WebKit doesn't look for Esc itself.
+    use gtk::prelude::WidgetExt;
+    w.connect_key_press_event(move |_, k| {
+        if k.keyval() == gtk::gdk::keys::constants::Escape {
+            let _ = ev3.send_event(UserEvent::FillScreen(id, false));
+        }
+        gtk::glib::Propagation::Proceed
     });
 }
 
@@ -8775,6 +8869,7 @@ fn main() -> wry::Result<()> {
         head_view: None,
         low: None,
         low_head: None,
+        cinema: None,
         flipped: false,
         head_vars: Value::Null,
         scripts: store::load_json("userscripts.json"),
@@ -8859,6 +8954,12 @@ fn main() -> wry::Result<()> {
             | Event::WindowEvent { window_id, event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
                 if app.window_by_id(window_id).map_or(false, |w| app.enter(w)) {
                     app.relayout();
+                    if let Some(v) = app.cinema_view() {
+                        // Growing the window takes the keyboard away from the page: Esc and space must work.
+                        let _ = v.focus();
+                        #[cfg(target_os = "linux")]
+                        focus_webview(v);
+                    }
                 }
             }
             Event::UserEvent((from, ue)) => {
@@ -9047,6 +9148,12 @@ fn main() -> wry::Result<()> {
                         }
                     }
                     app.push_state();
+                }
+                UserEvent::FillScreen(id, true) => app.set_cinema(id, true),
+                UserEvent::FillScreen(id, false) => {
+                    if app.cinema.is_some_and(|c| c.0 == id) {
+                        app.leave_cinema();
+                    }
                 }
                 UserEvent::InPage(id, url) => {
                     if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id && t.url != url && is_real_url(&t.url) && is_real_url(&url)) {

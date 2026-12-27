@@ -461,3 +461,9 @@ Change `revision.txt` and add the version on top of `news.json` on `main`. GitHu
     cd tests/ui && npm install && npm test
 
 The first runs the Rust tests, the second clicks through the UI pages in a simulated browser.
+
+## Pages that swap, full screen and Copy image (v0.2.0.42)
+
+- `watch_address`: sites that change page with `history.pushState` never fire a page load, so the address comes from the engine's own "source changed" event (`InPage`). The history gets its row when the new title arrives.
+- `watch_fullscreen` / `set_cinema`: the engine only fills its own part of the window. When a page asks for full screen, the window goes full screen and that page covers all of it. Esc, F11, another tab or closing the tab ends it.
+- Copy image: the page gives the picture (else it is downloaded), the toolbar turns it into a PNG and `copy_picture` puts it on the clipboard.

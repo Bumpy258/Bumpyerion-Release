@@ -9,7 +9,11 @@ class H(http.server.BaseHTTPRequestHandler):
             import json
             b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
             s.send_response(200); s.send_header("Content-Type","application/json" if key == "/hits" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
-        if key.startswith("/swap"):
+        if key == "/full":
+            # A click fills the screen, like the button of a video.
+            b = b"<title>Full</title><body style='margin:0;background:#00c000;height:100vh'><script>onclick=function(){document.documentElement.requestFullscreen()}</script>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key.startswith("/swap"):
             # A site that changes its page and address without loading a new page, like YouTube.
             b = b"<title>Swap one</title><body onclick=\"history.pushState({},'','/swap/two');document.title='Swap two'\" style='height:600px'><h1>Swap</h1>"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
