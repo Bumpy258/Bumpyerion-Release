@@ -9,7 +9,11 @@ class H(http.server.BaseHTTPRequestHandler):
             import json
             b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
             s.send_response(200); s.send_header("Content-Type","application/json" if key == "/hits" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
-        if s.path.startswith("/chat"):
+        if key.startswith("/swap"):
+            # A site that changes its page and address without loading a new page, like YouTube.
+            b = b"<title>Swap one</title><body onclick=\"history.pushState({},'','/swap/two');document.title='Swap two'\" style='height:600px'><h1>Swap</h1>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif s.path.startswith("/chat"):
             b=b'<title>Chat</title><body style="background:'+(b"#fff" if s.path=="/chat" else b"#bfe3ff")+b';font:26px sans-serif"><h1>Chat page</h1><p><a target=_blank rel=noopener href="/f/a.zip">a.zip</a></p><p><a target=_blank href="/chat3">link</a></p>'
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/login", "/login2", "/inside"):

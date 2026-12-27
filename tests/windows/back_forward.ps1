@@ -23,13 +23,19 @@ Go "http://localhost:8098/chat2"; $seen += Where-Now
 [W]::Click($h, 71, 56); Start-Sleep 6; $seen += Where-Now
 [W]::Click($h, 110, 56); Start-Sleep 6; $seen += Where-Now
 [W]::Click($h, 71, 56); Start-Sleep 5; [W]::Click($h, 71, 56); Start-Sleep 6; $first = Where-Now
+# A page that swaps itself without loading: the address must follow, also with Back.
+$swap = @(); Go "http://127.0.0.1:8098/swap"; $swap += Where-Now
+[W]::Click($h, 500, 400); Start-Sleep 6; $swap += Where-Now
+[W]::Click($h, 71, 56); Start-Sleep 6; $swap += Where-Now
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/f/a.zip" -Wait; Start-Sleep 16
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 $files = (Get-ChildItem $dir | ForEach-Object { "$($_.Name):$($_.Length)" }) -join ", "
 "Visited: $($seen -join ' > ')"
+"Swapped: $($swap -join ' > ')"
 "Back at the beginning: '$first'"
 "In the chosen folder: $files"
 if (-not $alive) { throw "Bumpyerion stopped" }
 if (($seen -join " ") -ne "http://127.0.0.1:8098/chat http://localhost:8098/chat2 http://127.0.0.1:8098/chat http://localhost:8098/chat2") { throw "Back or Forward went wrong" }
+if (($swap -join " ") -ne "http://127.0.0.1:8098/swap http://127.0.0.1:8098/swap/two http://127.0.0.1:8098/swap") { throw "The address did not follow the page" }
 if ($files -ne "a.zip:600000") { throw "The download is not in the chosen folder" }

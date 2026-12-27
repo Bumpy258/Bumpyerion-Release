@@ -1000,6 +1000,8 @@ enum UserEvent {
     Title(u32, String),
     /// A tab started loading a URL.
     Url(u32, String),
+    /// The page swapped its content and address without loading a new page (YouTube, CurseForge, ...).
+    InPage(u32, String),
     /// A tab finished loading a URL.
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
@@ -1199,6 +1201,8 @@ struct Tab {
     title: String,
     /// Empty string means the built-in start page (Bumpy Corner).
     url: String,
+    /// The page changed its address without loading a new page; goes in the history with its new title.
+    moved: bool,
     view: Option<WebView>,
     last_active: Instant,
     zoom: f64,
@@ -2894,10 +2898,12 @@ impl App {
         if let Ok(v) = &built {
             dlop::watch(v);
             watch_boxes(v, id, self.events.clone());
+            watch_address(v, id, self.events.clone());
         }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
+            watch_address(v, id, self.events.clone());
             linux_popups(&wry::WebViewExtUnix::webview(v), id, ev_new);
         }
         self.restack(); // a new page starts out in front of everything
@@ -2924,6 +2930,7 @@ impl App {
             audible: false,
             vol: 1.0,
             mem: 0,
+            moved: false,
             rest: Rest::default(),
         });
         id
@@ -7497,6 +7504,39 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// The web engine's own handle of each running download, to pause it. Windows only: WebKitGTK can't pause.
+/// Tell when a page changes its address by itself, without loading a new page.
+#[cfg(windows)]
+fn watch_address(v: &WebView, id: u32, ev: Events) {
+    use webview2_com::{take_pwstr, SourceChangedEventHandler};
+    use wry::WebViewExtWindows;
+    let mut token = Default::default();
+    let h = SourceChangedEventHandler::create(Box::new(move |w, args| {
+        if let (Some(w), Some(a)) = (w, args) {
+            let (mut new, mut u) = (Default::default(), windows_core::PWSTR::null());
+            unsafe {
+                a.IsNewDocument(&mut new)?;
+                w.Source(&mut u)?;
+            }
+            let u = take_pwstr(u);
+            if !new.as_bool() {
+                let _ = ev.send_event(UserEvent::InPage(id, u));
+            }
+        }
+        Ok(())
+    }));
+    let _ = unsafe { v.webview().add_SourceChanged(&h, &mut token) };
+}
+
+#[cfg(target_os = "linux")]
+fn watch_address(v: &WebView, id: u32, ev: Events) {
+    use webkit2gtk::WebViewExt;
+    wry::WebViewExtUnix::webview(v).connect_uri_notify(move |w| {
+        if let Some(u) = w.uri().filter(|_| !w.is_loading()) {
+            let _ = ev.send_event(UserEvent::InPage(id, u.to_string()));
+        }
+    });
+}
+
 #[cfg(windows)]
 mod dlop {
     use std::cell::RefCell;
@@ -8995,6 +9035,10 @@ fn main() -> wry::Result<()> {
                         }
                         // Pages often set their title after the load finished.
                         let url = t.url.clone();
+                        if std::mem::take(&mut t.moved) && !t.private {
+                            store::add_history(&mut app.history, &url, &t.title, store::now_secs(), HISTORY_CAP);
+                            app.history_dirty = true;
+                        }
                         if let Some(h) = app.history.iter_mut().rev().take(5).find(|h| h.url == url) {
                             if !title.is_empty() && h.title != title {
                                 h.title = title;
@@ -9004,11 +9048,21 @@ fn main() -> wry::Result<()> {
                     }
                     app.push_state();
                 }
+                UserEvent::InPage(id, url) => {
+                    if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id && t.url != url && is_real_url(&t.url) && is_real_url(&url)) {
+                        t.url = url;
+                        t.moved = true;
+                        app.push_state();
+                    } else if let Some(sp) = app.side_by_id_mut(id).filter(|_| is_real_url(&url)) {
+                        sp.url = url;
+                    }
+                }
                 UserEvent::Url(id, url) => {
                     app.page_moved(id);
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                             t.url = url;
+                            t.moved = false;
                         }
                         app.push_state();
                     }
