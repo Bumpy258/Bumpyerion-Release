@@ -152,11 +152,20 @@ pub struct SessionTab {
     pub pinned: bool,
     /// 0 = no group, 1..=6 = coloured group.
     pub group: u8,
+    /// Seconds into the video, and pixels down the page.
+    #[serde(skip_serializing_if = "zero")]
+    pub at: u32,
+    #[serde(skip_serializing_if = "zero")]
+    pub down: u32,
+}
+
+fn zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Default for SessionTab {
     fn default() -> Self {
-        SessionTab { url: String::new(), title: String::new(), pinned: false, group: 0 }
+        SessionTab { url: String::new(), title: String::new(), pinned: false, group: 0, at: 0, down: 0 }
     }
 }
 

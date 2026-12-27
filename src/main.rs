@@ -25,6 +25,7 @@ mod proxy;
 mod steam;
 mod store;
 mod update;
+mod tls;
 mod vault;
 
 use control::{Monitor, SideSite, Settings, Stats};
@@ -1004,6 +1005,12 @@ enum UserEvent {
     InPage(u32, String),
     /// A page wants the whole screen for its video, or is done with it.
     FillScreen(u32, bool),
+    /// The certificate of a page is not good, or it has no secure connection.
+    BadCert(u32, tls::Bad),
+    /// A button on our "Not secure" page.
+    BadChoice(u32, String),
+    /// An https page did not load. Why isn't known yet.
+    PageFailed(u32, String),
     /// A tab finished loading a URL.
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
@@ -1092,7 +1099,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1205,6 +1212,8 @@ struct Tab {
     url: String,
     /// The page changed its address without loading a new page; goes in the history with its new title.
     moved: bool,
+    /// Seconds into the video, and pixels down the page. For after a restart, or a sleep.
+    spot: (u32, u32),
     view: Option<WebView>,
     last_active: Instant,
     zoom: f64,
@@ -1411,6 +1420,8 @@ struct TabInfo<'a> {
     muted: bool,
     audible: bool,
     keep: bool,
+    /// Https, but without a good certificate.
+    bad: bool,
     vol: f64,
     mem: u64,
 }
@@ -1513,6 +1524,11 @@ struct App {
     upd_fail: Option<Instant>,
     /// Pausing music for videos, and if the mini player makes sound.
     auto: music::Auto,
+    /// Pages that show "Not secure", by tab.
+    bad: HashMap<u32, tls::Bad>,
+    /// When the version without security of a site was tried.
+    plain_try: HashMap<String, Instant>,
+    saved_at: Instant,
     pip_loud: bool,
     toast_view: Option<WebView>,
     /// The version (and state) the pop-up was already shown for.
@@ -2836,6 +2852,15 @@ impl App {
         serde_json::to_string(&self.settings.custom_keys).unwrap_or_else(|_| "[]".into())
     }
 
+    /// Notes where you are on a page, and goes back there when this tab is opened again.
+    fn spot_script(&self, id: u32) -> String {
+        if !self.settings.keep_spot {
+            return String::new();
+        }
+        let want = self.tabs.iter().find(|t| t.id == id && t.spot != (0, 0)).map(|t| serde_json::json!({ "u": t.url, "t": t.spot.0, "y": t.spot.1, "at": store::now_secs() * 1000 }));
+        include_str!("spot.js").replace("__WANT__", &want.map_or("null".to_string(), |w| w.to_string()))
+    }
+
     fn build_view(&self, id: u32, url: &str, private: bool) -> wry::Result<WebView> {
         self.make_view(id, url, private, self.content_rect())
     }
@@ -2865,11 +2890,17 @@ impl App {
             .with_initialization_script_for_main_only(music::script(self.settings.music && !private), true)
             .with_initialization_script_for_main_only(if self.settings.pip_button { pip::button(&self.pip_sites()) } else { String::new() }, false)
             .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
+            .with_initialization_script_for_main_only(if private || is_side(id) { String::new() } else { self.spot_script(id) }, true)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
             .with_navigation_handler(move |u: String| {
+                if let Some(what) = u.strip_prefix(tls::BUTTON) {
+                    let _ = ev_nav.send_event(UserEvent::BadChoice(id, what.trim_end_matches('/').to_string()));
+                    return false;
+                }
                 if flags_nav.https_only.load(Ordering::Relaxed) {
-                    if let Some(better) = privacy::upgrade_https(&u) {
+                    let plain = store::host_of(&u).is_some_and(|h| tls::allowed(&flags_nav, private, &h, tls::PLAIN));
+                    if let Some(better) = privacy::upgrade_https(&u).filter(|_| !plain) {
                         let _ = ev_nav.send_event(UserEvent::Load(id, better));
                         return false;
                     }
@@ -2951,12 +2982,14 @@ impl App {
             dlop::watch(v);
             watch_boxes(v, id, self.events.clone());
             watch_address(v, id, self.events.clone());
+            tls::watch(v, id, self.events.clone(), self.flags.clone(), private);
             watch_fullscreen(v, id, self.events.clone());
         }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
             watch_address(v, id, self.events.clone());
+            tls::watch(v, id, self.events.clone(), self.flags.clone(), private);
             watch_fullscreen(v, id, self.events.clone());
             linux_popups(&wry::WebViewExtUnix::webview(v), id, ev_new);
         }
@@ -2985,6 +3018,7 @@ impl App {
             vol: 1.0,
             mem: 0,
             moved: false,
+            spot: (0, 0),
             rest: Rest::default(),
         });
         id
@@ -3477,7 +3511,7 @@ impl App {
             "clear" => self.tabs.iter_mut().filter(|t| t.group == g).for_each(|t| t.group = 0),
             "close" => ids.into_iter().for_each(|id| self.close_tab(id)),
             "save" => {
-                let tabs: Vec<SessionTab> = self.tabs.iter().filter(|t| t.group == g && !t.private && is_real_url(&t.url)).map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: false, group: g }).collect();
+                let tabs: Vec<SessionTab> = self.tabs.iter().filter(|t| t.group == g && !t.private && is_real_url(&t.url)).map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: false, group: g, ..Default::default() }).collect();
                 let name = if name.trim().is_empty() { "Group".to_string() } else { name.trim().chars().take(40).collect() };
                 if tabs.is_empty() {
                     self.set_status("Open a page in this group first");
@@ -3803,6 +3837,112 @@ impl App {
             self.dead_boxes.drain(..extra);
         }
         self.run_in_page(id, &format!("window.__ferBox && window.__ferBox({}, {}, {})", Value::from(url), Value::from(kind), Value::from(host)));
+    }
+
+    /// A page has no good certificate: note it, our own page comes when the engine is done with it.
+    fn bad_cert(&mut self, id: u32, mut b: tls::Bad) {
+        let host = store::host_of(&b.url).unwrap_or_default();
+        if b.kind == "tls" {
+            b.tried = self.plain_try.get(&host).is_some_and(|t| t.elapsed() < Duration::from_secs(20));
+            let known = self.settings.site_prefs.get(&host).is_some_and(|p| p.cert_ok == tls::PLAIN);
+            if let Some(u) = tls::plain(&b.url).filter(|_| known && !b.tried) {
+                self.plain_try.insert(host, Instant::now());
+                if let Some(v) = self.page_view(id) {
+                    let _ = v.load_url(&u);
+                }
+                return;
+            }
+            b.tried |= tls::plain(&b.url).is_none();
+        }
+        let now = b.step == 2;
+        // The answer took a moment: only when the tab still wants this page.
+        if now && !self.tabs.iter().any(|t| t.id == id && t.url == b.url) && !is_side(id) {
+            return;
+        }
+        self.bad.insert(id, b);
+        if now {
+            self.bad_show(id);
+            self.push_state();
+        }
+    }
+
+    fn bad_show(&self, id: u32) {
+        if let (Some(b), Some(v)) = (self.bad.get(&id), self.page_view(id)) {
+            tls::show(v, &b.url, &tls::page(b, self.head_vars["accent"].as_str().unwrap_or("")));
+        }
+    }
+
+    /// True: this load ended on our "Not secure" page, so it is no visit.
+    fn bad_loaded(&mut self, id: u32) -> bool {
+        let Some(b) = self.bad.get_mut(&id) else { return false };
+        match b.step {
+            0 => {
+                // On Linux our page is a load of its own.
+                b.step = if cfg!(target_os = "linux") { 1 } else { 2 };
+                let url = b.url.clone();
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    t.url = url;
+                    t.title = "Not secure".into();
+                    t.shown = true;
+                }
+                self.bad_show(id);
+                true
+            }
+            1 => {
+                b.step = 2;
+                true
+            }
+            _ => {
+                self.bad.remove(&id);
+                false
+            }
+        }
+    }
+
+    fn bad_choice(&mut self, id: u32, what: &str) {
+        // Any page can ask for that address: it only counts while our own page is there.
+        let Some(b) = self.bad.get(&id).filter(|b| b.step > 0).cloned() else { return };
+        if what != "go" {
+            self.bad.remove(&id);
+            let back = self.page_view(id).is_some_and(|v| can_go(v).0);
+            if back {
+                self.run_in_page(id, "history.back()");
+            } else if self.active == Some(id) {
+                self.navigate("");
+            }
+            return;
+        }
+        let Some(host) = store::host_of(&b.url).filter(|_| !b.tried) else { return };
+        self.bad.remove(&id);
+        if self.tabs.iter().any(|t| t.id == id && t.private) {
+            if let Ok(mut m) = self.flags.cert_private.lock() {
+                m.insert(host.clone(), b.cert.clone());
+            }
+        } else {
+            self.settings.site_prefs.entry(host.clone()).or_default().cert_ok = b.cert.clone();
+            self.save_prefs();
+        }
+        let url = if b.kind == "tls" { tls::plain(&b.url).unwrap_or_default() } else { b.url };
+        if b.kind == "tls" {
+            self.plain_try.insert(host, Instant::now());
+        }
+        if let Some(v) = self.page_view(id).filter(|_| !url.is_empty()) {
+            let _ = v.load_url(&url);
+        }
+    }
+
+    /// You continued to this page although its certificate is not good, or it is our "Not secure" page.
+    fn bad_site(&self, t: &Tab) -> bool {
+        let host = store::host_of(&t.url).unwrap_or_default();
+        let private = t.private && self.flags.cert_private.lock().is_ok_and(|m| m.contains_key(&host));
+        self.bad.get(&t.id).is_some_and(|b| b.step > 0 && b.url == t.url) || t.url.starts_with("https://") && (private || self.settings.site_prefs.get(&host).is_some_and(|p| p.cert_ok.len() == 64))
+    }
+
+    /// Ask again for sites you continued to.
+    fn certs_forget(&mut self) {
+        if let Some(v) = self.tabs.iter().find_map(|t| t.view.as_ref().filter(|_| !t.private)) {
+            tls::forget(v);
+        }
     }
 
     fn save_prefs(&mut self) {
@@ -4489,6 +4629,11 @@ impl App {
                 || self.others.iter().any(|w| w.tabs.iter().any(tab) || w.side.iter().chain(&w.low).chain(&w.kept).any(side))
         });
         for (src, what) in self.auto.step(site, &songs) {
+            let what = match what {
+                "pause" if self.settings.music_fade => "fade_pause",
+                "play" if self.settings.music_fade => "fade_play",
+                w => w,
+            };
             self.music_do(&src, what);
         }
     }
@@ -4500,7 +4645,7 @@ impl App {
             #[cfg(not(windows))]
             let _ = id;
         } else if let Some(v) = src.strip_prefix("tab:").and_then(|n| n.parse().ok()).and_then(|id| self.any_view(id)) {
-            let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{what}')"));
+            let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{}', {})", what.trim_start_matches("fade_"), what.starts_with("fade_")));
         }
     }
 
@@ -4750,7 +4895,7 @@ impl App {
             save_memory(&sp.view, false);
             let _ = sp.view.set_visible(true);
             // Two frames and a bit: then it is really there.
-            let _ = sp.view.evaluate_script("requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){window.ipc.postMessage('{\"k\":\"drawn\"}')},50)})})");
+            let _ = sp.view.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{{}}},50)}})}})", BACK_JS.replace("KIND", "drawn")));
             let _ = sp.view.focus();
             self.side = Some(sp);
             self.side_seq += 1;
@@ -5014,6 +5159,10 @@ impl App {
     fn login_menu(&mut self, id: u32, msg: &Value) {
         let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
         let Some(origin) = vault::origin_of(&t.url).filter(|o| vault::is_secure_origin(o)) else { return };
+        // Not where the site may be somebody else.
+        if self.bad_site(t) {
+            return;
+        }
         let list: Vec<Value> = self.vault.for_origin(&origin).iter().map(|e| serde_json::json!({ "id": e.id, "u": e.username })).collect();
         if !self.vault.exists() || self.vault.unlocked() && list.is_empty() {
             return;
@@ -5106,7 +5255,7 @@ impl App {
         Session {
             tabs: kept
                 .iter()
-                .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group })
+                .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group, at: t.spot.0, down: t.spot.1 })
                 .collect(),
             active: self
                 .active
@@ -5133,7 +5282,19 @@ impl App {
             return;
         }
         let s = self.full_session();
-        if s != self.saved_session {
+        // Only the place on a page changed: that can wait, or a video would write every few seconds.
+        let same = |a: &Session, b: &Session| {
+            let bare = |s: &Session| {
+                let mut s = s.clone();
+                for t in s.tabs.iter_mut().chain(s.more.iter_mut().flat_map(|m| &mut m.tabs)) {
+                    (t.at, t.down) = (0, 0);
+                }
+                s
+            };
+            bare(a) == bare(b)
+        };
+        if s != self.saved_session && (self.saved_at.elapsed() > Duration::from_secs(30) || !same(&s, &self.saved_session)) {
+            self.saved_at = Instant::now();
             store::save_json("session.json", &s);
             self.saved_session = s;
         }
@@ -5146,10 +5307,12 @@ impl App {
         for (i, st) in session.tabs.iter().enumerate() {
             let is_active = i == session.active;
             let title = if st.title.is_empty() { "Tab" } else { st.title.as_str() };
-            let id = self.push_tab(title, &st.url, is_active, false);
+            // Asleep, also the active one: `activate` wakes it, when its place is known.
+            let id = self.push_tab(title, &st.url, false, false);
             if let Some(t) = self.tabs.last_mut() {
                 t.pinned = st.pinned;
                 t.group = st.group.min(6);
+                t.spot = (st.at, st.down);
             }
             if is_active {
                 active_id = Some(id);
@@ -5174,7 +5337,10 @@ impl App {
             self.saved_session = Session::default();
             self.locked = true; // stops the session saver below from writing tabs again
         }
+        self.saved_at = self.saved_at.checked_sub(Duration::from_secs(60)).unwrap_or(self.saved_at);
         self.save_session_if_changed();
+        #[cfg(windows)]
+        music::finish();
         if self.history_dirty {
             store::save_json("history.json", &self.history);
             self.history_dirty = false;
@@ -5204,6 +5370,7 @@ impl App {
                 muted: t.muted,
                 audible: t.audible,
                 keep: self.keeps_awake(&t.url),
+                bad: self.bad_site(t),
                 vol: t.vol,
                 mem: if t.hibernated() { 0 } else { t.mem },
             })
@@ -5405,8 +5572,12 @@ impl App {
             }
             return;
         }
-        if k == "drawn" {
-            if self.side.as_ref().is_some_and(|s| s.id == id) {
+        if k == "drawn" || k == "back" {
+            // While Windows has no picture of a panel, it shows this colour: the page's own, so nothing blinks.
+            if let (Some(c), Some(s)) = (msg["c"].as_str().and_then(solid), self.side_by_id(id)) {
+                let _ = s.view.set_background_color(c);
+            }
+            if k == "drawn" && self.side.as_ref().is_some_and(|s| s.id == id) {
                 self.side_drawn();
             }
             return;
@@ -5420,6 +5591,13 @@ impl App {
                 None => {}
             }
             self.push_music();
+            return;
+        }
+        if k == "spot" {
+            let n = |k: &str| msg[k].as_u64().unwrap_or(0).min(10_000_000) as u32;
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id && !t.private && msg["u"] == t.url.as_str()) {
+                t.spot = (n("t"), n("y"));
+            }
             return;
         }
         if k == "nav" {
@@ -5958,6 +6136,17 @@ impl App {
                             self.pip_tell(id, serde_json::json!({ "sites": self.pip_sites() }));
                         }
                     }
+                    if msg["cert_ok"] == false {
+                        self.settings.site_prefs.entry(host.clone()).or_default().cert_ok.clear();
+                        if let Ok(mut m) = self.flags.cert_private.lock() {
+                            m.remove(&host);
+                        }
+                        self.set_status(if cfg!(windows) { "Bumpyerion asks again when you open this site" } else { "Bumpyerion asks again after a restart" });
+                        self.certs_forget();
+                        if let Some(v) = self.active_view() {
+                            tls::forget(v);
+                        }
+                    }
                     if let Some(b) = msg["tabs_ok"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().tabs_ok = b;
                     }
@@ -6379,7 +6568,7 @@ impl App {
                     .tabs
                     .iter()
                     .filter(|t| !t.private && is_real_url(&t.url))
-                    .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group })
+                    .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group, ..Default::default() })
                     .collect();
                 if name.is_empty() || tabs.is_empty() {
                     self.set_status("Give the workspace a name and open at least one page");
@@ -6490,10 +6679,12 @@ impl App {
                 let host = msg["host"].as_str().unwrap_or("").to_string();
                 self.settings.site_prefs.remove(&host);
                 self.save_prefs();
+                self.certs_forget();
             }
             "site_reset_all" => {
                 self.settings.site_prefs.clear();
                 self.save_prefs();
+                self.certs_forget();
             }
             "bg_set" => {
                 let d = msg["data"].as_str().unwrap_or("");
@@ -7096,6 +7287,12 @@ impl App {
                 if let Some(v) = msg["music_pause"].as_bool() {
                     s.music_pause = v;
                 }
+                if let Some(v) = msg["music_fade"].as_bool() {
+                    s.music_fade = v;
+                }
+                if let Some(v) = msg["keep_spot"].as_bool() {
+                    s.keep_spot = v;
+                }
                 if let Some(v) = msg["tab_size"].as_u64() {
                     s.tab_size = v.min(6) as u8;
                 }
@@ -7420,6 +7617,12 @@ impl App {
             *left = left.saturating_sub(1);
         }
         self.auto_pause();
+        // The last private tab is gone: its answers too.
+        if !self.tabs.iter().chain(self.others.iter().flat_map(|w| &w.tabs)).any(|t| t.private) {
+            if let Ok(mut m) = self.flags.cert_private.lock() {
+                m.clear();
+            }
+        }
         // Shortly after starting, then every few minutes. Not during a game, but right after it.
         let due = self.upd_look.map_or(self.ticks >= 12, |t| t.elapsed() >= Duration::from_secs(self.settings.update_every.clamp(1, 60) * 60));
         if due && self.settings.update_mode != "off" && self.game.is_none() {
@@ -7527,6 +7730,9 @@ fn sync_flags(f: &privacy::Flags, s: &Settings) {
     f.block_mic.store(s.block_mic, Ordering::Relaxed);
     f.block_location.store(s.block_location, Ordering::Relaxed);
     f.block_notifications.store(s.block_notifications, Ordering::Relaxed);
+    if let Ok(mut m) = f.cert_ok.lock() {
+        *m = s.site_prefs.iter().filter(|(_, p)| !p.cert_ok.is_empty()).map(|(h, p)| (h.clone(), p.cert_ok.clone())).collect();
+    }
     if let Ok(mut d) = f.download_dir.lock() {
         d.clone_from(&s.download_dir);
     }
@@ -7629,6 +7835,16 @@ fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
         }
         gtk::glib::Propagation::Proceed
     });
+}
+
+/// Tells the colour behind a page.
+const BACK_JS: &str = "(function(){var c='',e=[document.documentElement,document.body];for(var i=0;i<2;i++)if(e[i]&&!/^rgba|transparent/.test(c=getComputedStyle(e[i]).backgroundColor))break;window.ipc.postMessage(JSON.stringify({k:'KIND',c:c}))})()";
+
+/// "rgb(1, 2, 3)" as a colour. None: see-through, or something else.
+fn solid(c: &str) -> Option<(u8, u8, u8, u8)> {
+    let mut n = c.strip_prefix("rgb(")?.strip_suffix(')')?.split(',').map(|x| x.trim().parse::<u8>().ok());
+    let c = (n.next()??, n.next()??, n.next()??, 255);
+    n.next().is_none().then_some(c)
 }
 
 #[cfg(windows)]
@@ -8817,6 +9033,9 @@ fn main() -> wry::Result<()> {
         upd_time: 0,
         upd_fail: None,
         auto: Default::default(),
+        bad: HashMap::new(),
+        plain_try: HashMap::new(),
+        saved_at: Instant::now(),
         pip_loud: false,
         upd: update::ready(&full_version()).map(|r| update::Status::new("ready", &r.version, "")).unwrap_or_default(),
         upd_restart: false,
@@ -9100,6 +9319,9 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Url(id, url) if is_side(id) => {
+                    if let Some(s) = app.side_by_id(id) {
+                        let _ = s.view.set_background_color((255, 255, 255, 255)); // another page, another colour
+                    }
                     app.page_moved(id); // before the address changes: the login belongs to the old one
                     if is_real_url(&url) {
                         if let Some(sp) = app.side_by_id_mut(id) {
@@ -9109,6 +9331,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Loaded(id, _) if is_side(id) => {
+                    app.run_in_page(id, &BACK_JS.replace("KIND", "back"));
                     if app.leaving.is_some() && app.side.as_ref().is_some_and(|s| s.id == id) {
                         app.side_loaded();
                     }
@@ -9155,10 +9378,20 @@ fn main() -> wry::Result<()> {
                         app.leave_cinema();
                     }
                 }
+                UserEvent::BadCert(id, b) => app.bad_cert(id, b),
+                UserEvent::BadChoice(id, what) => app.bad_choice(id, &what),
+                UserEvent::PageFailed(id, url) => {
+                    let ev = app.events.clone();
+                    tls::check_tls(url, move |b| {
+                        let _ = ev.send_event(UserEvent::BadCert(id, b));
+                    });
+                }
+                UserEvent::Loaded(id, _) if app.bad_loaded(id) => app.push_state(),
                 UserEvent::InPage(id, url) => {
                     if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id && t.url != url && is_real_url(&t.url) && is_real_url(&url)) {
                         t.url = url;
                         t.moved = true;
+                        t.spot = (0, 0);
                         app.push_state();
                     } else if let Some(sp) = app.side_by_id_mut(id).filter(|_| is_real_url(&url)) {
                         sp.url = url;
@@ -9168,6 +9401,9 @@ fn main() -> wry::Result<()> {
                     app.page_moved(id);
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
+                            if t.url != url {
+                                t.spot = (0, 0);
+                            }
                             t.url = url;
                             t.moved = false;
                         }
@@ -9467,6 +9703,12 @@ fn main() -> wry::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn colour_behind_a_page() {
+        assert_eq!(solid("rgb(10, 150, 50)"), Some((10, 150, 50, 255)));
+        assert!(solid("rgba(0, 0, 0, 0)").is_none() && solid("rgb(1, 2)").is_none() && solid("rgb(1, 2, 3, 4)").is_none() && solid("").is_none());
+    }
+
     #[test]
     fn hidden_pages_save_memory_once() {
         let mut r = Rest::default();

@@ -955,7 +955,7 @@
     const yes = all.filter(x => x.music), no = all.filter(x => !x.music);
     return `<h2>Music <span id="xp">&#10005;</span></h2><div class="in">` + (yes.map(card).join("") || `<p class="dim" style="margin:2px 0 8px">Play something in a music app or on a music site.</p>`) +
       (no.length ? `<div class="gsep"></div><small class="dim">Also playing</small>` + no.map(x => `<div class="row"><span class="n" title="${esc(x.title)}">${esc(x.name)}: ${esc(x.title)}</span><button class="act" data-mapp="${esc(x.src)}" data-on="1">This is music</button></div>`).join("") : "") +
-      `<div class="gsep"></div><div class="row"><span>Pause for videos on websites</span>${flagSw("music_pause")}</div>` + (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
+      `<div class="gsep"></div><div class="row"><span>Pause for videos on websites</span>${flagSw("music_pause")}</div>${flag("music_pause") ? `<div class="row"><span>Fade music</span>${flagSw("music_fade")}</div>` : ""}` + (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
   }
   function renderTabs() {
     const el = $("#tabs");
@@ -1028,6 +1028,7 @@
     $("#star").innerHTML = marked ? "&#9733;" : "&#9734;";
     const lk = $("#lock");
     if (a && a.private) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128374;"; lk.title = "Private tab: no history, no saved passwords, cookies are discarded when it closes"; }
+    else if (a && a.bad) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: the certificate of this site is not good. Click to see more."; }
     else if (a && /^https:/.test(a.url)) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128274;"; lk.title = "Connection is encrypted (HTTPS). Click for privacy settings."; }
     else if (a && /^http:/.test(a.url)) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: this page uses plain HTTP. Click for privacy settings."; }
     else lk.style.display = "none";
@@ -1351,7 +1352,7 @@
           <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Bumpy Cleaner (it also signs you out).</small>
           <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
         <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
-          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look and ad-blocker choices you make per site show up here.</small>`}</div>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
         <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
           ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Bumpy Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
           <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
@@ -1417,6 +1418,7 @@
       const sp = (se.site_prefs || {})[siteHost] || {};
       const siteCard = !siteHost ? "" : `<div class="card"><h3>This site: ${esc(siteHost)}</h3>
           <div class="row"><span>Zoom</span><select id="spzoom">${[0, 0.5, 0.75, 0.9, 1.1, 1.25, 1.5, 2, 3].map(z => `<option value="${z}" ${(sp.zoom || 0) === z ? "selected" : ""}>${z ? Math.round(z * 100) + "%" : "Default (100%)"}</option>`).join("")}</select></div>
+          ${sp.cert_ok ? `<div class="row"><span>&#9888; Not secure, and you chose to continue</span><button class="act" data-certask>Ask me again</button></div>` : ""}
           <div class="row"><span>Pause ad blocker here</span><div class="switch ${sp.adblock_off ? "on" : ""}" data-sp="adblock_off"></div></div>
           <small class="dim">Pausing only stops blocking this site's own addresses; ads from other companies are still blocked.</small>
           <div class="row"><span>Videos may start by themselves</span><div class="switch ${sp.play_ok ? "on" : ""}" data-sp="play_ok"></div></div>
@@ -1424,7 +1426,7 @@
           <div class="row"><span>Let this site open new tabs</span><div class="switch ${sp.tabs_ok ? "on" : ""}" data-sp="tabs_ok"></div></div>
           <div class="row"><span>Dark look (Alt+D)</span><div class="switch ${sp.dark ? "on" : ""}" data-sp="dark"></div></div></div>`;
       const bsw = (k) => `<div class="switch ${se[k] ? "on" : ""}" data-bool="${k}"></div>`;
-      const sec = !a ? "" : a.private ? "Private tab" : /^https:/.test(a.url) ? "Encrypted connection (HTTPS)" : /^http:/.test(a.url) ? "Not secure (plain HTTP)" : "Local page";
+      const sec = !a ? "" : a.bad ? "Not secure (no good certificate)" : a.private ? "Private tab" : /^https:/.test(a.url) ? "Encrypted connection (HTTPS)" : /^http:/.test(a.url) ? "Not secure (plain HTTP)" : "Local page";
       html = `<h2>Privacy and security <span id="xp">&#10005;</span></h2>
         <div class="card"><h3>This page</h3><div class="row"><span>${esc(sec)}</span></div>
           <div class="row"><span>Ad and tracker blocker</span>${toggle(se.adblock, "adblock")}</div>
@@ -1690,6 +1692,7 @@
           <div class="row"><span>Music controls in the sidebar</span>${flagSw("music")}</div>
           <small class="dim">Shows what plays on music sites${S.platform === "windows" ? " and in other apps, like Spotify or SoundCloud" : ""}, with play and skip. Only on this computer. For sites: tabs opened after a change.</small>
           <div class="row"><span>Pause music while a website plays with sound</span>${flagSw("music_pause")}</div>
+          <div class="row"><span>Fade music: slowly quieter, slowly louder</span>${flagSw("music_fade")}</div>
           <div class="row"><span>Pictures when the mouse rests on a tab</span>${flagSw("tab_pics")}</div>
           <div class="row"><span>Picture-in-picture button</span><select id="pipwhere">${[["video", "Video sites only"], ["all", "All sites"], ["off", "Off"]].map(([v, l]) => opt(v, se.pip_button === false ? "off" : se.pip_all ? "all" : "video", l)).join("")}</select></div>
           <div class="row"><span>See-through mini player</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
@@ -1722,7 +1725,9 @@
           <div class="row" style="margin-top:10px"><select id="kact">${CMDS.map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join("")}</select><button class="act" id="kcap">Press keys...</button></div>
           <small class="dim" id="kmsg">Use Ctrl, Alt or Shift with a letter or number, or an F key.</small></div>
         <div class="card"><h3>Startup</h3>
-          <div class="row"><span>Reopen last tabs</span>${toggle(se.restore_tabs, "restore")}</div></div>
+          <div class="row"><span>Reopen last tabs</span>${toggle(se.restore_tabs, "restore")}</div>
+          <div class="row"><span>Go back to the same spot</span>${flagSw("keep_spot")}</div>
+          <small class="dim">The same time in a video, which waits until you press play, and the same place on a page. Never for private tabs. For tabs opened after a change.</small></div>
         <div class="card"><h3>Shortcuts</h3>
           <div class="row"><small>New tab / Close tab</small><small>Ctrl+T / Ctrl+W</small></div>
           <div class="row"><small>Address bar</small><small>Ctrl+L</small></div>
@@ -2018,6 +2023,7 @@
         sitesSet(cur().concat([{ name: n, url: u, mode: "" }]));
       };
     }
+    el.querySelectorAll("[data-certask]").forEach(s => s.onclick = () => post({ cmd: "site_pref", cert_ok: false }));
     el.querySelectorAll("[data-flag]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.flag]: !flag(s.dataset.flag) }));
     el.querySelectorAll("[data-sw=bmbar]").forEach(s => s.onclick = () => post({ cmd: "set", bookmarks_bar: se.bookmarks_bar === false }));
     el.querySelectorAll("[data-sw=habits]").forEach(s => s.onclick = () => post({ cmd: "set", habits: !se.habits }));

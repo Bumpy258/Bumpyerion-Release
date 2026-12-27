@@ -37,6 +37,8 @@ pub struct SitePref {
     pub pip_ok: bool,
     /// Force a dark look on this site.
     pub dark: bool,
+    /// "Continue anyway" on the "Not secure" page: which certificate, or "http".
+    pub cert_ok: String,
 }
 
 /// A user-chosen keyboard shortcut, e.g. combo "ctrl+shift+k" -> action "palette".
@@ -262,7 +264,8 @@ pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> 
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok)
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || !p.cert_ok.is_empty())
+                && crate::tls::clean(&p.cert_ok)
         })
         .take(500)
         .collect()
@@ -419,6 +422,10 @@ pub struct Settings {
     pub music: bool,
     /// Pause music while a website plays with sound.
     pub music_pause: bool,
+    /// The music gets slowly quieter and louder around that pause.
+    pub music_fade: bool,
+    /// After a restart: the same time in a video, and the same place on a page.
+    pub keep_spot: bool,
     pub music_yes: Vec<String>,
     pub music_no: Vec<String>,
     /// A small picture when the mouse rests on a tab.
@@ -537,6 +544,8 @@ impl Default for Settings {
             hide_nags: true,
             music: true,
             music_pause: true,
+            music_fade: true,
+            keep_spot: true,
             music_yes: Vec::new(),
             music_no: Vec::new(),
             tab_pics: true,
