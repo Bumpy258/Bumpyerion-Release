@@ -33,6 +33,8 @@ function Serve($n) {
 function Run { $script:p = Start-Process $exe -PassThru; Start-Sleep 15; $script:h = [W]::Windows($p.Id)[0] }
 function Open($u) { Start-Process $exe -ArgumentList $u -Wait; Start-Sleep 7 }
 function Quit { $null = $p.CloseMainWindow(); Start-Sleep 5; if (-not $p.HasExited) { Stop-Process $p -Force }; Start-Sleep 2 }
+# The web server of Windows sits on these ports here.
+Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue; $null = net stop http /y 2>&1
 Serve 1; Run
 Open "https://127.0.0.6/cert"; Shot "cert-1"
 Check ((Hit "/cert") -eq 0) "an unknown certificate asks first"

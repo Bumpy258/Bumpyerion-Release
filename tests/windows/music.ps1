@@ -15,6 +15,8 @@ function Shot($n) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b
 $play = Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File tests\windows\player.ps1" -PassThru -WindowStyle Minimized; Start-Sleep 5
 $edge = Start-Process msedge -ArgumentList "--no-first-run --autoplay-policy=no-user-gesture-required --window-position=600,300 --window-size=500,400 http://127.0.0.1:8098/song" -PassThru
 Start-Sleep 14; "Edge: $(Ev)"
+. "$PSScriptRoot\volume.ps1"; $sound = [Vol]::Set("msedge", 0.8)
+"Sliders of Edge: $sound"
 "Sound outputs: $((Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue).FriendlyName -join ', ')"
 # What Windows itself says, to know if this computer can do it at all.
 foreach ($n in 1..6) { $ids = @(powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\songs.ps1" 2>&1 | ForEach-Object { "$_" }) -join ", "; if ($ids -match "edge") { break }; Start-Sleep 4 }
@@ -33,10 +35,17 @@ if ($yes) {
   # A website with sound: the other app pauses, and goes on afterwards.
   [W]::Click($h, 600, 620); Start-Sleep 1; Start-Process $exe -ArgumentList "http://127.0.0.1:8098/noise" -Wait; Start-Sleep 6
   function Hit($k) { [int](Invoke-RestMethod "http://127.0.0.1:8098/hits").$k }
-  $a = Hit "/song-pause"; [W]::Click($h, 300, 400); Start-Sleep 7; $b = Hit "/song-pause"; "Noise started $(Hit '/noise-play'), song paused $a then $b"
+  $a = Hit "/song-pause"; [W]::Click($h, 300, 400); $v1 = [Vol]::Watch("msedge", 7000); $b = Hit "/song-pause"; "Noise started $(Hit '/noise-play'), song paused $a then $b"
   Check ($b -eq $a + 1) "music pauses while a website plays"
-  $a = Hit "/song-play"; [W]::Click($h, 300, 400); Start-Sleep 9; $b = Hit "/song-play"; "Noise stopped $(Hit '/noise-pause'), song played $a then $b"
-  Check ($b -eq $a + 1) "and goes on afterwards"; Start-Sleep 5; Check ((Hit "/song-play") -eq $b -and (Hit "/song-pause") -eq 2) "and is then left alone"
+  $a = Hit "/song-play"; [W]::Click($h, 300, 400); $v2 = [Vol]::Watch("msedge", 9000); $b = Hit "/song-play"; "Noise stopped $(Hit '/noise-pause'), song played $a then $b"
+  Check ($b -eq $a + 1) "and goes on afterwards"
+  if ($sound) {
+    # The volume of the app: 0.8, slowly down, back to 0.8 when it is paused; silent, slowly up to 0.8.
+    "Volume down: $v1"; "Volume up: $v2"
+    foreach ($v in $v1, $v2) { $n = $v -split " " | ForEach-Object { [double]$_ }; $mid = @($n | Where-Object { $_ -gt 0.03 -and $_ -lt 0.75 }).Count
+      Check ($n[0] -eq 0.8 -and $n[-1] -eq 0.8 -and ($n | Measure-Object -Minimum).Minimum -lt 0.05 -and $mid -ge 3) "the volume fades and comes back ($mid steps between)" }
+  }
+  Start-Sleep 5; Check ((Hit "/song-play") -eq $b -and (Hit "/song-pause") -eq 2) "and is then left alone"
 } else { Check $false "Windows lists the song in Edge" }
 [W]::Click($h, 600, 620); Start-Sleep 1
 # Pictures: leave a blue page by the tab bar, then rest on its tab.
