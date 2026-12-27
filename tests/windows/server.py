@@ -38,6 +38,10 @@ class H(http.server.BaseHTTPRequestHandler):
                      "box": "<iframe src='http://127.0.0.2:8098/nagin' style='width:100%;height:100%;border:0'></iframe>"}.get(t, "")
             b = (("<body>" + say) if key == "/nagin" else "<title>Nag</title><body style='overflow:hidden;background:#fff'><div id=p style='filter:blur(9px)'><h1>The article</h1></div><div id=b style='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999'></div><div id=m style='position:fixed;left:20%;top:20%;width:60%;height:60%;background:#eee;z-index:1000'>" + inner + "</div><script>setInterval(function(){var o=document.elementFromPoint(innerWidth/2,innerHeight/2);if(document.readyState=='complete')fetch('/nag-" + t + "-'+(o&&(o.id=='m'||o.closest('#m')||o.id=='b')?'open':getComputedStyle(p).filter=='none'&&getComputedStyle(document.body).overflowY!='hidden'?'free':'stuck'))},1000)</script>").encode()
             s.send_response(200); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/noise":
+            # A website with sound that starts and stops with a click.
+            b = b"<title>Noise</title><body style='background:#cfc'><audio id=a loop src=/song.wav></audio><script>onclick=function(){a.paused?a.play():a.pause()};['play','pause'].forEach(function(k){a.addEventListener(k,function(){fetch('/noise-'+k)})})</script>"
+            s.send_response(200); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/song", "/song.wav"):
             # A song with a name: a quiet tone of two minutes.
             if key == "/song.wav":

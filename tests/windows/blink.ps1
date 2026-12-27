@@ -13,7 +13,7 @@ foreach ($pin in "false", "true") {
   $p = Start-Process $exe -PassThru
   Start-Sleep 20
   $h = [W]::Windows($p.Id)[0]
-  function Site { foreach ($try in 1..4) { [W]::Click($h, 22, 196); Start-Sleep 5; if (([W]::Film($h, 300, 600, 50)) -match "0a64c8") { return $true } }; return $false }
+  function Site { foreach ($try in 1..4) { [W]::Click($h, 22, 158); Start-Sleep 5; if (([W]::Film($h, 300, 600, 50)) -match "0a64c8") { return $true } }; return $false }
   $open = Site
   "Pinned ${pin}: site panel open: $open"
   foreach ($c in @("empty", 200, 500), @("button", 100, 186), @("same page", 100, 246), @("new tab", 100, 306)) {
@@ -21,7 +21,7 @@ foreach ($pin in "false", "true") {
   }
   Start-Sleep 2; "  site panel again: $(Site)"
   # Blue, then green, and nothing in between.
-  [W]::Click($h, 22, 234); $a = [W]::Film($h, 300, 600, 4000); [W]::Click($h, 22, 196); $b = [W]::Film($h, 300, 600, 4000)
+  [W]::Click($h, 22, 196); $a = [W]::Film($h, 300, 600, 4000); [W]::Click($h, 22, 158); $b = [W]::Film($h, 300, 600, 4000)
   "  other site: $a"; "  and back: $b"
   if ($a -notmatch "^\S+:0a64c8 \S+:0a9632 $" -or $b -notmatch "^\S+:0a9632 \S+:0a64c8 $") { $bad += "pinned $pin" }
   # Bumpy Control from the sidebar, then its switch and an empty place.

@@ -972,7 +972,6 @@ const FILL_SCRIPT: &str = r#"
 "#;
 
 // Layout, in logical pixels.
-const SIDEBAR_W: f64 = 46.0;
 // Heights of the toolbar rows (must match ui.html).
 const BOOKMARKS_H: f64 = 32.0;
 const PANEL_W: f64 = 340.0;
@@ -1071,7 +1070,8 @@ enum UserEvent {
     GameRunning(u32),
     ToastMsg(String),
     /// News about a Bumpyerion update.
-    Update(update::Status),
+    /// The state of updates, and if GitHub answered.
+    Update(update::Status, bool),
     /// Answers for the sale and free game alerts.
     Alerts(Vec<String>, String),
     /// The version before this one is downloaded (or not).
@@ -1496,6 +1496,13 @@ struct App {
     hold: bool,
     place: Option<store::Place>,
     upd: update::Status,
+    /// The last look for a new version, the last time GitHub answered, and the last download that failed.
+    upd_look: Option<Instant>,
+    upd_time: u64,
+    upd_fail: Option<Instant>,
+    /// Pausing music for videos, and if the mini player makes sound.
+    auto: music::Auto,
+    pip_loud: bool,
     toast_view: Option<WebView>,
     /// The version (and state) the pop-up was already shown for.
     toast_for: String,
@@ -2145,7 +2152,7 @@ impl App {
     }
 
     fn side_w(&self) -> f64 {
-        if self.settings.show_sidebar { SIDEBAR_W } else { 0.0 }
+        if self.settings.show_sidebar { control::side_width(self.settings.side_size) } else { 0.0 }
     }
 
     fn side_panel_w(&self) -> f64 {
@@ -4120,12 +4127,16 @@ impl App {
 
     /// Look for a new release in the background, and download it when allowed.
     /// `asked`: the user pressed the button, so say what happened and download even in "ask" mode.
+    /// Look for a new version: a light look when nobody asked, the full question when somebody did or when there is news.
     fn update_check(&mut self, asked: bool, download: bool) {
         if ["checking", "loading"].contains(&self.upd.st) {
             return;
         }
         let repo = self.settings.update_repo.trim().to_string();
         let (ev, had) = (self.events.clone(), self.upd.clone());
+        self.upd_look = Some(Instant::now());
+        // A download that failed is tried again, but not every minute.
+        let wait = self.upd_fail.is_some_and(|t| t.elapsed() < Duration::from_secs(300)) || self.settings.update_mode != "auto";
         let get = download || (self.settings.update_mode == "auto" && update::can_install());
         if asked {
             self.upd.st = "checking";
@@ -4133,10 +4144,19 @@ impl App {
         }
         std::thread::spawn(move || {
             let send = |s: update::Status| {
-                let _ = ev.send_event(UserEvent::Update(s));
+                let _ = ev.send_event(UserEvent::Update(s, true));
             };
+            if !asked {
+                // A light look first. No internet: nothing changes on screen.
+                let Some(v) = update::newest(&repo) else {
+                    let _ = ev.send_event(UserEvent::Update(had, false));
+                    return;
+                };
+                if let Some(s) = update::known(&v, &full_version(), &had, wait) {
+                    return send(s);
+                }
+            }
             match update::check(&repo, &full_version()) {
-                // A silent check that fails (no internet) changes nothing on screen.
                 Err(()) => send(if asked { update::Status::new("failed", "", "") } else { had }),
                 Ok(None) => send(update::Status::new("latest", "", "")),
                 Ok(Some(f)) => {
@@ -4182,9 +4202,9 @@ impl App {
         }
         self.toast_for = key;
         let note = alerts::Note {
-            title: format!("New Bumpyerion version: v{}", self.upd.version),
-            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Ready. It also installs when you close Bumpyerion." } else { "Downloaded and ready." }.into(),
-            go: if ready { "Restart to update" } else { "Update now" },
+            title: format!("Bumpyerion v{} is {}", self.upd.version, if ready { "ready" } else { "here" }),
+            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Your tabs come back. Later: it installs when you close Bumpyerion." } else { "Your tabs come back." }.into(),
+            go: if ready { "Restart now" } else { "Update now" },
             no: "Later",
             act: alerts::Go::Update,
             kind: "update",
@@ -4337,12 +4357,12 @@ impl App {
         })
     }
 
-    fn push_music(&mut self) {
+    fn music_list(&mut self) -> Value {
         let gone: Vec<u32> = self.music_tabs.keys().copied().filter(|id| self.any_view(*id).is_none()).collect();
         for id in gone {
             self.music_tabs.remove(&id);
         }
-        let list = if self.settings.music {
+        if self.settings.music {
             let mut tabs: Vec<_> = self.music_tabs.values().cloned().collect();
             tabs.sort_by(|a, b| a.src.cmp(&b.src));
             let mut ours = Vec::new();
@@ -4355,7 +4375,11 @@ impl App {
             music::list(tabs, &self.music_apps, &ours, &self.settings.music_yes, &self.settings.music_no)
         } else {
             Value::Array(vec![])
-        };
+        }
+    }
+
+    fn push_music(&mut self) {
+        let list = self.music_list();
         let js = format!("window.ferrox && window.ferrox.music({list})");
         self.each_window(|a| {
             let _ = a.chrome.evaluate_script(&js);
@@ -4363,6 +4387,38 @@ impl App {
                 let _ = p.evaluate_script(&js);
             }
         });
+    }
+
+    /// Once a second: music stops while a website plays with sound, and goes on afterwards.
+    fn auto_pause(&mut self) {
+        if !self.settings.music || !self.settings.music_pause {
+            self.auto = Default::default();
+            return;
+        }
+        let list = self.music_list();
+        let songs: Vec<(String, bool)> = list.as_array().into_iter().flatten().filter(|s| s["music"] == true).map(|s| (s["src"].as_str().unwrap_or("").to_string(), s["on"] == true)).collect();
+        // Nothing to pause: don't even look at the pages.
+        let site = !songs.is_empty() && (self.pip_loud || {
+            let quiet = &self.settings.muted_panels;
+            let tab = |t: &Tab| !t.muted && !music::site(&t.url) && t.view.as_ref().is_some_and(makes_sound);
+            let side = |s: &SideState| !quiet.contains(&s.site) && !music::site(&s.url) && makes_sound(&s.view);
+            self.tabs.iter().any(tab) || self.side.iter().chain(&self.low).chain(&self.kept).any(side)
+                || self.others.iter().any(|w| w.tabs.iter().any(tab) || w.side.iter().chain(&w.low).chain(&w.kept).any(side))
+        });
+        for (src, what) in self.auto.step(site, &songs) {
+            self.music_do(&src, what);
+        }
+    }
+
+    fn music_do(&self, src: &str, what: &str) {
+        if let Some(id) = src.strip_prefix("app:") {
+            #[cfg(windows)]
+            let _ = self.music_todo.send((id.to_string(), what.to_string()));
+            #[cfg(not(windows))]
+            let _ = id;
+        } else if let Some(v) = src.strip_prefix("tab:").and_then(|n| n.parse().ok()).and_then(|id| self.any_view(id)) {
+            let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{what}')"));
+        }
     }
 
     /// A picture of the tab in front, for the little preview. Never of a private tab.
@@ -5127,6 +5183,7 @@ impl App {
             "locked": self.locked,
             "ext_on": self.ext,
             "upd": self.upd,
+            "upd_time": self.upd_time,
             "followed": self.alerts.games,
             "past_alerts": self.alerts.past,
             "news_from": self.news_from,
@@ -6098,16 +6155,8 @@ impl App {
             "thumb_take" => self.thumb_take(),
             "music_get" => self.push_music(),
             "music_do" => {
-                let what = msg["what"].as_str().filter(|w| ["next", "prev"].contains(w)).unwrap_or("toggle").to_string();
-                let src = msg["src"].as_str().unwrap_or("");
-                if let Some(id) = src.strip_prefix("app:") {
-                    #[cfg(windows)]
-                    let _ = self.music_todo.send((id.to_string(), what));
-                    #[cfg(not(windows))]
-                    let _ = id;
-                } else if let Some(v) = src.strip_prefix("tab:").and_then(|n| n.parse().ok()).and_then(|id| self.any_view(id)) {
-                    let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{what}')"));
-                }
+                let what = msg["what"].as_str().filter(|w| ["next", "prev"].contains(w)).unwrap_or("toggle");
+                self.music_do(msg["src"].as_str().unwrap_or(""), what);
             }
             "music_tab" => {
                 if let Some(id) = msg["src"].as_str().and_then(|s| s.strip_prefix("tab:")?.parse().ok()).filter(|id| !is_side(*id)) {
@@ -6931,6 +6980,15 @@ impl App {
                 if let Some(v) = msg["show_sidebar"].as_bool() {
                     s.show_sidebar = v;
                 }
+                if let Some(v) = msg["side_size"].as_u64() {
+                    s.side_size = v.min(6) as u8;
+                }
+                if let Some(v) = msg["update_every"].as_u64().filter(|v| [1, 5, 10, 20].contains(v)) {
+                    s.update_every = v;
+                }
+                if let Some(v) = msg["music_pause"].as_bool() {
+                    s.music_pause = v;
+                }
                 if let Some(v) = msg["tab_size"].as_u64() {
                     s.tab_size = v.min(6) as u8;
                 }
@@ -7251,8 +7309,10 @@ impl App {
         if let Some((_, left)) = &mut self.nudge {
             *left = left.saturating_sub(1);
         }
-        // Shortly after starting, then every four hours.
-        if self.ticks % (4 * 3600) == 12 && self.settings.update_mode != "off" && self.game.is_none() {
+        self.auto_pause();
+        // Shortly after starting, then every few minutes. Not during a game, but right after it.
+        let due = self.upd_look.map_or(self.ticks >= 12, |t| t.elapsed() >= Duration::from_secs(self.settings.update_every.clamp(1, 60) * 60));
+        if due && self.settings.update_mode != "off" && self.game.is_none() {
             self.update_check(false, false);
         }
         self.maybe_toast();
@@ -7642,6 +7702,27 @@ fn nav_list(v: &WebView, id: u32, dir: i64, ev: Events) {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn nav_list(_v: &WebView, _id: u32, _dir: i64, _ev: Events) {}
+
+/// Does this page make sound now? The web engine knows, for every kind of player and also in boxes.
+#[cfg(windows)]
+fn makes_sound(v: &WebView) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let mut on = Default::default();
+    v.webview().cast::<ICoreWebView2_8>().is_ok_and(|w| unsafe { w.IsDocumentPlayingAudio(&mut on) }.is_ok()) && on.as_bool()
+}
+
+#[cfg(target_os = "linux")]
+fn makes_sound(v: &WebView) -> bool {
+    use webkit2gtk::WebViewExt;
+    wry::WebViewExtUnix::webview(v).is_playing_audio()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn makes_sound(_v: &WebView) -> bool {
+    false
+}
 
 #[cfg(windows)]
 fn take_thumb(v: &WebView, id: u32, ev: Events) {
@@ -8515,6 +8596,11 @@ fn main() -> wry::Result<()> {
         away: false,
         hold: false,
         place: placed,
+        upd_look: None,
+        upd_time: 0,
+        upd_fail: None,
+        auto: Default::default(),
+        pip_loud: false,
         upd: update::ready(&full_version()).map(|r| update::Status::new("ready", &r.version, "")).unwrap_or_default(),
         upd_restart: false,
         toast_view: None,
@@ -8694,6 +8780,10 @@ fn main() -> wry::Result<()> {
                 // Coming back: re-send the state so every view agrees on what is open.
                 UserEvent::FgBack => {
                     app.away = false;
+                    // Coming back after a while: look for a new version right away.
+                    if app.settings.update_mode != "off" && app.game.is_none() && app.upd_look.is_some_and(|t| t.elapsed() > Duration::from_secs(180)) {
+                        app.update_check(false, false);
+                    }
                     app.each_window(|a| {
                         a.resync_after_focus();
                         a.update_hold();
@@ -9073,8 +9163,17 @@ fn main() -> wry::Result<()> {
                         _ => {}
                     }
                 }
-                UserEvent::Update(s) => {
-                    app.upd = s;
+                UserEvent::Update(s, ok) => {
+                    if s.st == "available" && app.upd != s {
+                        app.upd_fail = Some(Instant::now());
+                    }
+                    if ok && s.st != "failed" {
+                        app.upd_time = store::now_secs();
+                    }
+                    // Asked by hand in the meantime: that answer is still coming.
+                    if ok || app.upd.st != "checking" {
+                        app.upd = s;
+                    }
                     app.push_state();
                 }
                 UserEvent::Alerts(prices, free) => {
@@ -9109,7 +9208,10 @@ fn main() -> wry::Result<()> {
                     app.finish_update(app.upd_restart);
                     *control_flow = ControlFlow::Exit;
                 }
-                UserEvent::Tick => app.on_tick(),
+                UserEvent::Tick => {
+                    app.pip_loud = pip.as_ref().is_some_and(|p| makes_sound(&p.view));
+                    app.on_tick()
+                }
                 }
                 app.settle(target);
             }

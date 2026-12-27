@@ -14,13 +14,13 @@ Start-Sleep 20
 $p.Refresh(); $h = $p.MainWindowHandle
 # The first click can come too early on a slow machine.
 foreach ($try in 1..4) {
-  [W]::Click($h, 22, 196); Start-Sleep 7
+  [W]::Click($h, 22, 158); Start-Sleep 7
   $first = [W]::Order($h)
   if ($first[0] -like "440x*") { break }
 }
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/chat3" -Wait; Start-Sleep 8
 $page = [W]::Order($h)
-[W]::Click($h, 22, 196); Start-Sleep 5
+[W]::Click($h, 22, 158); Start-Sleep 5
 $again = [W]::Order($h)
 Stop-Process $p -Force; Stop-Process $srv -Force
 "Panel opened:   $($first -join ' | ')"

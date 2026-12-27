@@ -439,6 +439,15 @@ the mouse reaches the tab bar (`thumb_take`), kept small and only in memory.
 A side panel that stays loaded is woken outside the window. The page reports `drawn` after two frames, then it is moved in and
 the old one goes at once. Behind the old one Windows drops its picture and shows white for a frame.
 
+## Looking for updates (v0.2.0.42)
+
+Every `update_every` minutes `update::newest` only looks where `releases/latest` on github.com leads: GitHub limits questions to
+its API (60 an hour for one address), not this. The API is asked when there is a newer version, when somebody presses Check now,
+and again after a failed download (five minutes later at the earliest). A game delays it, it doesn't skip it.
+
+`music::Auto` gets, once a second, if a page that is not for music makes sound (the web engine knows, also for boxes) and which
+songs play. Two seconds of sound pause the music, two seconds of silence start what it paused itself.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.

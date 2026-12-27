@@ -101,6 +101,11 @@ pub fn tool_bar_height(size: u8) -> f64 {
     [30.0, 38.0, 48.0, 54.0, 60.0, 68.0, 78.0][size.min(6) as usize]
 }
 
+/// Width of the sidebar for each size step.
+pub fn side_width(size: u8) -> f64 {
+    [30.0, 36.0, 40.0, 46.0, 54.0, 64.0, 76.0][size.min(6) as usize]
+}
+
 /// Animations a theme can put behind the start page (drawn in corner.html).
 pub const EFFECTS: &[&str] = &["none", "grid", "rain", "embers", "stars", "snow", "sunset", "sweep", "bubbles"];
 
@@ -340,6 +345,8 @@ pub struct Settings {
     pub update_repo: String,
     /// "auto" (install by itself), "ask" or "off".
     pub update_mode: String,
+    /// Minutes between looking for a new version.
+    pub update_every: u64,
     /// Reopen the previous session's tabs on startup.
     pub restore_tabs: bool,
     /// Show the bookmarks bar under the address bar.
@@ -410,6 +417,8 @@ pub struct Settings {
     pub hide_nags: bool,
     /// Music controls in the sidebar; apps that count as music, and that don't.
     pub music: bool,
+    /// Pause music while a website plays with sound.
+    pub music_pause: bool,
     pub music_yes: Vec<String>,
     pub music_no: Vec<String>,
     /// A small picture when the mouse rests on a tab.
@@ -429,6 +438,7 @@ pub struct Settings {
     pub show_tabbar: bool,
     /// Height of the top tab bar: 0 (super thinnier) to 6 (super thick). 2 is the default.
     pub tab_size: u8,
+    pub side_size: u8,
     /// Show the ad-block shield and counter in the toolbar.
     pub show_shield: bool,
     /// Address bar suggestions: master switch plus each source.
@@ -484,6 +494,7 @@ impl Default for Settings {
             idle_minutes: 0,
             update_repo: String::new(),
             update_mode: "auto".into(),
+            update_every: 10,
             restore_tabs: true,
             bookmarks_bar: true,
             sidebar_sites: default_sites(),
@@ -525,6 +536,7 @@ impl Default for Settings {
             cookie_banners: true,
             hide_nags: true,
             music: true,
+            music_pause: true,
             music_yes: Vec::new(),
             music_no: Vec::new(),
             tab_pics: true,
@@ -536,6 +548,7 @@ impl Default for Settings {
             show_sidebar: true,
             show_tabbar: true,
             tab_size: 2,
+            side_size: 3,
             show_shield: true,
             suggest_enabled: true,
             suggest_history: true,
@@ -790,6 +803,7 @@ mod tests {
         assert_eq!(s.side_panel_w, 440);
         assert!(!s.panel_pinned && !s.side_docked);
         assert_eq!(s.tab_size, 2);
+        assert!(side_width(s.side_size) == 46.0 && side_width(99) == 76.0 && s.update_every == 10 && s.music_pause);
         assert_eq!(tab_bar_height(0), 20.0);
         assert_eq!(tab_bar_height(2), 32.0);
         assert_eq!(tab_bar_height(6), 64.0);
