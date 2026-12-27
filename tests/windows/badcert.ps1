@@ -25,8 +25,10 @@ function Hit($k) { [int](Hits).$k }
 function Shot($n) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\$n.png") }
 function Serve($n) {
   if ($script:srv) { Stop-Process $script:srv -Force; Start-Sleep 1 }
-  & openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=test$n" -addext "subjectAltName=IP:127.0.0.6" -keyout "bad$n.key" -out "bad$n.crt" 2>$null
-  $env:BADCERT = "bad$n"; $script:srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru; Start-Sleep 4
+  & openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=test$n" -addext "subjectAltName=IP:127.0.0.6" -keyout "bad$n.key" -out "bad$n.crt" 2>"openssl.txt"
+  if (-not (Test-Path "bad$n.crt")) { Get-Content openssl.txt; throw "no certificate" }
+  $env:BADCERT = "bad$n"; $script:srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru -RedirectStandardError "server$n.txt"; Start-Sleep 5
+  if ($script:srv.HasExited) { Get-Content "server$n.txt" | Select-Object -Last 4; throw "the test server stopped" }
 }
 function Run { $script:p = Start-Process $exe -PassThru; Start-Sleep 15; $script:h = [W]::Windows($p.Id)[0] }
 function Open($u) { Start-Process $exe -ArgumentList $u -Wait; Start-Sleep 7 }
