@@ -9,7 +9,26 @@ class H(http.server.BaseHTTPRequestHandler):
             import json
             b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
             s.send_response(200); s.send_header("Content-Type","application/json" if key == "/hits" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
-        if key == "/full":
+        if key in ("/cert", "/plain"):
+            b = b"<title>Opened</title><body style='margin:0;background:#00c000'><h1>Opened</h1>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/spot":
+            # A long page with a long video. A click goes to second 40 and down the page; it tells where it is.
+            b = b"""<title>Spot</title><body style='margin:0;height:5000px'><video id=v src=/long.wav preload=auto autoplay style='width:600px;height:300px;background:#005'></video><script>
+onclick=function(){v.currentTime=40;v.play();scrollTo(0,1500)};setInterval(function(){fetch('/spot-'+(v.currentTime>39?'late':'start')+'-'+(v.paused?'paused':'plays')+'-'+(scrollY>1400?'down':'top'))},1000)</script>"""
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key.startswith("/spot-"):
+            s.send_response(200); s.send_header("Content-Length","0"); s.end_headers()
+        elif key == "/long.wav":
+            import struct
+            n = 8000 * 120; d = b"RIFF" + struct.pack("<I", 36 + n) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 8000, 8000, 1, 8) + b"data" + struct.pack("<I", n) + b"\x80" * n
+            r = s.headers.get("Range"); at = int(r.split("=")[1].split("-")[0]) if r else 0; b = d[at:]
+            s.send_response(206 if r else 200); s.send_header("Content-Type","audio/wav"); s.send_header("Accept-Ranges","bytes")
+            if r: s.send_header("Content-Range", f"bytes {at}-{len(d)-1}/{len(d)}")
+            s.send_header("Content-Length",str(len(b))); s.end_headers()
+            try: s.wfile.write(b)
+            except OSError: pass
+        elif key == "/full":
             # A click fills the screen, like the button of a video.
             b = b"<title>Full</title><body style='margin:0;background:#00c000;height:100vh'><script>onclick=function(){document.documentElement.requestFullscreen()}</script>"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
@@ -125,4 +144,12 @@ else if(e.target.tagName!='A'||e.target.style.inset=='')window.open(ad+'click')}
             s.send_response(200); s.send_header("Content-Type","application/zip"); s.send_header("Content-Disposition",'attachment; filename="a.zip"'); s.send_header("Content-Length","600000"); s.end_headers()
             for i in range(6): s.wfile.write(b"N"*100000); s.wfile.flush(); time.sleep(1.5)
         else: s.send_response(404); s.send_header("Content-Length","0"); s.end_headers()
+import os, ssl, threading
+if os.environ.get("BADCERT"):
+    # 127.0.0.6: a certificate nobody knows. 127.0.0.5: no secure connection at all, only the old way.
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(os.environ["BADCERT"] + ".crt", os.environ["BADCERT"] + ".key")
+    for host, port in (("127.0.0.6", 443), ("127.0.0.5", 80), ("127.0.0.5", 443)):
+        sv = http.server.ThreadingHTTPServer((host, port), H)
+        if host == "127.0.0.6": sv.socket = c.wrap_socket(sv.socket, server_side=True)
+        threading.Thread(target=sv.serve_forever, daemon=True).start()
 http.server.ThreadingHTTPServer(("",8098),H).serve_forever()

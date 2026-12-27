@@ -13,6 +13,9 @@ pub struct Flags {
     pub block_notifications: AtomicBool,
     /// Where downloads go. Empty: the Downloads folder.
     pub download_dir: std::sync::Mutex<String>,
+    /// Sites you continue to without a good certificate: host and certificate. The second one is for private tabs.
+    pub cert_ok: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    pub cert_private: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 /// Query parameters that only exist to follow you around.

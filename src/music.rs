@@ -47,6 +47,14 @@ pub fn app_name(id: &str) -> (String, bool) {
     (s.chars().take(40).collect(), false)
 }
 
+/// Is this program ("Spotify") the app that Windows calls `id` ("SpotifyAB.SpotifyMusic_x!Spotify")?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn same_app(id: &str, exe: &str) -> bool {
+    let bare = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let (id, exe) = (bare(id.strip_suffix(".exe").unwrap_or(id)), bare(exe));
+    exe.len() >= 3 && id.contains(&exe)
+}
+
 /// From a tab's own message. None: nothing to show.
 pub fn from_page(id: u32, m: &Value) -> Option<Song> {
     let s = |k: &str| m[k].as_str().unwrap_or("").trim().chars().take(200).collect::<String>();
@@ -92,7 +100,7 @@ impl Auto {
             h.1 += 1;
         }
         // Pressed play while the video runs: leave it to the user. The first seconds are our own pause on its way.
-        self.held.retain(|h| h.1 < 4 || !self.on.iter().any(|o| o.0 == h.0));
+        self.held.retain(|h| h.1 < 6 || !self.on.iter().any(|o| o.0 == h.0));
         // Not for a ping: only when it lasts.
         if self.loud == 2 {
             for (s, _) in &self.on {
@@ -120,7 +128,7 @@ impl Auto {
 }
 
 #[cfg(windows)]
-pub use imp::spawn;
+pub use imp::{finish, spawn};
 
 #[cfg(windows)]
 mod imp {
@@ -129,12 +137,122 @@ mod imp {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc::Receiver, Arc};
     use std::time::Duration;
+    use std::time::Instant;
+    use windows::core::Interface;
     use windows::Media::Control::*;
     use windows::Storage::Streams::DataReader;
+    use windows::Win32::Foundation::{CloseHandle, S_OK};
+    use windows::Win32::Media::Audio::*;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    static FADING: AtomicBool = AtomicBool::new(false);
+    static QUIT: AtomicBool = AtomicBool::new(false);
+
+    /// Bumpyerion closes: an app that is being faded gets its own volume back first.
+    pub fn finish() {
+        QUIT.store(true, Ordering::Relaxed);
+        for _ in 0..40 {
+            if !FADING.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// One slider of an app in the volume mixer: the slider, where the user has it, where we put it last.
+    struct Slider(ISimpleAudioVolume, f32, f32);
+
+    /// The sliders of the app that Windows calls `id`.
+    fn sliders(id: &str) -> Vec<Slider> {
+        let (mut mine, mut loud) = (Vec::new(), Vec::new());
+        let mut look = || -> windows::core::Result<()> {
+            unsafe {
+                let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+                let devices = all.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+                for d in 0..devices.GetCount()? {
+                    let Ok(man) = devices.Item(d).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else { continue };
+                    let list = man.GetSessionEnumerator()?;
+                    for i in 0..list.GetCount()? {
+                        let Ok(c) = list.GetSession(i).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
+                        let (Ok(pid), Ok(v)) = (c.GetProcessId(), c.cast::<ISimpleAudioVolume>()) else { continue };
+                        if c.IsSystemSoundsSession() == S_OK || pid == 0 {
+                            continue;
+                        }
+                        let at = v.GetMasterVolume()?;
+                        let exe = exe_of(pid);
+                        if same_app(id, &exe) {
+                            mine.push(Slider(v, at, at));
+                        } else if c.GetState() == Ok(AudioSessionStateActive) && !exe.eq_ignore_ascii_case("msedgewebview2") {
+                            loud.push(Slider(v, at, at));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        };
+        let _ = look();
+        // An app that runs inside another program: only when there is no doubt.
+        if mine.is_empty() && loud.len() == 1 { loud } else { mine }
+    }
+
+    /// The name of the program: "Spotify".
+    fn exe_of(pid: u32) -> String {
+        unsafe {
+            let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+            let (mut b, mut n) = ([0u16; 1024], 1024u32);
+            let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, windows::core::PWSTR(b.as_mut_ptr()), &mut n).is_ok();
+            let _ = CloseHandle(p);
+            let s = if ok { String::from_utf16_lossy(&b[..n as usize]) } else { String::new() };
+            std::path::Path::new(&s).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+        }
+    }
+
+    fn put(list: &mut Vec<Slider>, x: f32) {
+        // A slider that somebody else moved is theirs again.
+        list.retain_mut(|s| {
+            let ours = unsafe { s.0.GetMasterVolume() }.is_ok_and(|v| (v - s.2).abs() < 0.02);
+            if ours {
+                s.2 = (s.1 * x * x).clamp(0.0, 1.0);
+                let _ = unsafe { s.0.SetMasterVolume(s.2, std::ptr::null()) };
+            }
+            ours
+        });
+    }
+
+    /// Slowly quieter and then paused, or played and slowly louder. A new wish ends it at once and is given back.
+    fn fade(m: &GlobalSystemMediaTransportControlsSessionManager, id: &str, down: bool, todo: &Receiver<(String, String)>, left: &mut Option<(Vec<Slider>, f32)>) -> Option<(String, String)> {
+        FADING.store(true, Ordering::Relaxed);
+        let (mut list, from) = left.take().unwrap_or_else(|| (sliders(id), if down { 1.0 } else { 0.0 }));
+        let (to, ms) = if down { (0.0, 1000.0) } else { (1.0, 2000.0) };
+        if !down {
+            put(&mut list, from);
+            press(m, id, "play");
+        }
+        let (start, mut job, mut x) = (Instant::now(), None, from);
+        while !list.is_empty() && x != to && job.is_none() && !QUIT.load(Ordering::Relaxed) {
+            job = todo.recv_timeout(Duration::from_millis(40)).ok();
+            x = from + (to - from) * (start.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0);
+            put(&mut list, x);
+        }
+        // Down again while it was coming back, or the other way round: go on from here.
+        if job.as_ref().is_some_and(|j| j.0 == id && j.1.starts_with("fade_")) {
+            *left = Some((list, x));
+            return job;
+        }
+        if down && job.is_none() && !QUIT.load(Ordering::Relaxed) {
+            press(m, id, "pause");
+            std::thread::sleep(Duration::from_millis(400)); // what was on its way to the speakers
+        }
+        put(&mut list, 1.0);
+        FADING.store(false, Ordering::Relaxed);
+        job
+    }
 
     /// Looks every second while `on`. `tell` gets the list when it changed; `todo` is (app, what).
     pub fn spawn(on: Arc<AtomicBool>, todo: Receiver<(String, String)>, tell: impl Fn(Vec<Song>) -> bool + Send + 'static) {
         std::thread::spawn(move || {
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let mut man = None;
             let mut last: Vec<Song> = Vec::new();
             // The cover of the song each app had last: reading it is the slow part.
@@ -151,9 +269,16 @@ mod imp {
                         man = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|o| o.join()).ok();
                     }
                     if let Some(m) = &man {
-                        if let Some((id, what)) = &job {
-                            press(m, id, what);
-                            std::thread::sleep(Duration::from_millis(200));
+                        let (mut job, mut left) = (job, None);
+                        while let Some((id, what)) = job.take() {
+                            if what.starts_with("fade_") {
+                                job = fade(m, &id, what == "fade_pause", &todo, &mut left);
+                            } else {
+                                press(m, &id, &what);
+                            }
+                            if job.is_none() {
+                                std::thread::sleep(Duration::from_millis(200));
+                            }
                         }
                         now = look(m, &mut covers);
                     }
@@ -249,6 +374,8 @@ mod tests {
         assert_eq!(app_name("Chrome"), ("Chrome".into(), false));
         assert_eq!(app_name("C:\\x\\vlc.exe"), ("vlc".into(), false));
         assert_eq!(app_name("msedgewebview2.exe").0, "Another app");
+        assert!(same_app("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify") && same_app("com.soundcloud.desktop", "SoundCloud") && same_app("MSEdge", "msedge") && same_app("C:\\x\\vlc.exe", "vlc"));
+        assert!(!same_app("Spotify", "Discord") && !same_app("Spotify", ""));
     }
 
     #[test]
@@ -273,7 +400,7 @@ mod tests {
         for _ in 0..3 { a.step(false, &s(true)); }
         a.step(true, &s(true));
         assert_eq!(a.step(true, &s(true)), pause);
-        for _ in 0..4 { assert!(a.step(true, &s(false)).is_empty()); }
+        for _ in 0..6 { assert!(a.step(true, &s(false)).is_empty()); }
         for site in [true, true, false, false, false] { assert!(a.step(site, &s(true)).is_empty()); }
         // Another song starts: the first one stops, for good.
         let two = |x, y| vec![("app:sc".to_string(), x), ("tab:1".to_string(), y)];

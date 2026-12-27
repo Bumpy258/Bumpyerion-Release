@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.0.43", "date": "December 26, 2026", "items": [
+    ["new", "⏪", "Back to the same spot", "After a restart or update: the same time in your video and the same place on the page. The video waits until you press play.", "settings:Startup"],
+    ["new", "🎚️", "Music fades", "It gets slowly quieter when a video starts, and comes back slowly. The switch is in the music box."],
+    ["new", "⚠️", "Continue anyway", "A clear page for sites that are not secure. Continue once, and Bumpyerion remembers it for that site."],
+    ["fixed", "🧠", "Rare white blink in panels", "Panels that stay loaded now swap without it."]
+  ] },
   { "v": "0.2.0.42", "date": "December 26, 2026", "items": [
     ["better", "🔄", "New versions come much sooner", "Bumpyerion looks every 10 minutes instead of every 4 hours, and tells you clearly when one is ready. You choose how often.", "settings:Updates"],
     ["new", "⏯️", "Music pauses for videos", "A website plays with sound: your music pauses. It stops: your music goes on. The switch is in the music box."],
