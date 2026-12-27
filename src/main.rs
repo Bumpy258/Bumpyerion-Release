@@ -4895,7 +4895,7 @@ impl App {
             save_memory(&sp.view, false);
             let _ = sp.view.set_visible(true);
             // Two frames and a bit: then it is really there.
-            let _ = sp.view.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{{}}},50)}})}})", BACK_JS.replace("KIND", "drawn")));
+            let _ = sp.view.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{{}}},{})}})}})", BACK_JS.replace("KIND", "drawn"), if kept_mode() < 2 { 100 } else { 50 }));
             let _ = sp.view.focus();
             self.side = Some(sp);
             self.side_seq += 1;
@@ -5575,7 +5575,7 @@ impl App {
         if k == "drawn" || k == "back" {
             // While Windows has no picture of a panel, it shows this colour: the page's own, so nothing blinks.
             if let (Some(c), Some(s)) = (msg["c"].as_str().and_then(solid), self.side_by_id(id)) {
-                let _ = s.view.set_background_color(c);
+                if kept_mode() != 0 { let _ = s.view.set_background_color(c); }
             }
             if k == "drawn" && self.side.as_ref().is_some_and(|s| s.id == id) {
                 self.side_drawn();
@@ -7835,6 +7835,10 @@ fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
         }
         gtk::glib::Propagation::Proceed
     });
+}
+
+fn kept_mode() -> u8 {
+    std::env::var("FERROX_KEPT").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 /// Tells the colour behind a page.

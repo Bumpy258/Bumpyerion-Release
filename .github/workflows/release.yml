@@ -51,13 +51,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [badcert, music, passwords, back_forward]
+        what: [kept]
+        mode: [0, 1, 2]
+        n: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: program, path: target/release }
       - run: ./tests/windows/${{ matrix.what }}.ps1
         shell: pwsh
+        env: { FERROX_KEPT: "${{ matrix.mode }}" }
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: "screen-${{ matrix.what }}", path: "*.png", if-no-files-found: ignore }
