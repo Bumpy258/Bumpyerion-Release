@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: release
+concurrency: release-${{ github.ref }}
 
 jobs:
   windows:
