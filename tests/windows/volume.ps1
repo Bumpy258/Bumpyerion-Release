@@ -2,12 +2,12 @@
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic; using System.Diagnostics;
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMEnum { }
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMMEnum { int EnumAudioEndpoints(int f, int m, out IntPtr c); int GetDefaultAudioEndpoint(int f, int r, out IMMDev d); }
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMMDev { int Activate(ref Guid g, int c, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
-[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMan { int A(); int B(); int GetSessionEnumerator(out IEnumS e); }
-[Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnumS { int GetCount(out int n); int GetSession(int i, out ICtl2 c); }
-[Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICtl2 { int a(); int b(); int c(); int d(); int e(); int f(); int g(); int h(); int i(); int j(); int k(); int GetProcessId(out uint p); }
-[Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVol { int SetMasterVolume(float v, ref Guid g); int GetMasterVolume(out float v); }
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMMEnum { [PreserveSig] int EnumAudioEndpoints(int f, int m, out IntPtr c);  [PreserveSig] int GetDefaultAudioEndpoint(int f, int r, out IMMDev d); }
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMMDev { [PreserveSig] int Activate(ref Guid g, int c, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMan { [PreserveSig] int A();  [PreserveSig] int B();  [PreserveSig] int GetSessionEnumerator(out IEnumS e); }
+[Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnumS { [PreserveSig] int GetCount(out int n);  [PreserveSig] int GetSession(int i, out ICtl2 c); }
+[Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICtl2 { [PreserveSig] int a();  [PreserveSig] int b();  [PreserveSig] int c();  [PreserveSig] int d();  [PreserveSig] int e();  [PreserveSig] int f();  [PreserveSig] int g();  [PreserveSig] int h();  [PreserveSig] int i();  [PreserveSig] int j();  [PreserveSig] int k();  [PreserveSig] int GetProcessId(out uint p); }
+[Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVol { [PreserveSig] int SetMasterVolume(float v, ref Guid g);  [PreserveSig] int GetMasterVolume(out float v); }
 public class Vol {
   static List<IVol> Of(string name) {
     var l = new List<IVol>(); IMMDev d; if (((IMMEnum)new MMEnum()).GetDefaultAudioEndpoint(0, 1, out d) != 0 || d == null) return l;
