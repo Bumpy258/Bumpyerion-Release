@@ -4750,7 +4750,7 @@ impl App {
             save_memory(&sp.view, false);
             let _ = sp.view.set_visible(true);
             // Two frames and a bit: then it is really there.
-            let _ = sp.view.evaluate_script("requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){window.ipc.postMessage('{\"k\":\"drawn\"}')},100)})})");
+            let _ = sp.view.evaluate_script("requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){window.ipc.postMessage('{\"k\":\"drawn\"}')},50)})})");
             let _ = sp.view.focus();
             self.side = Some(sp);
             self.side_seq += 1;
