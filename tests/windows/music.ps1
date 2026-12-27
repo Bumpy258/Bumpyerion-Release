@@ -15,6 +15,7 @@ function Shot($n) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b
 $play = Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File tests\windows\player.ps1" -PassThru -WindowStyle Minimized; Start-Sleep 5
 $edge = Start-Process msedge -ArgumentList "--no-first-run --autoplay-policy=no-user-gesture-required --window-position=600,300 --window-size=500,400 http://127.0.0.1:8098/song" -PassThru
 Start-Sleep 14; "Edge: $(Ev)"
+"Sound outputs: $((Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue).FriendlyName -join ', ')"
 # What Windows itself says, to know if this computer can do it at all.
 foreach ($n in 1..6) { $ids = @(powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\songs.ps1" 2>&1 | ForEach-Object { "$_" }) -join ", "; if ($ids -match "edge") { break }; Start-Sleep 4 }
 "Windows says these apps play: [$ids]"

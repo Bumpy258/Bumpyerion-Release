@@ -467,3 +467,10 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - `watch_address`: sites that change page with `history.pushState` never fire a page load, so the address comes from the engine's own "source changed" event (`InPage`). The history gets its row when the new title arrives.
 - `watch_fullscreen` / `set_cinema`: the engine only fills its own part of the window. When a page asks for full screen, the window goes full screen and that page covers all of it. Esc, F11, another tab or closing the tab ends it.
 - Copy image: the page gives the picture (else it is downloaded), the toolbar turns it into a PNG and `copy_picture` puts it on the clipboard.
+
+## Not secure, same spot, music fade (v0.2.0.43)
+
+- `tls.rs`, `badpage.js`: a page without a good certificate gets our own page. "Continue anyway" is kept in `site_prefs.<host>.cert_ok` as the SHA-256 of that certificate, or `http` when the site has no secure connection at all. Another certificate asks again. Private tabs keep it in memory only. The buttons go to `https://bumpyerion.invalid/`, which is caught before anything loads and only counts while our page is there. Saved passwords are not offered on such a site.
+- `spot.js`: tells the second of the video and the scroll position every 5 seconds; kept in `session.json` (`at`, `down`), written at most every 30 seconds and at the end. The first video start after a restart is stopped until you click.
+- Fading: `music.js` for sites; for apps `music.rs` moves the app's slider in the Windows volume mixer and always puts it back, also when Bumpyerion closes in the middle.
+- Kept panels: WebView2 can show a panel empty for two frames after a move. `BACK_JS` tells the colour of the page, and the empty panel gets that colour.
