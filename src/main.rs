@@ -4895,7 +4895,7 @@ impl App {
             save_memory(&sp.view, false);
             let _ = sp.view.set_visible(true);
             // Two frames and a bit: then it is really there.
-            let _ = sp.view.evaluate_script("requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){window.ipc.postMessage('{\"k\":\"drawn\"}')},50)})})");
+            let _ = sp.view.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{{}}},50)}})}})", BACK_JS.replace("KIND", "drawn")));
             let _ = sp.view.focus();
             self.side = Some(sp);
             self.side_seq += 1;
@@ -5572,8 +5572,12 @@ impl App {
             }
             return;
         }
-        if k == "drawn" {
-            if self.side.as_ref().is_some_and(|s| s.id == id) {
+        if k == "drawn" || k == "back" {
+            // While Windows has no picture of a panel, it shows this colour: the page's own, so nothing blinks.
+            if let (Some(c), Some(s)) = (msg["c"].as_str().and_then(solid), self.side_by_id(id)) {
+                let _ = s.view.set_background_color(c);
+            }
+            if k == "drawn" && self.side.as_ref().is_some_and(|s| s.id == id) {
                 self.side_drawn();
             }
             return;
@@ -7833,6 +7837,16 @@ fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
     });
 }
 
+/// Tells the colour behind a page.
+const BACK_JS: &str = "(function(){var c='',e=[document.documentElement,document.body];for(var i=0;i<2;i++)if(e[i]&&!/^rgba|transparent/.test(c=getComputedStyle(e[i]).backgroundColor))break;window.ipc.postMessage(JSON.stringify({k:'KIND',c:c}))})()";
+
+/// "rgb(1, 2, 3)" as a colour. None: see-through, or something else.
+fn solid(c: &str) -> Option<(u8, u8, u8, u8)> {
+    let mut n = c.strip_prefix("rgb(")?.strip_suffix(')')?.split(',').map(|x| x.trim().parse::<u8>().ok());
+    let c = (n.next()??, n.next()??, n.next()??, 255);
+    n.next().is_none().then_some(c)
+}
+
 #[cfg(windows)]
 mod dlop {
     use std::cell::RefCell;
@@ -9305,6 +9319,9 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Url(id, url) if is_side(id) => {
+                    if let Some(s) = app.side_by_id(id) {
+                        let _ = s.view.set_background_color((255, 255, 255, 255)); // another page, another colour
+                    }
                     app.page_moved(id); // before the address changes: the login belongs to the old one
                     if is_real_url(&url) {
                         if let Some(sp) = app.side_by_id_mut(id) {
@@ -9314,6 +9331,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Loaded(id, _) if is_side(id) => {
+                    app.run_in_page(id, &BACK_JS.replace("KIND", "back"));
                     if app.leaving.is_some() && app.side.as_ref().is_some_and(|s| s.id == id) {
                         app.side_loaded();
                     }
@@ -9685,6 +9703,12 @@ fn main() -> wry::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn colour_behind_a_page() {
+        assert_eq!(solid("rgb(10, 150, 50)"), Some((10, 150, 50, 255)));
+        assert!(solid("rgba(0, 0, 0, 0)").is_none() && solid("rgb(1, 2)").is_none() && solid("rgb(1, 2, 3, 4)").is_none() && solid("").is_none());
+    }
+
     #[test]
     fn hidden_pages_save_memory_once() {
         let mut r = Rest::default();
