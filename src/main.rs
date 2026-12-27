@@ -4146,6 +4146,7 @@ impl App {
             let send = |s: update::Status| {
                 let _ = ev.send_event(UserEvent::Update(s, true));
             };
+            let mut seen = None;
             if !asked {
                 // A light look first. No internet: nothing changes on screen.
                 let Some(v) = update::newest(&repo) else {
@@ -4155,9 +4156,11 @@ impl App {
                 if let Some(s) = update::known(&v, &full_version(), &had, wait) {
                     return send(s);
                 }
+                seen = Some(v);
             }
             match update::check(&repo, &full_version()) {
-                Err(()) => send(if asked { update::Status::new("failed", "", "") } else { had }),
+                // The light look saw it, but GitHub gave no details: say so, and try again later.
+                Err(()) => send(seen.map_or(update::Status::new("failed", "", ""), |v| update::Status::new("available", &v, &format!("https://github.com/{repo}/releases/tag/v{v}")))),
                 Ok(None) => send(update::Status::new("latest", "", "")),
                 Ok(Some(f)) => {
                     if update::ready(&full_version()).map_or(false, |r| r.version == f.version) {
@@ -9164,7 +9167,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Update(s, ok) => {
-                    if s.st == "available" && app.upd != s {
+                    if s.st == "available" && app.upd_fail.is_none_or(|t| t.elapsed() >= Duration::from_secs(300)) {
                         app.upd_fail = Some(Instant::now());
                     }
                     if ok && s.st != "failed" {

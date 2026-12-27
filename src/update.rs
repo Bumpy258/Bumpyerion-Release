@@ -337,7 +337,6 @@ pub fn new_name(share: &Path, desktop: Option<&Path>) {
 mod tests {
     use super::*;
 
-    #[cfg(not(windows))]
     #[test]
     fn light_look_at_the_newest() {
         let head = "HTTP/2 301\r\nlocation: https://github.com/Bumpy258/Bumpyerion-Release/releases/latest\r\n\r\nHTTP/2 302\r\nLocation: https://github.com/Bumpy258/Bumpyerion-Release/releases/tag/v0.2.0.42\r\n\r\nHTTP/2 200\r\n";
@@ -351,6 +350,7 @@ mod tests {
         assert!(known("3.0", "1.0", &had("ready"), true).is_none() && known("2.0", "1.0", &Status::default(), true).is_none());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn linux_entries_get_the_new_name() {
         let d = std::env::temp_dir().join(format!("ferrox-name-{}", std::process::id()));
