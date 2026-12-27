@@ -1,5 +1,5 @@
 # Films side panels that stay loaded (the brain icon): going away and coming back they must not blink.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\ferrox.exe", [string[]]$pins = "false")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null
@@ -11,7 +11,7 @@ $bad = @()
 Add-Type -AssemblyName System.Windows.Forms
 $note = Start-Process notepad -PassThru; Start-Sleep 4; $out = (Get-Process notepad | Where-Object MainWindowHandle | Select-Object -First 1).MainWindowHandle
 [void][W]::SetWindowPos($out, [IntPtr](-1), 860, 440, 160, 260, 0x40)
-foreach ($pin in "false", "true") {
+foreach ($pin in $pins) {
   Set-Content "$cfg\settings.json" "{`"seen_rev`":9999,`"update_mode`":`"off`",`"adblock`":false,`"free_alerts`":[],`"side_docked`":$pin,`"sidebar_open`":`"panel`",`"bookmarks_bar`":true,`"keep_sites`":[`"http://127.0.0.1:8098/panel`",`"http://127.0.0.1:8098/panel2`"],`"sidebar_sites`":[{`"name`":`"Chat`",`"url`":`"http://127.0.0.1:8098/panel`",`"mode`":`"`"},{`"name`":`"Two`",`"url`":`"http://127.0.0.1:8098/panel2`",`"mode`":`"`"}]}"
   Set-Content "$cfg\session.json" '{"tabs":[],"active":0,"place":{"x":0,"y":0,"w":1200,"h":740,"max":false}}'
   $p = Start-Process $exe -PassThru

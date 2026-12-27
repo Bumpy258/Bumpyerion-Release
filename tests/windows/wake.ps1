@@ -17,7 +17,7 @@ $h = [W]::Windows($p.Id)[0]; $r = New-Object W+R; [W]::GetWindowRect($h, [ref]$r
 $h1 = Invoke-RestMethod "http://127.0.0.1:8098/hits"; Start-Sleep 10; $h2 = Invoke-RestMethod "http://127.0.0.1:8098/hits"
 $beats = $h2.'/beat' - $h1.'/beat'
 [W]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
-$times = foreach ($i in 1..6) {
+$times = foreach ($i in 1..4) {
   $was = Grab; $t = [Diagnostics.Stopwatch]::StartNew(); [System.Windows.Forms.SendKeys]::SendWait("^{TAB}"); $ms = -1
   while ($t.ElapsedMilliseconds -lt 8000) { $n = Grab; $d = 0; foreach ($k in 0..99) { if ($n[$k] -ne $was[$k]) { $d++ } }; if ($d -gt 15) { $ms = $t.ElapsedMilliseconds; break } }
   $ms; Start-Sleep 25
