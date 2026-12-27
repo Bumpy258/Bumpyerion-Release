@@ -28,14 +28,15 @@
     font: 13px "Segoe UI", system-ui, sans-serif; color: var(--fg); }
 
   /* ---- sidebar ---- */
-  #side { overflow: hidden; position: fixed; left: 0; top: 0; bottom: 0; width: 46px; background: var(--bg2);
+  #side { overflow: hidden; position: fixed; left: 0; top: 0; bottom: 0; width: var(--sideW, 46px); background: var(--bg2);
     border-right: 1px solid var(--line); display: flex; flex-direction: column;
     align-items: center; padding: 8px 0; gap: 4px; }
-  #logo { width: 30px; height: 30px; border-radius: 9px; margin-bottom: 6px;
+  #logo { flex: none; width: calc(30px * var(--sk, 1)); height: calc(30px * var(--sk, 1)); border-radius: calc(9px * var(--sk, 1)); margin-bottom: 6px;
     background: linear-gradient(135deg, var(--accent), var(--accent2));
     display: grid; place-items: center; font-weight: 800; color: var(--on); font-size: 15px; }
-  .sbtn { width: 34px; height: 34px; border-radius: 9px; border: 0; background: transparent;
-    color: var(--dim); font-size: 16px; cursor: pointer; display: grid; place-items: center; }
+  #side .sbtn > *, #logo > * { zoom: var(--sk, 1); }
+  .sbtn { flex: none; width: calc(34px * var(--sk, 1)); height: calc(34px * var(--sk, 1)); border-radius: calc(9px * var(--sk, 1)); border: 0; background: transparent;
+    color: var(--dim); font-size: calc(16px * var(--sk, 1)); cursor: pointer; display: grid; place-items: center; }
   .sbtn:hover { background: var(--bg3); color: var(--fg); }
   .sbtn.on { color: var(--accent); background: var(--bg3); box-shadow: inset 2px 0 0 var(--accent); }
   .sr { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
@@ -324,10 +325,9 @@
 <body data-theme="crimson">
 
 <div id="side">
-  <div id="logo"><svg viewBox="0 0 97 100" height="17" fill="currentColor"><path d="M38.6 100V80H63.3V58.7H38.6V41.3H63.3V20H38.6V0H77.2L97.3 20V40.3L87.3 50.3L97.3 60.4V80L77.2 100ZM0 100V0H33.3V100Z"/></svg></div>
+  <div id="logo" title="Start page"><svg viewBox="0 0 97 100" height="17" fill="currentColor"><path d="M38.6 100V80H63.3V58.7H38.6V41.3H63.3V20H38.6V0H77.2L97.3 20V40.3L87.3 50.3L97.3 60.4V80L77.2 100ZM0 100V0H33.3V100Z"/></svg></div>
   <button class="sbtn" title="Bumpy Control" data-panel="control">&#9889;</button>
   <button class="sbtn" title="Bumpy Cleaner" data-panel="cleaner">&#129529;</button>
-  <button class="sbtn" title="Bumpy Corner (start page)" id="corner">&#127918;</button>
   <button class="sbtn" title="Music" id="musicbtn" data-panel="music" style="display:none">&#127925;</button>
   <div class="sep"></div>
   <div id="sites"></div>
@@ -408,6 +408,7 @@
   let bmFilter = null;
   let histTimer = 0;
 
+  const ago = (t) => { const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60)); return m < 1 ? "just now" : m < 60 ? m + (m === 1 ? " minute ago" : " minutes ago") : Math.floor(m / 60) + (m < 120 ? " hour ago" : " hours ago"); };
   // Bumpyerion checks for updates itself (update.rs); this only words what it reports.
   const upd = () => S.upd || {};
   const updNews = () => ["available", "ready"].includes(upd().st);
@@ -469,6 +470,8 @@
     ["Netflix", "https://www.netflix.com", "tab"], ["Gmail", "https://mail.google.com"], ["Pinterest", "https://www.pinterest.com"],
     ["LinkedIn", "https://www.linkedin.com"], ["Claude", "https://claude.ai"],
   ];
+  // The same widths as in control.rs.
+  const sideWidth = () => { const se = S.settings || {}, n = se.side_size == null ? 3 : se.side_size | 0; return se.show_sidebar === false ? 0 : [30, 36, 40, 46, 54, 64, 76][Math.max(0, Math.min(6, n))]; };
   // Icons are each site's own favicon, loaded when the sidebar draws; a letter is the fallback.
   function siteIcon(btn, site) {
     const l = document.createElement("span"); l.className = "ltr"; l.textContent = (site.name || "?").trim().charAt(0).toUpperCase();
@@ -587,10 +590,9 @@
   const modeName = { "": "Default", panel: "Side panel", tab: "Current tab", newtab: "New tab" };
   const sitesSet = (list) => post({ cmd: "sites_set", sites: list });
   document.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => togglePanel(b.dataset.panel));
-  $("#corner").onclick = () => post({ cmd: "new_tab", url: "" });
   $("#privtab").onclick = () => post({ cmd: "shortcut", k: "private_tab" });
   $("#lock").onclick = () => { if (panel !== "privacy") togglePanel("privacy"); };
-  $("#updbtn").onclick = () => post({ cmd: "update_restart" });
+  $("#updbtn").onclick = () => post({ cmd: upd().st === "ready" ? "update_restart" : "update_get" });
   $("#logo").onclick = () => post({ cmd: "navigate", text: "" });
   $("#logo").title = "Home (Bumpy Corner)";
   $("#sppin").onclick = () => post({ cmd: "side_dock", docked: !((S.settings || {}).side_docked === true) });
@@ -601,7 +603,7 @@
   // Drag the divider to resize the side panel. The page views are hidden by the app while dragging.
   $("#sphandle").onmousedown = (e) => {
     e.preventDefault();
-    const sideW = (S.settings && S.settings.show_sidebar === false) ? 0 : 46;
+    const sideW = sideWidth();
     post({ cmd: "side_drag", on: true });
     let w = 0, last = 0;
     const mv = (ev) => {
@@ -953,7 +955,7 @@
     const yes = all.filter(x => x.music), no = all.filter(x => !x.music);
     return `<h2>Music <span id="xp">&#10005;</span></h2><div class="in">` + (yes.map(card).join("") || `<p class="dim" style="margin:2px 0 8px">Play something in a music app or on a music site.</p>`) +
       (no.length ? `<div class="gsep"></div><small class="dim">Also playing</small>` + no.map(x => `<div class="row"><span class="n" title="${esc(x.title)}">${esc(x.name)}: ${esc(x.title)}</span><button class="act" data-mapp="${esc(x.src)}" data-on="1">This is music</button></div>`).join("") : "") +
-      (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
+      `<div class="gsep"></div><div class="row"><span>Pause for videos on websites</span>${flagSw("music_pause")}</div>` + (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
   }
   function renderTabs() {
     const el = $("#tabs");
@@ -1587,6 +1589,7 @@
           `<div class="dot ${se.theme === k ? "on" : ""}" data-theme="${k}" style="background:${THEMES[k][8]}" title="${THEMES[k][0]}"></div>`).join("")}</div>
           <div class="row" style="margin-top:10px"><span>Animated themes, or make your own</span><button class="act primary" id="gothemes">Themes</button></div>
           <div class="row" style="margin-top:10px"><span>Top bar size (tabs and address bar)</span><select id="tabsize">${["Super Thinnier", "Thinnier", "Thin", "Medium", "Thick", "Thickier", "Super Thick"].map((l, i) => opt(i, se.tab_size == null ? 2 : se.tab_size, l)).join("")}</select></div>
+          <div class="row" style="margin-top:10px"><span>Sidebar size</span><select id="sidesize">${["Super Thinnier", "Thinnier", "Thin", "Medium", "Thick", "Thickier", "Super Thick"].map((l, i) => opt(i, se.side_size == null ? 3 : se.side_size, l)).join("")}</select></div>
           <div class="row" style="margin-top:10px"><span>Look</span><select id="appear">${[["dark", "Dark"], ["light", "Light"], ["windows", "Match system"], ["time", "Light by day (7am to 7pm)"]].map(([v, l]) => opt(v, se.appearance || "dark", l)).join("")}</select></div>
           <small class="dim">Dark or light works with the colour themes and Clean. Animated themes have their own background. Websites keep their own look.</small></div>
         <div class="card"><h3>Start page background</h3>
@@ -1655,7 +1658,8 @@
           <small class="dim">GitHub repo with your releases</small>
           <input class="txt" id="repo" placeholder="owner/name" value="${esc(se.update_repo || "")}">
           <div class="row"><span>Updates</span><select id="updmode">${[["auto", "Automatic"], ["ask", "Ask me first"], ["off", "Off"]].map(([v, l]) => opt(v, se.update_mode || "auto", l)).join("")}</select></div>
-          <div class="row"><span class="dim" style="max-width:180px">${esc(updText())}</span>
+          ${se.update_mode === "off" ? "" : `<div class="row"><span>Check every</span><select id="updevery">${[1, 5, 10, 20].map(v => opt(v, se.update_every || 10, v === 1 ? "minute" : v + " minutes")).join("")}</select></div>`}
+          <div class="row"><span class="dim" style="max-width:180px">${esc(updText())}${S.upd_time ? `<br><small>Last checked ${esc(ago(S.upd_time))}</small>` : ""}</span>
             ${upd().st === "ready" ? `<button class="act primary" id="updgo">Restart to update</button>`
               : upd().st === "available" ? `<button class="act primary" id="updget">Update now</button>`
               : `<button class="act" id="upd" ${["checking", "loading"].includes(upd().st) ? "disabled" : ""}>Check now</button>`}</div>
@@ -1685,6 +1689,7 @@
           <small class="dim">Video sites like YouTube, Twitch, Netflix and Spotify always may. For another site, open it and use the shield. After you click something on a page, its videos may play.</small>
           <div class="row"><span>Music controls in the sidebar</span>${flagSw("music")}</div>
           <small class="dim">Shows what plays on music sites${S.platform === "windows" ? " and in other apps, like Spotify or SoundCloud" : ""}, with play and skip. Only on this computer. For sites: tabs opened after a change.</small>
+          <div class="row"><span>Pause music while a website plays with sound</span>${flagSw("music_pause")}</div>
           <div class="row"><span>Pictures when the mouse rests on a tab</span>${flagSw("tab_pics")}</div>
           <div class="row"><span>Picture-in-picture button</span><select id="pipwhere">${[["video", "Video sites only"], ["all", "All sites"], ["off", "Off"]].map(([v, l]) => opt(v, se.pip_button === false ? "off" : se.pip_all ? "all" : "video", l)).join("")}</select></div>
           <div class="row"><span>See-through mini player</span><select id="pipop">${[1, 0.75, 0.5, 0.3].map(v => `<option value="${v}" ${Math.abs((se.pip_opacity || 1) - v) < 0.01 ? "selected" : ""}>${Math.round(v * 100)}%</option>`).join("")}</select></div>
@@ -1926,6 +1931,8 @@
     if (q("#wishget")) q("#wishget").onclick = () => post({ cmd: "wish_get" });
     if (q("#unfall")) q("#unfall").onclick = (e) => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Sure? Click again"; return; } post({ cmd: "unfollow_all" }); };
     if (q("#playclear")) q("#playclear").onclick = () => post({ cmd: "play_clear" });
+    if (q("#sidesize")) q("#sidesize").onchange = (e) => post({ cmd: "set", side_size: +e.target.value });
+    if (q("#updevery")) q("#updevery").onchange = (e) => post({ cmd: "set", update_every: +e.target.value });
     if (q("#tabsize")) q("#tabsize").onchange = (e) => post({ cmd: "set", tab_size: +e.target.value });
     if (TIDY.includes(panel)) tidyCards(el);
     if (panel === "settings") {
@@ -2378,7 +2385,7 @@
   function ctxMenu(m) {
     const web = (u) => /^https?:/i.test(u), items = [], add = (...x) => { if (items.length) items.push({ sep: 1 }); items.push(...x); }, cut = (t) => t.length > 26 ? t.slice(0, 25) + "\u2026" : t;
     if (m.link) add(...(web(m.link) ? [{ l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: m.link }) }, { l: "Open in a private tab", i: "mask", run: () => post({ cmd: "private_url", url: m.link }) }, { l: "Open in the side panel", i: "win", run: () => post({ cmd: "side_toggle", url: m.link, name: hostOf(m.link) }) }] : []), { l: "Copy the link", i: "copy", run: () => post({ cmd: "copy_text", t: m.link.replace(/^mailto:/i, "") }) });
-    if (m.img && web(m.img)) add({ l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "copy", run: () => post({ cmd: "copy_text", t: m.img }) });
+    if (m.img && web(m.img)) add({ l: "Copy image", i: "copy", run: () => post({ cmd: "ctx_pic", url: m.img, copy: true }) }, { l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "globe", run: () => post({ cmd: "copy_text", t: m.img }) });
     if (m.sel) add({ l: "Copy", i: "copy", k: "Ctrl+C", run: () => post({ cmd: "ctx_copy" }) }, { l: `Search for "${cut(m.sel.replace(/\s+/g, " "))}"`, i: "find", run: () => post({ cmd: "search_tab", q: m.sel.slice(0, 300) }) });
     if (!items.length && m.side) add({ l: "Reload this panel", i: "undo", run: () => post({ cmd: "side_reload" }) });
     if (!items.length) {
@@ -2429,7 +2436,7 @@
 
   function applyLayout() {
     const se = S.settings || {};
-    const sideW = se.show_sidebar === false ? 0 : 46;
+    const sideW = sideWidth();
     const TAB_BAR = [20, 26, 32, 38, 46, 54, 64];
     const sz = Math.max(0, Math.min(6, se.tab_size == null ? 2 : se.tab_size | 0));
     const tabsH = se.show_tabbar === false ? 0 : TAB_BAR[sz];
@@ -2443,7 +2450,7 @@
     document.documentElement.style.setProperty("--nbFont", Math.max(12, Math.min(22, nb * 0.5)).toFixed(1) + "px"); document.documentElement.style.setProperty("--urlFont", Math.max(11, Math.min(18, nb * 0.41)).toFixed(1) + "px");
     const bmH = se.bookmarks_bar === false ? 0 : 32;
     const root = document.documentElement.style;
-    root.setProperty("--sideW", sideW + "px");
+    root.setProperty("--sideW", sideW + "px"); root.setProperty("--sk", String((sideW || 46) / 46));
     root.setProperty("--topH", (tabsH + barH + bmH) + "px");
     $("#side").style.display = sideW ? "flex" : "none";
     $("#tabs").style.display = tabsH ? "flex" : "none";
@@ -2579,7 +2586,7 @@
       : "Ad blocker is OFF. Click to turn it on.";
     $("#status").textContent = S.status || "";
     document.querySelector('[data-panel="settings"]').classList.toggle("badge", updNews());
-    $("#updbtn").style.display = upd().st === "ready" ? "" : "none";
+    $("#updbtn").style.display = updNews() ? "" : "none"; $("#updbtn").title = upd().st === "ready" ? "v" + upd().version + " is ready. Click to restart Bumpyerion and update" : "v" + upd().version + " is here. Click to get it";
     const vv = S.vault || {};
     const siteHas = !!(vv.unlocked && (S.logins || []).some(l => l.origin === vv.site_origin));
     document.querySelector('[data-panel="passwords"]').classList.toggle("badge", !!S.pending || siteHas);
@@ -2622,6 +2629,11 @@
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
     },
     omni: (list) => { D.omni = list; if (sug.open && !sug.sel) refreshSug(); },
+    picPng: (d) => {
+      const im = new Image(), no = () => post({ cmd: "pic_png", d: "" }); im.onerror = no;
+      im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
+      im.src = d;
+    },
     sugPick, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },

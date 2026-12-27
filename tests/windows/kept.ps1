@@ -17,10 +17,10 @@ foreach ($pin in "false", "true") {
   $p = Start-Process $exe -PassThru
   Start-Sleep 20
   $h = [W]::Windows($p.Id)[0]
-  [W]::Click($h, 22, 196); Start-Sleep 5; [W]::Click($h, 22, 234); Start-Sleep 5
+  [W]::Click($h, 22, 158); Start-Sleep 5; [W]::Click($h, 22, 196); Start-Sleep 5
   "Pinned $pin, now open: $([W]::Film($h, 300, 600, 50))"
   foreach ($n in 1..3) {
-    [W]::Click($h, 22, 196); $a = [W]::Film($h, 300, 600, 2500); [W]::Click($h, 22, 234); $b = [W]::Film($h, 300, 600, 2500)
+    [W]::Click($h, 22, 158); $a = [W]::Film($h, 300, 600, 2500); [W]::Click($h, 22, 196); $b = [W]::Film($h, 300, 600, 2500)
     "  switch ${n}: $a / $b"
     if ($a -notmatch "^\S+:0a9632 \S+:0a64c8 $" -or $b -notmatch "^\S+:0a64c8 \S+:0a9632 $") { $bad += "switch $n, pinned $pin" }
   }
@@ -28,16 +28,16 @@ foreach ($pin in "false", "true") {
   foreach ($wait in 1, 20) {
     foreach ($n in 1..2) {
       [W]::Click($out, 60, 60); Start-Sleep $wait
-      [W]::Click($h, 700, 600); $a = [W]::Film($h, 300, 600, 1500); [W]::Click($h, 22, 196); $b = [W]::Film($h, 300, 600, 2500)
+      [W]::Click($h, 700, 600); $a = [W]::Film($h, 300, 600, 1500); [W]::Click($h, 22, 158); $b = [W]::Film($h, 300, 600, 2500)
       "  outside $wait s, ${n}: page $a / panel $b"
       if (($b -split " ").Count -gt 3 -or $b -notmatch ":0a64c8 $") { $bad += "outside $wait s, pinned $pin" }
       [W]::Click($out, 60, 60); Start-Sleep $wait; [W]::Click($h, 200, 500); $c = [W]::Film($h, 300, 600, 2000)
       "    straight into the panel: $c"
       if ($c -notmatch "^\S+:0a64c8 $") { $bad += "press in it, pinned $pin" }
-      [W]::Click($h, 22, 234); Start-Sleep 2
+      [W]::Click($h, 22, 196); Start-Sleep 2
     }
   }
-  foreach ($n in 1..2) { [W]::Click($h, 22, 196); Start-Sleep 2; [W]::Click($h, 22, 196); $a = [W]::Film($h, 300, 600, 1500); [W]::Click($h, 22, 196); $b = [W]::Film($h, 300, 600, 2500); "  close and open ${n}: $a / $b"; if ("$a$b" -match "ffffff") { $bad += "close and open, pinned $pin" } }
+  foreach ($n in 1..2) { [W]::Click($h, 22, 158); Start-Sleep 2; [W]::Click($h, 22, 158); $a = [W]::Film($h, 300, 600, 1500); [W]::Click($h, 22, 158); $b = [W]::Film($h, 300, 600, 2500); "  close and open ${n}: $a / $b"; if ("$a$b" -match "ffffff") { $bad += "close and open, pinned $pin" } }
   if ($p.HasExited) { throw "Bumpyerion stopped" }
   Stop-Process $p -Force; Start-Sleep 3
 }

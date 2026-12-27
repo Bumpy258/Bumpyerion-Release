@@ -24,11 +24,18 @@ $p = Start-Process $exe -PassThru
 Start-Sleep 18
 $h = [W]::Windows($p.Id)[0]
 if ($yes) {
-  [W]::Click($h, 22, 176); Start-Sleep 3; Shot "music-1"
+  [W]::Click($h, 22, 142); Start-Sleep 3; Shot "music-1"
   # The pause button of the first card: the box is 360 wide, beside the sidebar.
   foreach ($y in 180, 190, 170, 200) { [W]::Click($h, 347, $y); Start-Sleep 3; if ((Ev) -match "song-pause") { break } }
   Check ((Ev) -match "song-pause") "a song in another app is paused from the box ($(Ev))"
   "Pause button at $y"; Shot "music-2"; [W]::Click($h, 347, $y); Start-Sleep 3; Check (([regex]::Matches((Ev), "song-play")).Count -ge 1 -and [int](Invoke-RestMethod "http://127.0.0.1:8098/hits")."/song-play" -ge 2) "and plays again"
+  # A website with sound: the other app pauses, and goes on afterwards.
+  [W]::Click($h, 600, 620); Start-Sleep 1; Start-Process $exe -ArgumentList "http://127.0.0.1:8098/noise" -Wait; Start-Sleep 6
+  function Hit($k) { [int](Invoke-RestMethod "http://127.0.0.1:8098/hits").$k }
+  $a = Hit "/song-pause"; [W]::Click($h, 300, 400); Start-Sleep 7; $b = Hit "/song-pause"; "Noise started $(Hit '/noise-play'), song paused $a then $b"
+  Check ($b -eq $a + 1) "music pauses while a website plays"
+  $a = Hit "/song-play"; [W]::Click($h, 300, 400); Start-Sleep 9; $b = Hit "/song-play"; "Noise stopped $(Hit '/noise-pause'), song played $a then $b"
+  Check ($b -eq $a + 1) "and goes on afterwards"; Start-Sleep 5; Check ((Hit "/song-play") -eq $b -and (Hit "/song-pause") -eq 2) "and is then left alone"
 } else { Check $false "Windows lists the song in Edge" }
 [W]::Click($h, 600, 620); Start-Sleep 1
 # Pictures: leave a blue page by the tab bar, then rest on its tab.
@@ -36,9 +43,13 @@ Start-Process $exe -ArgumentList "http://127.0.0.1:8098/panel" -Wait; Start-Slee
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/chat3" -Wait; Start-Sleep 5
 $at = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$at)
 $found = $false
-foreach ($x in 330, 280, 230) { [W]::MoveTo($at.X + 600, $at.Y + 400); Start-Sleep 1; foreach ($d in 0..4) { [W]::MoveTo($at.X + $x + $d, $at.Y + 18); Start-Sleep -Milliseconds 80 }; Start-Sleep 2; Shot "tip-$x"
-  foreach ($px in 0..11) { $c = $pic.GetPixel($at.X + 60 + $px * 40, $at.Y + 130); if ($c.R -lt 40 -and $c.G -gt 80 -and $c.G -lt 120 -and $c.B -gt 170) { $found = $true } }; if ($found) { break } }
+foreach ($x in 560, 500, 440, 620, 330, 280) { [W]::MoveTo($at.X + 600, $at.Y + 400); Start-Sleep 1; foreach ($d in 0..4) { [W]::MoveTo($at.X + $x + $d, $at.Y + 18); Start-Sleep -Milliseconds 80 }; Start-Sleep 2; Shot "tip-$x"
+  foreach ($px in 0..20) { $c = $pic.GetPixel($at.X + 60 + $px * 40, $at.Y + 130); if ($c.R -lt 40 -and $c.G -gt 80 -and $c.G -lt 120 -and $c.B -gt 170) { $found = $true } }; if ($found) { break } }
 Check $found "a tab shows its picture"
+# The light look for a new version, with the same words as update.rs.
+$head = & "$env:SystemRoot\System32\curl.exe" --ssl-revoke-best-effort -fsSL --max-time 15 --max-redirs 5 -I -- https://github.com/Bumpy258/Ferrox-Release/releases/latest
+$tag = ($head | Where-Object { $_ -match "^location:.*/releases/tag/(v[\d.]+)" } | ForEach-Object { $Matches[1] } | Select-Object -Last 1)
+Check ($tag -match "^v0\.2\.0\.\d+$") "GitHub says the newest is $tag"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force; Stop-Process $play -Force; Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue
 if (-not $alive) { throw "Bumpyerion stopped" }

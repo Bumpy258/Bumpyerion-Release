@@ -439,6 +439,15 @@ the mouse reaches the tab bar (`thumb_take`), kept small and only in memory.
 A side panel that stays loaded is woken outside the window. The page reports `drawn` after two frames, then it is moved in and
 the old one goes at once. Behind the old one Windows drops its picture and shows white for a frame.
 
+## Looking for updates (v0.2.0.42)
+
+Every `update_every` minutes `update::newest` only looks where `releases/latest` on github.com leads: GitHub limits questions to
+its API (60 an hour for one address), not this. The API is asked when there is a newer version, when somebody presses Check now,
+and again after a failed download (five minutes later at the earliest). A game delays it, it doesn't skip it.
+
+`music::Auto` gets, once a second, if a page that is not for music makes sound (the web engine knows, also for boxes) and which
+songs play. Two seconds of sound pause the music, two seconds of silence start what it paused itself.
+
 ## Releases
 
 GitHub Actions also starts Bumpyerion on Windows and installs the new version over the last release and back. Branches named `try/...` are built and tested without making a release.
@@ -452,3 +461,9 @@ Change `revision.txt` and add the version on top of `news.json` on `main`. GitHu
     cd tests/ui && npm install && npm test
 
 The first runs the Rust tests, the second clicks through the UI pages in a simulated browser.
+
+## Pages that swap, full screen and Copy image (v0.2.0.42)
+
+- `watch_address`: sites that change page with `history.pushState` never fire a page load, so the address comes from the engine's own "source changed" event (`InPage`). The history gets its row when the new title arrives.
+- `watch_fullscreen` / `set_cinema`: the engine only fills its own part of the window. When a page asks for full screen, the window goes full screen and that page covers all of it. Esc, F11, another tab or closing the tab ends it.
+- Copy image: the page gives the picture (else it is downloaded), the toolbar turns it into a PNG and `copy_picture` puts it on the clipboard.

@@ -9,7 +9,15 @@ class H(http.server.BaseHTTPRequestHandler):
             import json
             b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
             s.send_response(200); s.send_header("Content-Type","application/json" if key == "/hits" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
-        if s.path.startswith("/chat"):
+        if key == "/full":
+            # A click fills the screen, like the button of a video.
+            b = b"<title>Full</title><body style='margin:0;background:#00c000;height:100vh'><script>onclick=function(){document.documentElement.requestFullscreen()}</script>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key.startswith("/swap"):
+            # A site that changes its page and address without loading a new page, like YouTube.
+            b = b"<title>Swap one</title><body onclick=\"history.pushState({},'','/swap/two');document.title='Swap two'\" style='height:600px'><h1>Swap</h1>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif s.path.startswith("/chat"):
             b=b'<title>Chat</title><body style="background:'+(b"#fff" if s.path=="/chat" else b"#bfe3ff")+b';font:26px sans-serif"><h1>Chat page</h1><p><a target=_blank rel=noopener href="/f/a.zip">a.zip</a></p><p><a target=_blank href="/chat3">link</a></p>'
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/login", "/login2", "/inside"):
@@ -37,6 +45,10 @@ class H(http.server.BaseHTTPRequestHandler):
             inner = {"cross": "<button aria-label=Close onclick=\"fetch('/closed');m.remove();p.style.filter='';document.body.style.overflow=''\">x</button>" + say, "hard": say, "pay": "<h1>Subscribe to continue reading</h1><p>Your ad blocker is on. From $1 per month.</p>",
                      "box": "<iframe src='http://127.0.0.2:8098/nagin' style='width:100%;height:100%;border:0'></iframe>"}.get(t, "")
             b = (("<body>" + say) if key == "/nagin" else "<title>Nag</title><body style='overflow:hidden;background:#fff'><div id=p style='filter:blur(9px)'><h1>The article</h1></div><div id=b style='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999'></div><div id=m style='position:fixed;left:20%;top:20%;width:60%;height:60%;background:#eee;z-index:1000'>" + inner + "</div><script>setInterval(function(){var o=document.elementFromPoint(innerWidth/2,innerHeight/2);if(document.readyState=='complete')fetch('/nag-" + t + "-'+(o&&(o.id=='m'||o.closest('#m')||o.id=='b')?'open':getComputedStyle(p).filter=='none'&&getComputedStyle(document.body).overflowY!='hidden'?'free':'stuck'))},1000)</script>").encode()
+            s.send_response(200); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/noise":
+            # A website with sound that starts and stops with a click.
+            b = b"<title>Noise</title><body style='background:#cfc'><audio id=a loop src=/song.wav></audio><script>onclick=function(){a.paused?a.play():a.pause()};['play','pause'].forEach(function(k){a.addEventListener(k,function(){fetch('/noise-'+k)})})</script>"
             s.send_response(200); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/song", "/song.wav"):
             # A song with a name: a quiet tone of two minutes.

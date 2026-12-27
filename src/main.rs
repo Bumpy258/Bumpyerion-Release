@@ -670,9 +670,10 @@ const TAB_SCRIPT: &str = r#"
     e.preventDefault();
     send({ k: 'ctx', x: e.clientX, y: e.clientY, link: a ? a.href : '', img: im ? im.currentSrc || im.src : '', sel: String(window.getSelection() || '').trim().slice(0, 2000) });
   });
-  window.__ferPic = function (url) {
+  window.__ferPic = function (url, copy) {
     // With the page's own login first. If the page may not read it, the app gets it.
     fetch(url).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) {
+      if (copy) { var f = new FileReader(); f.onload = function () { send({ k: 'pic_data', d: f.result }); }; f.readAsDataURL(b); return; }
       var a = document.createElement('a'), n = '';
       try { n = decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch (e) {}
       if (!/\.[a-z0-9]{2,5}$/i.test(n)) n = (n || 'picture').slice(0, 60) + '.' + ((b.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/[^a-z0-9].*$/, ''));
@@ -972,7 +973,6 @@ const FILL_SCRIPT: &str = r#"
 "#;
 
 // Layout, in logical pixels.
-const SIDEBAR_W: f64 = 46.0;
 // Heights of the toolbar rows (must match ui.html).
 const BOOKMARKS_H: f64 = 32.0;
 const PANEL_W: f64 = 340.0;
@@ -1000,6 +1000,10 @@ enum UserEvent {
     Title(u32, String),
     /// A tab started loading a URL.
     Url(u32, String),
+    /// The page swapped its content and address without loading a new page (YouTube, CurseForge, ...).
+    InPage(u32, String),
+    /// A page wants the whole screen for its video, or is done with it.
+    FillScreen(u32, bool),
     /// A tab finished loading a URL.
     Loaded(u32, String),
     /// Load a (rewritten) URL in a tab, or in the side panel when the id is `SIDE_ID`.
@@ -1010,6 +1014,8 @@ enum UserEvent {
     Wishlist(Option<Vec<(u32, String)>>),
     /// "Save picture" is done.
     PicSaved(Option<PathBuf>),
+    /// A picture to copy. Empty: the site didn't give it.
+    PicData(Vec<u8>),
     /// Windows Hello answered.
     Hello(hello::Reply),
     /// Windows: a box inside a page did not load ("refused" or "down").
@@ -1071,7 +1077,8 @@ enum UserEvent {
     GameRunning(u32),
     ToastMsg(String),
     /// News about a Bumpyerion update.
-    Update(update::Status),
+    /// The state of updates, and if GitHub answered.
+    Update(update::Status, bool),
     /// Answers for the sale and free game alerts.
     Alerts(Vec<String>, String),
     /// The version before this one is downloaded (or not).
@@ -1085,7 +1092,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1196,6 +1203,8 @@ struct Tab {
     title: String,
     /// Empty string means the built-in start page (Bumpy Corner).
     url: String,
+    /// The page changed its address without loading a new page; goes in the history with its new title.
+    moved: bool,
     view: Option<WebView>,
     last_active: Instant,
     zoom: f64,
@@ -1488,6 +1497,8 @@ struct App {
     /// The page the right-click menu belongs to, and the picture it may save.
     ctx_page: u32,
     pic_want: Option<(u32, String)>,
+    /// The picture asked for is to be copied, not saved.
+    pic_copy: bool,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -1496,6 +1507,13 @@ struct App {
     hold: bool,
     place: Option<store::Place>,
     upd: update::Status,
+    /// The last look for a new version, the last time GitHub answered, and the last download that failed.
+    upd_look: Option<Instant>,
+    upd_time: u64,
+    upd_fail: Option<Instant>,
+    /// Pausing music for videos, and if the mini player makes sound.
+    auto: music::Auto,
+    pip_loud: bool,
     toast_view: Option<WebView>,
     /// The version (and state) the pop-up was already shown for.
     toast_for: String,
@@ -1553,6 +1571,8 @@ struct App {
     /// A second side panel, under the first, and its header.
     low: Option<SideState>,
     low_head: Option<WebView>,
+    /// The page that fills the whole screen (its video), and if the window was full screen before that.
+    cinema: Option<(u32, bool)>,
     head_vars: Value,
     scripts: Vec<UserScript>,
     mru: Vec<u32>,
@@ -1619,6 +1639,8 @@ struct Win {
     /// A second side panel, under the first, and its header.
     low: Option<SideState>,
     low_head: Option<WebView>,
+    /// The page that fills the whole screen (its video), and if the window was full screen before that.
+    cinema: Option<(u32, bool)>,
     chrome: WebView,
     chrome_rest: Rest,
     window: Window,
@@ -1813,7 +1835,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head cinema chrome chrome_rest window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2036,6 +2058,7 @@ impl App {
             head_view: None,
             low: None,
             low_head: None,
+            cinema: None,
             chrome,
             chrome_rest: Rest::default(),
             window,
@@ -2145,7 +2168,7 @@ impl App {
     }
 
     fn side_w(&self) -> f64 {
-        if self.settings.show_sidebar { SIDEBAR_W } else { 0.0 }
+        if self.settings.show_sidebar { control::side_width(self.settings.side_size) } else { 0.0 }
     }
 
     fn side_panel_w(&self) -> f64 {
@@ -2272,6 +2295,45 @@ impl App {
             let (x, y, w, h) = self.page_geom();
             let _ = v.set_bounds(Self::mk_rect(x, y, w, h));
         }
+        if let Some(v) = self.cinema_view() {
+            let _ = v.set_bounds(self.chrome_rect());
+        }
+    }
+
+    fn cinema_view(&self) -> Option<&WebView> {
+        let id = self.cinema?.0;
+        let tab = self.tabs.iter().find(|t| t.id == id && (self.active == Some(id) || self.split == Some(id)));
+        tab.and_then(|t| t.view.as_ref()).or_else(|| self.side.as_ref().filter(|s| s.id == id).map(|s| &s.view))
+    }
+
+    /// A page starts or stops filling the screen: the window and the page grow with it.
+    fn set_cinema(&mut self, id: u32, on: bool) {
+        match self.cinema {
+            None if on && !self.locked => {
+                self.cinema = Some((id, self.window.fullscreen().is_some()));
+                if self.cinema_view().is_none() {
+                    self.cinema = None; // nobody sees this page
+                    return;
+                }
+                self.window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+            }
+            Some((now, was)) if !on && now == id => {
+                self.cinema = None;
+                if !was {
+                    self.window.set_fullscreen(None);
+                }
+            }
+            _ => return,
+        }
+        self.relayout();
+        self.restack();
+        self.push_state();
+    }
+
+    fn leave_cinema(&mut self) {
+        let Some((id, _)) = self.cinema else { return };
+        self.run_in_page(id, "document.exitFullscreen && document.exitFullscreen().catch(function () {})");
+        self.set_cinema(id, false);
     }
 
     /// Everything that floats goes in front of the pages, in this order.
@@ -2280,6 +2342,9 @@ impl App {
         let before = self.leaving.as_ref().map(|s| &s.view);
         let low = self.low.as_ref().map(|s| &s.view);
         for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.pops[0].view.as_ref(), self.pops[1].view.as_ref()].into_iter().flatten() {
+            raise(v);
+        }
+        if let Some(v) = self.cinema_view() {
             raise(v);
         }
     }
@@ -2549,6 +2614,9 @@ impl App {
 
     /// The window fills the screen, or not any more.
     fn toggle_fullscreen(&mut self) {
+        if self.cinema.is_some() {
+            return self.leave_cinema();
+        }
         let on = self.window.fullscreen().is_none();
         self.window.set_fullscreen(on.then_some(tao::window::Fullscreen::Borderless(None)));
         self.set_status(if on { "Full screen. Press F11 to go back" } else { "Full screen is off" });
@@ -2882,10 +2950,14 @@ impl App {
         if let Ok(v) = &built {
             dlop::watch(v);
             watch_boxes(v, id, self.events.clone());
+            watch_address(v, id, self.events.clone());
+            watch_fullscreen(v, id, self.events.clone());
         }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
+            watch_address(v, id, self.events.clone());
+            watch_fullscreen(v, id, self.events.clone());
             linux_popups(&wry::WebViewExtUnix::webview(v), id, ev_new);
         }
         self.restack(); // a new page starts out in front of everything
@@ -2912,6 +2984,7 @@ impl App {
             audible: false,
             vol: 1.0,
             mem: 0,
+            moved: false,
             rest: Rest::default(),
         });
         id
@@ -2950,6 +3023,9 @@ impl App {
     }
 
     fn activate(&mut self, id: u32) {
+        if self.cinema.is_some_and(|c| c.0 != id) {
+            self.leave_cinema();
+        }
         if self.side.is_some() && !self.settings.side_docked {
             // A floating panel closes when you switch tabs.
             self.stash_side();
@@ -3690,6 +3766,17 @@ impl App {
     }
 
     /// Get a picture the page itself may not read.
+    /// The toolbar can read every kind of picture (JPEG, WebP, ...) and gives a PNG back as `pic_png`.
+    fn pic_to_png(&mut self, b: &[u8]) {
+        if b.is_empty() || b.len() > 25_000_000 {
+            self.set_status(if b.is_empty() { "This site didn't give the image. Shift+right-click shows the usual menu, try it there" } else { "This image is too big to copy" });
+            self.push_state();
+            return;
+        }
+        let kind = if b.trim_ascii_start().starts_with(b"<") { "svg+xml" } else { "png" };
+        let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.picPng('data:image/{kind};base64,{}')", store::b64_encode(b)));
+    }
+
     fn save_picture(&mut self, url: &str) {
         let dir = store::download_folder(&self.settings.download_dir);
         let mut name = store::filename_from_url(url);
@@ -4120,12 +4207,16 @@ impl App {
 
     /// Look for a new release in the background, and download it when allowed.
     /// `asked`: the user pressed the button, so say what happened and download even in "ask" mode.
+    /// Look for a new version: a light look when nobody asked, the full question when somebody did or when there is news.
     fn update_check(&mut self, asked: bool, download: bool) {
         if ["checking", "loading"].contains(&self.upd.st) {
             return;
         }
         let repo = self.settings.update_repo.trim().to_string();
         let (ev, had) = (self.events.clone(), self.upd.clone());
+        self.upd_look = Some(Instant::now());
+        // A download that failed is tried again, but not every minute.
+        let wait = self.upd_fail.is_some_and(|t| t.elapsed() < Duration::from_secs(300)) || self.settings.update_mode != "auto";
         let get = download || (self.settings.update_mode == "auto" && update::can_install());
         if asked {
             self.upd.st = "checking";
@@ -4133,11 +4224,23 @@ impl App {
         }
         std::thread::spawn(move || {
             let send = |s: update::Status| {
-                let _ = ev.send_event(UserEvent::Update(s));
+                let _ = ev.send_event(UserEvent::Update(s, true));
             };
+            let mut seen = None;
+            if !asked {
+                // A light look first. No internet: nothing changes on screen.
+                let Some(v) = update::newest(&repo) else {
+                    let _ = ev.send_event(UserEvent::Update(had, false));
+                    return;
+                };
+                if let Some(s) = update::known(&v, &full_version(), &had, wait) {
+                    return send(s);
+                }
+                seen = Some(v);
+            }
             match update::check(&repo, &full_version()) {
-                // A silent check that fails (no internet) changes nothing on screen.
-                Err(()) => send(if asked { update::Status::new("failed", "", "") } else { had }),
+                // The light look saw it, but GitHub gave no details: say so, and try again later.
+                Err(()) => send(seen.map_or(update::Status::new("failed", "", ""), |v| update::Status::new("available", &v, &format!("https://github.com/{repo}/releases/tag/v{v}")))),
                 Ok(None) => send(update::Status::new("latest", "", "")),
                 Ok(Some(f)) => {
                     if update::ready(&full_version()).map_or(false, |r| r.version == f.version) {
@@ -4182,9 +4285,9 @@ impl App {
         }
         self.toast_for = key;
         let note = alerts::Note {
-            title: format!("New Bumpyerion version: v{}", self.upd.version),
-            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Ready. It also installs when you close Bumpyerion." } else { "Downloaded and ready." }.into(),
-            go: if ready { "Restart to update" } else { "Update now" },
+            title: format!("Bumpyerion v{} is {}", self.upd.version, if ready { "ready" } else { "here" }),
+            text: if !ready { "You can download and install it now." } else if self.settings.update_mode == "auto" { "Your tabs come back. Later: it installs when you close Bumpyerion." } else { "Your tabs come back." }.into(),
+            go: if ready { "Restart now" } else { "Update now" },
             no: "Later",
             act: alerts::Go::Update,
             kind: "update",
@@ -4337,12 +4440,12 @@ impl App {
         })
     }
 
-    fn push_music(&mut self) {
+    fn music_list(&mut self) -> Value {
         let gone: Vec<u32> = self.music_tabs.keys().copied().filter(|id| self.any_view(*id).is_none()).collect();
         for id in gone {
             self.music_tabs.remove(&id);
         }
-        let list = if self.settings.music {
+        if self.settings.music {
             let mut tabs: Vec<_> = self.music_tabs.values().cloned().collect();
             tabs.sort_by(|a, b| a.src.cmp(&b.src));
             let mut ours = Vec::new();
@@ -4355,7 +4458,11 @@ impl App {
             music::list(tabs, &self.music_apps, &ours, &self.settings.music_yes, &self.settings.music_no)
         } else {
             Value::Array(vec![])
-        };
+        }
+    }
+
+    fn push_music(&mut self) {
+        let list = self.music_list();
         let js = format!("window.ferrox && window.ferrox.music({list})");
         self.each_window(|a| {
             let _ = a.chrome.evaluate_script(&js);
@@ -4363,6 +4470,38 @@ impl App {
                 let _ = p.evaluate_script(&js);
             }
         });
+    }
+
+    /// Once a second: music stops while a website plays with sound, and goes on afterwards.
+    fn auto_pause(&mut self) {
+        if !self.settings.music || !self.settings.music_pause {
+            self.auto = Default::default();
+            return;
+        }
+        let list = self.music_list();
+        let songs: Vec<(String, bool)> = list.as_array().into_iter().flatten().filter(|s| s["music"] == true).map(|s| (s["src"].as_str().unwrap_or("").to_string(), s["on"] == true)).collect();
+        // Nothing to pause: don't even look at the pages.
+        let site = !songs.is_empty() && (self.pip_loud || {
+            let quiet = &self.settings.muted_panels;
+            let tab = |t: &Tab| !t.muted && !music::site(&t.url) && t.view.as_ref().is_some_and(makes_sound);
+            let side = |s: &SideState| !quiet.contains(&s.site) && !music::site(&s.url) && makes_sound(&s.view);
+            self.tabs.iter().any(tab) || self.side.iter().chain(&self.low).chain(&self.kept).any(side)
+                || self.others.iter().any(|w| w.tabs.iter().any(tab) || w.side.iter().chain(&w.low).chain(&w.kept).any(side))
+        });
+        for (src, what) in self.auto.step(site, &songs) {
+            self.music_do(&src, what);
+        }
+    }
+
+    fn music_do(&self, src: &str, what: &str) {
+        if let Some(id) = src.strip_prefix("app:") {
+            #[cfg(windows)]
+            let _ = self.music_todo.send((id.to_string(), what.to_string()));
+            #[cfg(not(windows))]
+            let _ = id;
+        } else if let Some(v) = src.strip_prefix("tab:").and_then(|n| n.parse().ok()).and_then(|id| self.any_view(id)) {
+            let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{what}')"));
+        }
     }
 
     /// A picture of the tab in front, for the little preview. Never of a private tab.
@@ -5127,6 +5266,7 @@ impl App {
             "locked": self.locked,
             "ext_on": self.ext,
             "upd": self.upd,
+            "upd_time": self.upd_time,
             "followed": self.alerts.games,
             "past_alerts": self.alerts.past,
             "news_from": self.news_from,
@@ -5444,7 +5584,24 @@ impl App {
         if k == "pic" {
             // Only right after "Save picture" was chosen for this page.
             if let Some(u) = msg["url"].as_str().filter(|u| self.pic_want.take().is_some_and(|(p, w)| p == id && w == **u) && store::host_of(u).is_some()) {
-                self.save_picture(u);
+                if self.pic_copy {
+                    let (u, ev) = (u.to_string(), self.events.clone());
+                    std::thread::spawn(move || {
+                        let f = std::env::temp_dir().join(format!("bumpyerion-pic-{}-{}", std::process::id(), store::now_secs()));
+                        let b = curl_file(&u, &f).then(|| std::fs::read(&f).ok()).flatten().unwrap_or_default();
+                        let _ = std::fs::remove_file(&f);
+                        let _ = ev.send_event(UserEvent::PicData(b));
+                    });
+                } else {
+                    self.save_picture(u);
+                }
+            }
+            return;
+        }
+        if k == "pic_data" {
+            // The page read the picture itself, for "Copy image".
+            if let Some(b) = msg["d"].as_str().filter(|_| self.pic_copy && self.pic_want.take().is_some_and(|w| w.0 == id)).and_then(|d| store::b64_decode(d.split_once(";base64,")?.1)) {
+                self.pic_to_png(&b);
             }
             return;
         }
@@ -6098,16 +6255,8 @@ impl App {
             "thumb_take" => self.thumb_take(),
             "music_get" => self.push_music(),
             "music_do" => {
-                let what = msg["what"].as_str().filter(|w| ["next", "prev"].contains(w)).unwrap_or("toggle").to_string();
-                let src = msg["src"].as_str().unwrap_or("");
-                if let Some(id) = src.strip_prefix("app:") {
-                    #[cfg(windows)]
-                    let _ = self.music_todo.send((id.to_string(), what));
-                    #[cfg(not(windows))]
-                    let _ = id;
-                } else if let Some(v) = src.strip_prefix("tab:").and_then(|n| n.parse().ok()).and_then(|id| self.any_view(id)) {
-                    let _ = v.evaluate_script(&format!("window.__bumpMusic && window.__bumpMusic('{what}')"));
-                }
+                let what = msg["what"].as_str().filter(|w| ["next", "prev"].contains(w)).unwrap_or("toggle");
+                self.music_do(msg["src"].as_str().unwrap_or(""), what);
             }
             "music_tab" => {
                 if let Some(id) = msg["src"].as_str().and_then(|s| s.strip_prefix("tab:")?.parse().ok()).filter(|id| !is_side(*id)) {
@@ -6540,8 +6689,15 @@ impl App {
             "ctx_pic" => {
                 if let Some(u) = msg["url"].as_str() {
                     self.pic_want = Some((self.ctx_page, u.to_string()));
-                    self.run_in_page(self.ctx_page, &format!("window.__ferPic && window.__ferPic({})", Value::from(u)));
+                    self.pic_copy = msg["copy"] == true;
+                    self.run_in_page(self.ctx_page, &format!("window.__ferPic && window.__ferPic({}, {})", Value::from(u), self.pic_copy));
                 }
+            }
+            "pic_png" => {
+                // The toolbar turned the picture into a PNG: any kind can be copied that way.
+                let png = msg["d"].as_str().and_then(|d| d.strip_prefix("data:image/png;base64,")).and_then(store::b64_decode).filter(|b| b.starts_with(&[0x89, b'P', b'N', b'G']));
+                self.set_status(if png.is_some_and(|b| copy_picture(b)) { "Image copied" } else { "This image can't be copied" });
+                self.push_state();
             }
             "search_tab" => {
                 if let Some(q) = msg["q"].as_str() {
@@ -6931,6 +7087,15 @@ impl App {
                 if let Some(v) = msg["show_sidebar"].as_bool() {
                     s.show_sidebar = v;
                 }
+                if let Some(v) = msg["side_size"].as_u64() {
+                    s.side_size = v.min(6) as u8;
+                }
+                if let Some(v) = msg["update_every"].as_u64().filter(|v| [1, 5, 10, 20].contains(v)) {
+                    s.update_every = v;
+                }
+                if let Some(v) = msg["music_pause"].as_bool() {
+                    s.music_pause = v;
+                }
                 if let Some(v) = msg["tab_size"].as_u64() {
                     s.tab_size = v.min(6) as u8;
                 }
@@ -7197,6 +7362,9 @@ impl App {
     /// The part of the tick that each window has for itself. True when something changed.
     fn tick_window(&mut self) -> bool {
         self.update_hold();
+        if self.cinema.is_some() && self.cinema_view().is_none() {
+            self.leave_cinema(); // its tab or panel was closed
+        }
         if self.window.is_minimized() || self.window.fullscreen().is_some() {
         } else if self.window.is_maximized() {
             self.place = Some(store::Place { max: true, ..self.place.unwrap_or(store::Place { x: 60, y: 60, w: 1280, h: 820, max: true }) });
@@ -7251,8 +7419,10 @@ impl App {
         if let Some((_, left)) = &mut self.nudge {
             *left = left.saturating_sub(1);
         }
-        // Shortly after starting, then every four hours.
-        if self.ticks % (4 * 3600) == 12 && self.settings.update_mode != "off" && self.game.is_none() {
+        self.auto_pause();
+        // Shortly after starting, then every few minutes. Not during a game, but right after it.
+        let due = self.upd_look.map_or(self.ticks >= 12, |t| t.elapsed() >= Duration::from_secs(self.settings.update_every.clamp(1, 60) * 60));
+        if due && self.settings.update_mode != "off" && self.game.is_none() {
             self.update_check(false, false);
         }
         self.maybe_toast();
@@ -7394,6 +7564,73 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// The web engine's own handle of each running download, to pause it. Windows only: WebKitGTK can't pause.
+/// Tell when a page changes its address by itself, without loading a new page.
+#[cfg(windows)]
+fn watch_address(v: &WebView, id: u32, ev: Events) {
+    use webview2_com::{take_pwstr, SourceChangedEventHandler};
+    use wry::WebViewExtWindows;
+    let mut token = Default::default();
+    let h = SourceChangedEventHandler::create(Box::new(move |w, args| {
+        if let (Some(w), Some(a)) = (w, args) {
+            let (mut new, mut u) = (Default::default(), windows_core::PWSTR::null());
+            unsafe {
+                a.IsNewDocument(&mut new)?;
+                w.Source(&mut u)?;
+            }
+            let u = take_pwstr(u);
+            if !new.as_bool() {
+                let _ = ev.send_event(UserEvent::InPage(id, u));
+            }
+        }
+        Ok(())
+    }));
+    let _ = unsafe { v.webview().add_SourceChanged(&h, &mut token) };
+}
+
+#[cfg(target_os = "linux")]
+fn watch_address(v: &WebView, id: u32, ev: Events) {
+    use webkit2gtk::WebViewExt;
+    wry::WebViewExtUnix::webview(v).connect_uri_notify(move |w| {
+        if let Some(u) = w.uri().filter(|_| !w.is_loading()) {
+            let _ = ev.send_event(UserEvent::InPage(id, u.to_string()));
+        }
+    });
+}
+
+/// Tell when a page wants the whole screen. By itself it only fills its own part of the window.
+#[cfg(windows)]
+fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    use wry::WebViewExtWindows;
+    let mut token = Default::default();
+    let h = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |w, _| {
+        if let Some(w) = w {
+            let mut on = Default::default();
+            unsafe { w.ContainsFullScreenElement(&mut on)? };
+            let _ = ev.send_event(UserEvent::FillScreen(id, on.as_bool()));
+        }
+        Ok(())
+    }));
+    let _ = unsafe { v.webview().add_ContainsFullScreenElementChanged(&h, &mut token) };
+}
+
+#[cfg(target_os = "linux")]
+fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
+    use webkit2gtk::WebViewExt;
+    let (w, ev2, ev3) = (wry::WebViewExtUnix::webview(v), ev.clone(), ev.clone());
+    // true: we do it. WebKit would only grow the page's own little window.
+    w.connect_enter_fullscreen(move |_| ev.send_event(UserEvent::FillScreen(id, true)).is_ok());
+    w.connect_leave_fullscreen(move |_| ev2.send_event(UserEvent::FillScreen(id, false)).is_ok());
+    // Because we do it, WebKit doesn't look for Esc itself.
+    use gtk::prelude::WidgetExt;
+    w.connect_key_press_event(move |_, k| {
+        if k.keyval() == gtk::gdk::keys::constants::Escape {
+            let _ = ev3.send_event(UserEvent::FillScreen(id, false));
+        }
+        gtk::glib::Propagation::Proceed
+    });
+}
+
 #[cfg(windows)]
 mod dlop {
     use std::cell::RefCell;
@@ -7643,6 +7880,27 @@ fn nav_list(v: &WebView, id: u32, dir: i64, ev: Events) {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn nav_list(_v: &WebView, _id: u32, _dir: i64, _ev: Events) {}
 
+/// Does this page make sound now? The web engine knows, for every kind of player and also in boxes.
+#[cfg(windows)]
+fn makes_sound(v: &WebView) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let mut on = Default::default();
+    v.webview().cast::<ICoreWebView2_8>().is_ok_and(|w| unsafe { w.IsDocumentPlayingAudio(&mut on) }.is_ok()) && on.as_bool()
+}
+
+#[cfg(target_os = "linux")]
+fn makes_sound(v: &WebView) -> bool {
+    use webkit2gtk::WebViewExt;
+    wry::WebViewExtUnix::webview(v).is_playing_audio()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn makes_sound(_v: &WebView) -> bool {
+    false
+}
+
 #[cfg(windows)]
 fn take_thumb(v: &WebView, id: u32, ev: Events) {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
@@ -7713,6 +7971,45 @@ fn copy_text(t: &str) {
         Clipboard::SetContent(&d)?;
         Clipboard::Flush() // it stays after Bumpyerion closes
     });
+}
+
+/// Put a PNG on the clipboard as a picture.
+#[cfg(windows)]
+fn copy_picture(png: Vec<u8>) -> bool {
+    use windows::ApplicationModel::DataTransfer::{Clipboard, DataPackage};
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference};
+    let put = || -> windows_core::Result<()> {
+        let s = InMemoryRandomAccessStream::new()?;
+        let w = DataWriter::CreateDataWriter(&s)?;
+        w.WriteBytes(&png)?;
+        w.StoreAsync()?.join()?;
+        w.DetachStream()?;
+        s.Seek(0)?;
+        let d = DataPackage::new()?;
+        d.SetBitmap(&RandomAccessStreamReference::CreateFromStream(&s)?)?;
+        Clipboard::SetContent(&d)?;
+        Clipboard::Flush() // it stays after Bumpyerion closes
+    };
+    put().is_ok()
+}
+
+#[cfg(target_os = "linux")]
+fn copy_picture(png: Vec<u8>) -> bool {
+    let l = gtk::gdk_pixbuf::PixbufLoader::new();
+    use gtk::gdk_pixbuf::prelude::PixbufLoaderExt;
+    if l.write(&png).is_err() || l.close().is_err() {
+        return false;
+    }
+    let Some(p) = l.pixbuf() else { return false };
+    let c = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    c.set_image(&p);
+    c.store();
+    true
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn copy_picture(_png: Vec<u8>) -> bool {
+    false
 }
 
 #[cfg(target_os = "linux")]
@@ -8511,10 +8808,16 @@ fn main() -> wry::Result<()> {
         wish_busy: false,
         ctx_page: 0,
         pic_want: None,
+        pic_copy: false,
         corner_token: vault::random_token(),
         away: false,
         hold: false,
         place: placed,
+        upd_look: None,
+        upd_time: 0,
+        upd_fail: None,
+        auto: Default::default(),
+        pip_loud: false,
         upd: update::ready(&full_version()).map(|r| update::Status::new("ready", &r.version, "")).unwrap_or_default(),
         upd_restart: false,
         toast_view: None,
@@ -8566,6 +8869,7 @@ fn main() -> wry::Result<()> {
         head_view: None,
         low: None,
         low_head: None,
+        cinema: None,
         flipped: false,
         head_vars: Value::Null,
         scripts: store::load_json("userscripts.json"),
@@ -8650,6 +8954,12 @@ fn main() -> wry::Result<()> {
             | Event::WindowEvent { window_id, event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
                 if app.window_by_id(window_id).map_or(false, |w| app.enter(w)) {
                     app.relayout();
+                    if let Some(v) = app.cinema_view() {
+                        // Growing the window takes the keyboard away from the page: Esc and space must work.
+                        let _ = v.focus();
+                        #[cfg(target_os = "linux")]
+                        focus_webview(v);
+                    }
                 }
             }
             Event::UserEvent((from, ue)) => {
@@ -8694,6 +9004,10 @@ fn main() -> wry::Result<()> {
                 // Coming back: re-send the state so every view agrees on what is open.
                 UserEvent::FgBack => {
                     app.away = false;
+                    // Coming back after a while: look for a new version right away.
+                    if app.settings.update_mode != "off" && app.game.is_none() && app.upd_look.is_some_and(|t| t.elapsed() > Duration::from_secs(180)) {
+                        app.update_check(false, false);
+                    }
                     app.each_window(|a| {
                         a.resync_after_focus();
                         a.update_hold();
@@ -8822,6 +9136,10 @@ fn main() -> wry::Result<()> {
                         }
                         // Pages often set their title after the load finished.
                         let url = t.url.clone();
+                        if std::mem::take(&mut t.moved) && !t.private {
+                            store::add_history(&mut app.history, &url, &t.title, store::now_secs(), HISTORY_CAP);
+                            app.history_dirty = true;
+                        }
                         if let Some(h) = app.history.iter_mut().rev().take(5).find(|h| h.url == url) {
                             if !title.is_empty() && h.title != title {
                                 h.title = title;
@@ -8831,11 +9149,27 @@ fn main() -> wry::Result<()> {
                     }
                     app.push_state();
                 }
+                UserEvent::FillScreen(id, true) => app.set_cinema(id, true),
+                UserEvent::FillScreen(id, false) => {
+                    if app.cinema.is_some_and(|c| c.0 == id) {
+                        app.leave_cinema();
+                    }
+                }
+                UserEvent::InPage(id, url) => {
+                    if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id && t.url != url && is_real_url(&t.url) && is_real_url(&url)) {
+                        t.url = url;
+                        t.moved = true;
+                        app.push_state();
+                    } else if let Some(sp) = app.side_by_id_mut(id).filter(|_| is_real_url(&url)) {
+                        sp.url = url;
+                    }
+                }
                 UserEvent::Url(id, url) => {
                     app.page_moved(id);
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                             t.url = url;
+                            t.moved = false;
                         }
                         app.push_state();
                     }
@@ -9040,6 +9374,7 @@ fn main() -> wry::Result<()> {
                     }
                     app.games = list;
                 }
+                UserEvent::PicData(b) => app.pic_to_png(&b),
                 UserEvent::PicSaved(p) => {
                     app.set_status(p.map_or("This site didn't give the picture. Shift+right-click shows the usual menu, try it there".into(), |p| format!("Saved {}", p.display())));
                     app.push_state();
@@ -9073,8 +9408,17 @@ fn main() -> wry::Result<()> {
                         _ => {}
                     }
                 }
-                UserEvent::Update(s) => {
-                    app.upd = s;
+                UserEvent::Update(s, ok) => {
+                    if s.st == "available" && app.upd_fail.is_none_or(|t| t.elapsed() >= Duration::from_secs(300)) {
+                        app.upd_fail = Some(Instant::now());
+                    }
+                    if ok && s.st != "failed" {
+                        app.upd_time = store::now_secs();
+                    }
+                    // Asked by hand in the meantime: that answer is still coming.
+                    if ok || app.upd.st != "checking" {
+                        app.upd = s;
+                    }
                     app.push_state();
                 }
                 UserEvent::Alerts(prices, free) => {
@@ -9109,7 +9453,10 @@ fn main() -> wry::Result<()> {
                     app.finish_update(app.upd_restart);
                     *control_flow = ControlFlow::Exit;
                 }
-                UserEvent::Tick => app.on_tick(),
+                UserEvent::Tick => {
+                    app.pip_loud = pip.as_ref().is_some_and(|p| makes_sound(&p.view));
+                    app.on_tick()
+                }
                 }
                 app.settle(target);
             }

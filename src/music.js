@@ -18,6 +18,7 @@
     send({ k: 'music', title: String(d && d.title || document.title).slice(0, 200), artist: String(d && d.artist || '').slice(0, 200), art: /^https:/.test(art) ? art : '', on: on(m), next: !!hand.nexttrack, prev: !!hand.previoustrack });
   };
   Object.defineProperty(window, '__bumpMusic', { value: function (what) {
+    if (what === 'pause' && !on(cur()) || what === 'play' && on(cur())) return;
     var m = cur(), a = what === 'next' ? 'nexttrack' : what === 'prev' ? 'previoustrack' : on(m) ? 'pause' : 'play';
     if (hand[a]) hand[a]({ action: a }); else if (m && a === 'pause') m.pause(); else if (m && a === 'play') { var p = m.play(); if (p && p.catch) p.catch(function () {}); }
     setTimeout(tick, 150);

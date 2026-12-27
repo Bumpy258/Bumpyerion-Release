@@ -35,7 +35,7 @@ pub struct Ready {
 }
 
 /// What the update card shows. `st`: "", "checking", "latest", "available", "loading", "ready" or "failed".
-#[derive(Serialize, Clone, Debug, Default)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Status {
     pub st: &'static str,
     pub version: String,
@@ -145,6 +145,30 @@ pub fn check(repo: &str, current: &str) -> Result<Option<Found>, ()> {
     let (api, site) = web();
     let ask = |r: &str| pick(&crate::fetch_text(&format!("{api}/repos/{r}/releases/latest"), 20), r, &site, current, cfg!(not(windows)));
     names(repo).into_iter().map(ask).find(|a| a.is_ok()).unwrap_or(Err(()))
+}
+
+/// Which version is the newest: only a look at where "latest" leads. GitHub counts and limits the real question
+/// (60 an hour), but not this one. None: no answer.
+pub fn newest(repo: &str) -> Option<String> {
+    if !repo_ok(repo) {
+        return None;
+    }
+    tag_in(&crate::curl_get(&format!("{}/{repo}/releases/latest", web().1), true, 15)?)
+}
+
+/// The version in the last "location: .../releases/tag/v1.2.3" of the answer.
+fn tag_in(head: &str) -> Option<String> {
+    let line = head.lines().filter(|l| l.to_ascii_lowercase().starts_with("location:")).filter_map(|l| l.split("/releases/tag/").nth(1)).last()?;
+    let v = line.trim().trim_start_matches(['v', 'V']);
+    (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| v.to_string())
+}
+
+/// Nothing to ask GitHub about: `now` is not newer than what runs, or it is the one we already know about.
+pub fn known(now: &str, current: &str, had: &Status, wait: bool) -> Option<Status> {
+    if !newer(now, current) {
+        return Some(Status::new("latest", "", ""));
+    }
+    (had.version == now && (had.st == "ready" || had.st == "available" && wait)).then(|| had.clone())
 }
 
 fn dir() -> PathBuf {
@@ -312,6 +336,19 @@ pub fn new_name(share: &Path, desktop: Option<&Path>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_look_at_the_newest() {
+        let head = "HTTP/2 301\r\nlocation: https://github.com/Bumpy258/Bumpyerion-Release/releases/latest\r\n\r\nHTTP/2 302\r\nLocation: https://github.com/Bumpy258/Bumpyerion-Release/releases/tag/v0.2.0.42\r\n\r\nHTTP/2 200\r\n";
+        assert_eq!(tag_in(head).as_deref(), Some("0.2.0.42"));
+        assert!(tag_in("HTTP/2 200\r\n").is_none() && tag_in("location: https://github.com/a/b/releases/tag/nightly\r\n").is_none());
+        let had = |st| Status::new(st, "2.0", "u");
+        assert_eq!(known("1.0", "1.0", &had("ready"), false).unwrap().st, "latest");
+        assert_eq!(known("2.0", "1.0", &had("ready"), false).unwrap(), had("ready"));
+        assert!(known("2.0", "1.0", &had("available"), false).is_none(), "a download that failed is tried again");
+        assert_eq!(known("2.0", "1.0", &had("available"), true).unwrap().st, "available");
+        assert!(known("3.0", "1.0", &had("ready"), true).is_none() && known("2.0", "1.0", &Status::default(), true).is_none());
+    }
 
     #[cfg(not(windows))]
     #[test]

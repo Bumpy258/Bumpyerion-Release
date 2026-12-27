@@ -29,7 +29,7 @@ Go "https://www.youtube.com/"; Start-Sleep 20; Say "+ YouTube"
 Go "https://store.steampowered.com/"; Start-Sleep 20; Say "+ Steam store"
 Go "https://en.wikipedia.org/wiki/Video_game"; Start-Sleep 60; Say "+ Wikipedia (1 minute later)"
 $h = [W]::Windows($p.Id)[0]
-[W]::Click($h, 22, 196); Start-Sleep 15; Say "+ Discord panel open"
+[W]::Click($h, 22, 158); Start-Sleep 15; Say "+ Discord panel open"
 Go "http://127.0.0.1:8098/chat3"; Start-Sleep 45; Say "panel kept, small page in front"
 Keys $h "^n"; Start-Sleep 25; "MEM $name windows: $([W]::Windows($p.Id).Count)"; Say "+ second window"
 Keys ([W]::Windows($p.Id)[0]) "^n"; Start-Sleep 25; "MEM $name windows: $([W]::Windows($p.Id).Count)"; Say "+ third window"

@@ -67,6 +67,58 @@ pub fn list(tabs: Vec<Song>, apps: &[Song], ours: &[String], yes: &[String], no:
     out.into()
 }
 
+/// Pauses music while a website plays with sound. Fed once a second.
+#[derive(Default)]
+pub struct Auto {
+    loud: u32,
+    quiet: u32,
+    /// What we paused, and for how long.
+    held: Vec<(String, u32)>,
+    /// What played the last time, and for how many seconds.
+    on: Vec<(String, u32)>,
+}
+
+impl Auto {
+    /// `site`: a page that is not for music makes sound. `songs`: (which, plays now). What to do: (which, "pause" or "play").
+    pub fn step(&mut self, site: bool, songs: &[(String, bool)]) -> Vec<(String, &'static str)> {
+        let mut todo = Vec::new();
+        (self.loud, self.quiet) = if site { (self.loud + 1, 0) } else { (0, self.quiet + 1) };
+        let was = std::mem::take(&mut self.on);
+        for (s, _) in songs.iter().filter(|s| s.1) {
+            let n = was.iter().find(|w| w.0 == *s).map_or(0, |w| w.1);
+            self.on.push((s.clone(), n + 1));
+        }
+        for h in &mut self.held {
+            h.1 += 1;
+        }
+        // Pressed play while the video runs: leave it to the user. The first seconds are our own pause on its way.
+        self.held.retain(|h| h.1 < 4 || !self.on.iter().any(|o| o.0 == h.0));
+        // Not for a ping: only when it lasts.
+        if self.loud == 2 {
+            for (s, _) in &self.on {
+                if !self.held.iter().any(|h| h.0 == *s) {
+                    self.held.push((s.clone(), 0));
+                    todo.push((s.clone(), "pause"));
+                }
+            }
+        }
+        if self.quiet == 2 {
+            for (s, _) in std::mem::take(&mut self.held) {
+                if songs.iter().any(|x| x.0 == s && !x.1) {
+                    todo.push((s, "play"));
+                }
+            }
+        }
+        // One song at a time: a new one stops the one that already played.
+        if self.held.is_empty() && todo.is_empty() {
+            if let Some((new, _)) = self.on.iter().find(|o| o.1 == 2) {
+                todo.extend(self.on.iter().filter(|o| o.0 != *new && o.1 > 2).map(|o| (o.0.clone(), "pause")));
+            }
+        }
+        todo
+    }
+}
+
 #[cfg(windows)]
 pub use imp::spawn;
 
@@ -125,6 +177,8 @@ mod imp {
             let _ = match what {
                 "next" => s.TrySkipNextAsync(),
                 "prev" => s.TrySkipPreviousAsync(),
+                "pause" => s.TryPauseAsync(),
+                "play" => s.TryPlayAsync(),
                 _ => s.TryTogglePlayPauseAsync(),
             }
             .and_then(|o| o.join());
@@ -195,6 +249,38 @@ mod tests {
         assert_eq!(app_name("Chrome"), ("Chrome".into(), false));
         assert_eq!(app_name("C:\\x\\vlc.exe"), ("vlc".into(), false));
         assert_eq!(app_name("msedgewebview2.exe").0, "Another app");
+    }
+
+    #[test]
+    fn pauses_for_a_video_and_goes_on() {
+        let s = |on| vec![("app:sc".to_string(), on)];
+        let pause = vec![("app:sc".to_string(), "pause")];
+        let play = vec![("app:sc".to_string(), "play")];
+        let mut a = Auto::default();
+        for _ in 0..5 { assert!(a.step(false, &s(true)).is_empty()); }
+        assert!(a.step(true, &s(true)).is_empty() && a.step(false, &s(true)).is_empty(), "a ping");
+        assert!(a.step(false, &s(true)).is_empty(), "nothing was paused, so nothing to start");
+        a.step(true, &s(true));
+        assert_eq!(a.step(true, &s(true)), pause);
+        for _ in 0..9 { assert!(a.step(true, &s(false)).is_empty()); }
+        assert!(a.step(false, &s(false)).is_empty(), "maybe the next video");
+        assert_eq!(a.step(false, &s(false)), play);
+        assert!(a.step(false, &s(true)).is_empty() && a.step(false, &s(true)).is_empty());
+        // Paused by the user before: stays so.
+        for on in [false, false] { a.step(false, &s(on)); }
+        for site in [true, true, true, false, false, false] { assert!(a.step(site, &s(false)).is_empty()); }
+        // Play pressed during the video: both go on, and it isn't touched afterwards.
+        for _ in 0..3 { a.step(false, &s(true)); }
+        a.step(true, &s(true));
+        assert_eq!(a.step(true, &s(true)), pause);
+        for _ in 0..4 { assert!(a.step(true, &s(false)).is_empty()); }
+        for site in [true, true, false, false, false] { assert!(a.step(site, &s(true)).is_empty()); }
+        // Another song starts: the first one stops, for good.
+        let two = |x, y| vec![("app:sc".to_string(), x), ("tab:1".to_string(), y)];
+        assert!(a.step(false, &two(true, true)).is_empty());
+        assert_eq!(a.step(false, &two(true, true)), pause);
+        for _ in 0..4 { assert!(a.step(false, &two(false, true)).is_empty()); }
+        assert!(Auto::default().step(false, &two(true, true)).is_empty() && Auto::default().step(false, &two(true, true)).is_empty());
     }
 
     #[test]

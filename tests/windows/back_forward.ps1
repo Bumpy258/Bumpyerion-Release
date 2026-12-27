@@ -23,13 +23,34 @@ Go "http://localhost:8098/chat2"; $seen += Where-Now
 [W]::Click($h, 71, 56); Start-Sleep 6; $seen += Where-Now
 [W]::Click($h, 110, 56); Start-Sleep 6; $seen += Where-Now
 [W]::Click($h, 71, 56); Start-Sleep 5; [W]::Click($h, 71, 56); Start-Sleep 6; $first = Where-Now
+# A page that swaps itself without loading: the address must follow, also with Back.
+$swap = @(); Go "http://127.0.0.1:8098/swap"; $swap += Where-Now
+[W]::Click($h, 500, 400); Start-Sleep 6; $swap += Where-Now
+[W]::Click($h, 71, 56); Start-Sleep 6; $swap += Where-Now
+# A video that asks for the full screen gets all of it, and Esc gives everything back.
+Add-Type -AssemblyName System.Drawing
+function Green {
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+  [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $n = 0
+  foreach ($x in 0..19) { foreach ($y in 0..19) { $c = $b.GetPixel([int]($x * ($s.Width - 1) / 19), [int]($y * ($s.Height - 1) / 19)); if ($c.G -gt 150 -and $c.R -lt 60 -and $c.B -lt 60) { $n++ } } }
+  [int]($n / 4)
+}
+$green = @(); Go "http://127.0.0.1:8098/full"; $green += Green
+foreach ($again in 1, 2) {
+  [W]::Click($h, 500, 400); Start-Sleep 4; $green += Green
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 4; $green += Green
+}
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/f/a.zip" -Wait; Start-Sleep 16
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 $files = (Get-ChildItem $dir | ForEach-Object { "$($_.Name):$($_.Length)" }) -join ", "
 "Visited: $($seen -join ' > ')"
+"Swapped: $($swap -join ' > ')"
+"Green part of the screen (page, full, back, full, back): $($green -join ' ')"
 "Back at the beginning: '$first'"
 "In the chosen folder: $files"
 if (-not $alive) { throw "Bumpyerion stopped" }
 if (($seen -join " ") -ne "http://127.0.0.1:8098/chat http://localhost:8098/chat2 http://127.0.0.1:8098/chat http://localhost:8098/chat2") { throw "Back or Forward went wrong" }
+if (($swap -join " ") -ne "http://127.0.0.1:8098/swap http://127.0.0.1:8098/swap/two http://127.0.0.1:8098/swap") { throw "The address did not follow the page" }
+if ($green[1] -lt 98 -or $green[3] -lt 98 -or $green[2] -ne $green[0] -or $green[4] -ne $green[0]) { throw "Full screen went wrong" }
 if ($files -ne "a.zip:600000") { throw "The download is not in the chosen folder" }
