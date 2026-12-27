@@ -2385,7 +2385,7 @@
   function ctxMenu(m) {
     const web = (u) => /^https?:/i.test(u), items = [], add = (...x) => { if (items.length) items.push({ sep: 1 }); items.push(...x); }, cut = (t) => t.length > 26 ? t.slice(0, 25) + "\u2026" : t;
     if (m.link) add(...(web(m.link) ? [{ l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: m.link }) }, { l: "Open in a private tab", i: "mask", run: () => post({ cmd: "private_url", url: m.link }) }, { l: "Open in the side panel", i: "win", run: () => post({ cmd: "side_toggle", url: m.link, name: hostOf(m.link) }) }] : []), { l: "Copy the link", i: "copy", run: () => post({ cmd: "copy_text", t: m.link.replace(/^mailto:/i, "") }) });
-    if (m.img && web(m.img)) add({ l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "copy", run: () => post({ cmd: "copy_text", t: m.img }) });
+    if (m.img && web(m.img)) add({ l: "Copy image", i: "copy", run: () => post({ cmd: "ctx_pic", url: m.img, copy: true }) }, { l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "globe", run: () => post({ cmd: "copy_text", t: m.img }) });
     if (m.sel) add({ l: "Copy", i: "copy", k: "Ctrl+C", run: () => post({ cmd: "ctx_copy" }) }, { l: `Search for "${cut(m.sel.replace(/\s+/g, " "))}"`, i: "find", run: () => post({ cmd: "search_tab", q: m.sel.slice(0, 300) }) });
     if (!items.length && m.side) add({ l: "Reload this panel", i: "undo", run: () => post({ cmd: "side_reload" }) });
     if (!items.length) {
@@ -2629,6 +2629,11 @@
       if (h) { h.innerHTML = historyItems(); bindItems(h); updateHistoryCount(); } else renderPanel();
     },
     omni: (list) => { D.omni = list; if (sug.open && !sug.sel) refreshSug(); },
+    picPng: (d) => {
+      const im = new Image(), no = () => post({ cmd: "pic_png", d: "" }); im.onerror = no;
+      im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
+      im.src = d;
+    },
     sugPick, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },

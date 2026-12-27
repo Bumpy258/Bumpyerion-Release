@@ -670,9 +670,10 @@ const TAB_SCRIPT: &str = r#"
     e.preventDefault();
     send({ k: 'ctx', x: e.clientX, y: e.clientY, link: a ? a.href : '', img: im ? im.currentSrc || im.src : '', sel: String(window.getSelection() || '').trim().slice(0, 2000) });
   });
-  window.__ferPic = function (url) {
+  window.__ferPic = function (url, copy) {
     // With the page's own login first. If the page may not read it, the app gets it.
     fetch(url).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) {
+      if (copy) { var f = new FileReader(); f.onload = function () { send({ k: 'pic_data', d: f.result }); }; f.readAsDataURL(b); return; }
       var a = document.createElement('a'), n = '';
       try { n = decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch (e) {}
       if (!/\.[a-z0-9]{2,5}$/i.test(n)) n = (n || 'picture').slice(0, 60) + '.' + ((b.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/[^a-z0-9].*$/, ''));
@@ -1009,6 +1010,8 @@ enum UserEvent {
     Wishlist(Option<Vec<(u32, String)>>),
     /// "Save picture" is done.
     PicSaved(Option<PathBuf>),
+    /// A picture to copy. Empty: the site didn't give it.
+    PicData(Vec<u8>),
     /// Windows Hello answered.
     Hello(hello::Reply),
     /// Windows: a box inside a page did not load ("refused" or "down").
@@ -1488,6 +1491,8 @@ struct App {
     /// The page the right-click menu belongs to, and the picture it may save.
     ctx_page: u32,
     pic_want: Option<(u32, String)>,
+    /// The picture asked for is to be copied, not saved.
+    pic_copy: bool,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
     /// Another app is in front (Windows).
@@ -3697,6 +3702,17 @@ impl App {
     }
 
     /// Get a picture the page itself may not read.
+    /// The toolbar can read every kind of picture (JPEG, WebP, ...) and gives a PNG back as `pic_png`.
+    fn pic_to_png(&mut self, b: &[u8]) {
+        if b.is_empty() || b.len() > 25_000_000 {
+            self.set_status(if b.is_empty() { "This site didn't give the image. Shift+right-click shows the usual menu, try it there" } else { "This image is too big to copy" });
+            self.push_state();
+            return;
+        }
+        let kind = if b.trim_ascii_start().starts_with(b"<") { "svg+xml" } else { "png" };
+        let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.picPng('data:image/{kind};base64,{}')", store::b64_encode(b)));
+    }
+
     fn save_picture(&mut self, url: &str) {
         let dir = store::download_folder(&self.settings.download_dir);
         let mut name = store::filename_from_url(url);
@@ -5504,7 +5520,24 @@ impl App {
         if k == "pic" {
             // Only right after "Save picture" was chosen for this page.
             if let Some(u) = msg["url"].as_str().filter(|u| self.pic_want.take().is_some_and(|(p, w)| p == id && w == **u) && store::host_of(u).is_some()) {
-                self.save_picture(u);
+                if self.pic_copy {
+                    let (u, ev) = (u.to_string(), self.events.clone());
+                    std::thread::spawn(move || {
+                        let f = std::env::temp_dir().join(format!("bumpyerion-pic-{}-{}", std::process::id(), store::now_secs()));
+                        let b = curl_file(&u, &f).then(|| std::fs::read(&f).ok()).flatten().unwrap_or_default();
+                        let _ = std::fs::remove_file(&f);
+                        let _ = ev.send_event(UserEvent::PicData(b));
+                    });
+                } else {
+                    self.save_picture(u);
+                }
+            }
+            return;
+        }
+        if k == "pic_data" {
+            // The page read the picture itself, for "Copy image".
+            if let Some(b) = msg["d"].as_str().filter(|_| self.pic_copy && self.pic_want.take().is_some_and(|w| w.0 == id)).and_then(|d| store::b64_decode(d.split_once(";base64,")?.1)) {
+                self.pic_to_png(&b);
             }
             return;
         }
@@ -6592,8 +6625,15 @@ impl App {
             "ctx_pic" => {
                 if let Some(u) = msg["url"].as_str() {
                     self.pic_want = Some((self.ctx_page, u.to_string()));
-                    self.run_in_page(self.ctx_page, &format!("window.__ferPic && window.__ferPic({})", Value::from(u)));
+                    self.pic_copy = msg["copy"] == true;
+                    self.run_in_page(self.ctx_page, &format!("window.__ferPic && window.__ferPic({}, {})", Value::from(u), self.pic_copy));
                 }
+            }
+            "pic_png" => {
+                // The toolbar turned the picture into a PNG: any kind can be copied that way.
+                let png = msg["d"].as_str().and_then(|d| d.strip_prefix("data:image/png;base64,")).and_then(store::b64_decode).filter(|b| b.starts_with(&[0x89, b'P', b'N', b'G']));
+                self.set_status(if png.is_some_and(|b| copy_picture(b)) { "Image copied" } else { "This image can't be copied" });
+                self.push_state();
             }
             "search_tab" => {
                 if let Some(q) = msg["q"].as_str() {
@@ -7799,6 +7839,45 @@ fn copy_text(t: &str) {
     });
 }
 
+/// Put a PNG on the clipboard as a picture.
+#[cfg(windows)]
+fn copy_picture(png: Vec<u8>) -> bool {
+    use windows::ApplicationModel::DataTransfer::{Clipboard, DataPackage};
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference};
+    let put = || -> windows_core::Result<()> {
+        let s = InMemoryRandomAccessStream::new()?;
+        let w = DataWriter::CreateDataWriter(&s)?;
+        w.WriteBytes(&png)?;
+        w.StoreAsync()?.join()?;
+        w.DetachStream()?;
+        s.Seek(0)?;
+        let d = DataPackage::new()?;
+        d.SetBitmap(&RandomAccessStreamReference::CreateFromStream(&s)?)?;
+        Clipboard::SetContent(&d)?;
+        Clipboard::Flush() // it stays after Bumpyerion closes
+    };
+    put().is_ok()
+}
+
+#[cfg(target_os = "linux")]
+fn copy_picture(png: Vec<u8>) -> bool {
+    let l = gtk::gdk_pixbuf::PixbufLoader::new();
+    use gtk::gdk_pixbuf::prelude::PixbufLoaderExt;
+    if l.write(&png).is_err() || l.close().is_err() {
+        return false;
+    }
+    let Some(p) = l.pixbuf() else { return false };
+    let c = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    c.set_image(&p);
+    c.store();
+    true
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn copy_picture(_png: Vec<u8>) -> bool {
+    false
+}
+
 #[cfg(target_os = "linux")]
 fn copy_text(t: &str) {
     let c = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
@@ -8595,6 +8674,7 @@ fn main() -> wry::Result<()> {
         wish_busy: false,
         ctx_page: 0,
         pic_want: None,
+        pic_copy: false,
         corner_token: vault::random_token(),
         away: false,
         hold: false,
@@ -9133,6 +9213,7 @@ fn main() -> wry::Result<()> {
                     }
                     app.games = list;
                 }
+                UserEvent::PicData(b) => app.pic_to_png(&b),
                 UserEvent::PicSaved(p) => {
                     app.set_status(p.map_or("This site didn't give the picture. Shift+right-click shows the usual menu, try it there".into(), |p| format!("Saved {}", p.display())));
                     app.push_state();

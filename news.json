@@ -3,6 +3,7 @@
     ["better", "🔄", "New versions come much sooner", "Bumpyerion looks every 10 minutes instead of every 4 hours, and tells you clearly when one is ready. You choose how often.", "settings:Updates"],
     ["new", "⏯️", "Music pauses for videos", "A website plays with sound: your music pauses. It stops: your music goes on. The switch is in the music box."],
     ["new", "📏", "Sidebar size", "Seven sizes, like the top bar.", "settings:Look"],
+    ["new", "📋", "Copy image", "Right-click a picture to copy it, then paste it in Discord or anywhere else."],
     ["better", "🎮", "One button less", "The start page button is gone from the sidebar. The logo at the top still takes you there."]
   ] },
   { "v": "0.2.0.41", "date": "December 26, 2026", "items": [

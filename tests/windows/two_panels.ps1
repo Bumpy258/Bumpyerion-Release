@@ -16,7 +16,14 @@ Start-Sleep 20
 $h = [W]::Windows($p.Id)[0]
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/pics" -Wait; Start-Sleep 5
 # Pictures, one of the page's own site and one of another; then a word.
-foreach ($y in 254, 394) { [W]::Right($h, 140, $y); Start-Sleep 2; [W]::Click($h, 210, $y + 18); Start-Sleep 4 }
+Add-Type -AssemblyName System.Windows.Forms
+$copied = @()
+foreach ($y in 254, 394) {
+  [System.Windows.Forms.Clipboard]::Clear(); [W]::Right($h, 140, $y); Start-Sleep 2; [W]::Click($h, 210, $y + 18); Start-Sleep 4
+  $i = [System.Windows.Forms.Clipboard]::GetImage(); $copied += $(if ($i) { "$($i.Width)x$($i.Height)" } else { "none" })
+  [W]::Right($h, 140, $y); Start-Sleep 2; [W]::Click($h, 210, $y + 44); Start-Sleep 4
+}
+"Copied images: $($copied -join ', ')"
 $pics = (Test-Path "$env:USERPROFILE\Downloads\pic.png") -and (Test-Path "$env:USERPROFILE\Downloads\other.png")
 [W]::Click($h, 120, 160); [W]::Click($h, 120, 160); Start-Sleep 1; [W]::Right($h, 120, 160); Start-Sleep 2; [W]::Click($h, 190, 178); Start-Sleep 2; $word = Get-Clipboard
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/junk" -Wait; Start-Sleep 5
@@ -30,4 +37,5 @@ Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 "Right-click: pictures saved: $pics, word '$word', link '$link'. Panels: up $up, down $down, page $page, after closing the first: $left"
 if (-not $alive) { throw "Bumpyerion stopped" }
 if ($up -ne "0a64c8" -or $down -ne "0a9632" -or $left -ne "0a9632") { $menu; throw "Two panels did not work" }
+if ($copied -contains "none") { throw "Copy image did not work: $copied" }
 if (-not $pics -or $word.Trim() -ne "Selectme" -or $link -notlike "http://localhost:8098/real*") { throw "The right-click menu did not work" }
