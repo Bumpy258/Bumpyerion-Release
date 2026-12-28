@@ -2377,7 +2377,13 @@ impl App {
         let side = self.side.as_ref().map(|s| &s.view);
         let before = self.leaving.as_ref().map(|s| &s.view);
         let low = self.low.as_ref().map(|s| &s.view);
-        for v in [side, before, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.pops[0].view.as_ref(), self.pops[1].view.as_ref()].into_iter().flatten() {
+        // The next panel goes straight behind the one before it: raised first, it would show for a moment.
+        if let (Some(s), Some(b)) = (side, before) {
+            raise(b);
+            raise_under(s, Some(b));
+        }
+        let side = side.filter(|_| before.is_none());
+        for v in [side, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.pops[0].view.as_ref(), self.pops[1].view.as_ref()].into_iter().flatten() {
             raise(v);
         }
         if let Some(v) = self.cinema_view() {
@@ -8402,31 +8408,52 @@ fn copy_text(_t: &str) {}
 /// Move a webview in front of the others in the window, without giving it the keyboard.
 #[cfg(windows)]
 fn raise(v: &WebView) {
+    raise_under(v, None);
+}
+
+/// Right behind `top`. None: in front of all.
+#[cfg(windows)]
+fn raise_under(v: &WebView, top: Option<&WebView>) {
     use wry::WebViewExtWindows;
     #[link(name = "user32")]
     extern "system" {
         fn SetWindowPos(h: isize, after: isize, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
     }
-    let mut h = Default::default();
+    let (mut h, mut after) = (Default::default(), Default::default());
     unsafe {
+        if let Some(t) = top {
+            let _ = t.controller().ParentWindow(&mut after);
+        }
         if v.controller().ParentWindow(&mut h).is_ok() {
-            // HWND_TOP; keep size and place, don't activate.
-            SetWindowPos(h.0 as isize, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            // 0 is HWND_TOP; keep size and place, don't activate.
+            SetWindowPos(h.0 as isize, after.0 as isize, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
         }
     }
 }
 
 #[cfg(target_os = "linux")]
 fn raise(v: &WebView) {
+    raise_under(v, None);
+}
+
+#[cfg(target_os = "linux")]
+fn raise_under(v: &WebView, top: Option<&WebView>) {
     use gtk::prelude::*;
     use wry::WebViewExtUnix;
-    if let Some(w) = v.webview().toplevel().and_then(|t| t.window()) {
-        w.raise();
+    let win = |v: &WebView| v.webview().toplevel().and_then(|t| t.window());
+    if let Some(w) = win(v) {
+        match top.and_then(win) {
+            Some(t) => w.restack(Some(&t), false),
+            None => w.raise(),
+        }
     }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn raise(_v: &WebView) {}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn raise_under(_v: &WebView, _top: Option<&WebView>) {}
 
 /// Linux: give keyboard focus to one of the child webviews. Each webview is its own X11 child window,
 /// and nothing moves the X input focus into it when you click, so typing would go nowhere.
