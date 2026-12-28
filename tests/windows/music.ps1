@@ -32,6 +32,8 @@ if ($yes) {
   foreach ($y in 180, 190, 170, 200) { [W]::Click($h, 347, $y); Start-Sleep 3; if ((Ev) -match "song-pause") { break } }
   Check ((Ev) -match "song-pause") "a song in another app is paused from the box ($(Ev))"
   "Pause button at $y"; Shot "music-2"; [W]::Click($h, 347, $y); Start-Sleep 3; Check (([regex]::Matches((Ev), "song-play")).Count -ge 1 -and [int](Invoke-RestMethod "http://127.0.0.1:8098/hits")."/song-play" -ge 2) "and plays again"
+  # Tried with an app that has another name than its program: then only one other program may play.
+  if ($env:FERROX_KEPT -eq "noname") { Stop-Process $play -Force; Start-Sleep 3 }
   # A website with sound: the other app pauses, and goes on afterwards.
   [W]::Click($h, 600, 620); Start-Sleep 1; Start-Process $exe -ArgumentList "http://127.0.0.1:8098/noise" -Wait; Start-Sleep 6
   function Hit($k) { [int](Invoke-RestMethod "http://127.0.0.1:8098/hits").$k }

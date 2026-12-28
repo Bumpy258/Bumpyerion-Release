@@ -33,7 +33,7 @@ foreach ($pin in "false", "true") {
     $t = @($lines | ForEach-Object { if ($_ -match " (\d+):new\s*$") { [int]$Matches[1] } } | Where-Object { $_ -gt 0 })
     if ($t.Count -gt 1 -and ($t | Measure-Object -Maximum).Maximum - ($t | Measure-Object -Minimum).Minimum -gt 60) { $script:bad += "$what in pieces, pinned $pin" }
   }
-  foreach ($n in 1, 2) { Film "to One" 158; Film "to Second" 196; Film "to Heavy" 234; Film "close" 234; Film "open Heavy" 234; Film "close" 234; Film "open One" 158; Film "to Heavy" 234 }
+  foreach ($n in 1..4) { Film "to One" 158; Film "to Second" 196; Film "to Heavy" 234; Film "close" 234; Film "open Heavy" 234; Film "close" 234; Film "open One" 158; Film "to Heavy" 234 }
   Film "to One" 158; Start-Sleep 25; Film "to Heavy after a rest" 234; Film "close" 234; Start-Sleep 25; Film "open Heavy after a rest" 234
   # Closed panels go on. Sleep stops them, a click wakes them up.
   function Alive { $a = [int](Invoke-RestMethod "$u/hits")."/alive-panel2"; Start-Sleep 5; [int](Invoke-RestMethod "$u/hits")."/alive-panel2" - $a }
