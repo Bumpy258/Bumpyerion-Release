@@ -55,6 +55,7 @@
     scrollbar-width: none; max-height: 100%; min-height: 0; flex: 0 1 auto; }
   #sites::-webkit-scrollbar { display: none; }
   .sbtn .ltr { font-weight: 800; font-size: 14px; color: var(--fg); }
+  .sbtn.asleep > * { filter: grayscale(.9); opacity: .45; }
   .sbtn.kept::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2px; border-radius: 50%; background: var(--accent2); }
   .sbtn.unread::before { content: attr(data-n); position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px;
     border-radius: 7px; background: var(--accent); color: var(--on); font-size: 9px; font-weight: 800; line-height: 14px; text-align: center; z-index: 2; }
@@ -557,7 +558,8 @@
     const sites = (S.settings && S.settings.sidebar_sites) || [];
     const side = S.side || null, low = S.low || null;
     const kept = {}; (S.kept || []).forEach(k => kept[k.site] = k.unread || 0);
-    const key = JSON.stringify([sites, side && side.site, side && side.unread, low, kept]);
+    const slept = S.slept || [], naps = (S.settings && S.settings.nap_sites) || [];
+    const key = JSON.stringify([sites, side && side.site, side && side.unread, low, kept, slept, naps]);
     if (key === lastSites) return;
     lastSites = key;
     const el = $("#sites"); el.innerHTML = "";
@@ -566,7 +568,8 @@
       b.className = "sbtn" + ((side && side.site === site.url) || (low && low.site === site.url) ? " on" : "");
       b.title = site.name;
       let n = (side && side.site === site.url) ? side.unread : low && low.site === site.url ? low.unread : 0;
-      if (kept[site.url] !== undefined) { b.classList.add("kept"); b.title = site.name + " (kept loaded)"; n = n || kept[site.url]; }
+      if (kept[site.url] !== undefined) { b.classList.add("kept"); b.title = site.name + " (awake)"; n = n || kept[site.url]; }
+      else if (slept.includes(site.url)) { b.classList.add("asleep"); b.title = site.name + " (asleep, click to wake it up)"; }
       if (n > 0) { b.classList.add("unread"); b.dataset.n = n > 99 ? "99+" : n; }
       siteIcon(b, site); b.dataset.i = sites.indexOf(site);
       b.onpointerdown = (e) => startDrag(e, b, {
@@ -582,7 +585,10 @@
       b.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); siteAction(site, e); } };
       b.oncontextmenu = (e) => {
         e.preventDefault(); const open = (low, extra) => () => post({ cmd: "side_toggle", url: site.url, name: site.name, low, ...extra }), here = [S.side, S.low].some(x => x && x.site === site.url);
-        ctxOpen([{ l: here ? "Close this panel" : "Open in the side panel", i: "win", run: open(false) }, ...(S.side && !here ? [{ l: "Open under " + (S.side.name || "the other panel"), i: "plus", run: open(true) }] : []), { l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: site.url }) }, { sep: 1 }, { l: "Change sidebar sites", i: "gear", run: () => { if (panel !== "sites") togglePanel("sites"); } }], 50, e.clientY - 6);
+        ctxOpen([{ l: here ? "Close this panel" : "Open in the side panel", i: "win", run: open(false) }, ...(S.side && !here ? [{ l: "Open under " + (S.side.name || "the other panel"), i: "plus", run: open(true) }] : []), { l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: site.url }) }, { sep: 1 },
+          ...(here || kept[site.url] !== undefined ? [{ l: "Sleep", i: "moon", run: () => post({ cmd: "side_sleep", url: site.url }) }] : []),
+          ...(S.side || S.low || (S.kept || []).length ? [{ l: "Sleep all panels", i: "moon", run: () => post({ cmd: "side_unload_all" }) }] : []),
+          ...(S.settings.awake_panels === false ? [] : [{ l: "Sleep when I close it", i: naps.includes(site.url) ? "check" : "", run: () => post({ cmd: "side_nap", url: site.url }) }]), { sep: 1 }, { l: "Change sidebar sites", i: "gear", run: () => { if (panel !== "sites") togglePanel("sites"); } }], 50, e.clientY - 6);
       };
       el.appendChild(b);
     });
@@ -1192,7 +1198,7 @@
           <div class="meter"><i style="width:${Math.min(100, st.cpu_pct ?? 0)}%"></i></div>
           <div class="row"><small>Tabs awake</small><small>${S.awake} / ${S.tabs.length}</small></div>
           ${S.started_ms ? `<div class="row"><small>Last start</small><small>${(S.started_ms / 1000).toFixed(1)} seconds</small></div>` : ""}
-          ${(S.kept || []).length ? `<div class="row"><small>Side panels kept loaded: ${S.kept.length}</small><button class="act" id="keepclear">Unload</button></div>` : ""}
+          ${(S.kept || []).length ? `<div class="row"><small>Side panels awake: ${S.kept.length}</small><button class="act" id="keepclear">Sleep all</button></div>` : ""}
         </div>
         ${S.tabs.some(t => t.mem) ? `<div class="card"><h3>Heaviest tabs</h3>${S.tabs.filter(t => t.mem).sort((a, b) => b.mem - a.mem).slice(0, 6).map(t =>
           `<div class="row"><span class="n" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px">${esc(t.title)}</span><span><b>${t.mem} MB</b> ${t.active || t.private || t.audible ? "" : `<button class="act" data-sleep="${t.id}">Sleep</button>`}</span></div>`).join("")}
@@ -1685,6 +1691,9 @@
         <div class="card"><h3>Sidebar and video</h3>
           <div class="row"><span>Sidebar icons open in (default)</span>
             <select id="sbopen">${opt("panel", se.sidebar_open || "panel", "Side panel")}${opt("tab", se.sidebar_open, "Current tab")}${opt("newtab", se.sidebar_open, "New tab")}</select></div>
+          <div class="row"><span>Side panels stay awake when closed</span>${flagSw("awake_panels")}</div>
+          <small class="dim">Chats stay connected and sound goes on. Right-click an icon to put its panel to sleep. Awake panels use memory.</small>
+          ${flag("awake_panels") ? `<div class="row"><span>Keep the last 3 ready to show</span>${flagSw("warm_panels")}</div>` : ""}
           <div class="row"><span>Bumpyerion's right-click menu in pages</span>${flagSw("own_ctx")}</div>
           <small class="dim">Text boxes keep the usual menu, so you can fix spelling there. Hold Shift for the usual menu anywhere. For tabs opened after a change.</small>
           <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>

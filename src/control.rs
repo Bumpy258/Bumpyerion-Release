@@ -396,10 +396,12 @@ pub struct Settings {
     pub break_min: u64,
     /// Also show the individual toolbar icons next to the Menu button.
     pub toolbar_icons: bool,
-    /// Keep side panels loaded (hidden) after closing them.
-    pub side_keep: bool,
-    /// Side-panel sites that stay loaded after closing (the memory button on the panel).
-    pub keep_sites: Vec<String>,
+    /// Side panels go on after closing, until they are put to sleep.
+    pub awake_panels: bool,
+    /// The last few of them stay drawn, ready to show.
+    pub warm_panels: bool,
+    /// Side panels that sleep when they are closed.
+    pub nap_sites: Vec<String>,
     /// Side panels that were muted with their speaker button.
     pub muted_panels: Vec<String>,
     /// PiP window opacity, 0.3 to 1.0.
@@ -531,8 +533,9 @@ impl Default for Settings {
             group_names: Vec::new(),
             break_min: 0,
             toolbar_icons: false,
-            side_keep: false,
-            keep_sites: Vec::new(),
+            awake_panels: true,
+            warm_panels: true,
+            nap_sites: Vec::new(),
             muted_panels: Vec::new(),
             pip_opacity: 1.0,
             pip_place: None,
@@ -605,10 +608,6 @@ impl Settings {
         if s.panel_locked {
             s.panel_pinned = true;
             s.panel_locked = false;
-        }
-        // Older builds had one switch for every side panel.
-        if std::mem::take(&mut s.side_keep) {
-            s.keep_sites = s.sidebar_sites.iter().map(|x| x.url.clone()).collect();
         }
         s.look = s.look.map(Look::clean);
         s.my_themes = clean_themes(s.my_themes);
@@ -825,7 +824,7 @@ mod tests {
         assert!(s.awake_sites.is_empty() && s.appearance == "dark" && s.corner_bg.is_empty());
         assert_eq!(clean_hosts(vec!["WWW.YouTube.com".into(), "bad host".into(), "youtube.com".into(), "a/b".into()]), vec!["youtube.com".to_string()]);
         assert!(valid_color("#a0Ff12") && !valid_color("red") && !valid_color("#12345") && !valid_color("#12345g"));
-        assert!(!s.side_keep && s.pip_place.is_none() && s.pip_opacity == 1.0);
+        assert!(s.awake_panels && s.pip_place.is_none() && s.pip_opacity == 1.0);
         assert!(valid_combo("ctrl+shift+k") && valid_combo("alt+f5") && valid_combo("f9") && valid_combo("ctrl+1"));
         assert!(!valid_combo("k") && !valid_combo("shift+ctrl+k") && !valid_combo("ctrl+") && !valid_combo("ctrl+kk") && !valid_combo("ctrl+f13"));
         let ks = clean_keys(vec![

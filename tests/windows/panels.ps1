@@ -4,6 +4,17 @@ $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null
 . "$PSScriptRoot\window.ps1"; . "$PSScriptRoot\swap.ps1"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Press($name) {
+  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
+  foreach ($try in 1..16) {
+    foreach ($e in [System.Windows.Automation.AutomationElement]::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) {
+      try { $r = $e.Current.BoundingRectangle; if ($r.Width -gt 0) { $o = New-Object W+R; [W]::GetWindowRect($h, [ref]$o) | Out-Null; $q = New-Object W+P; [W]::ClientToScreen($h, [ref]$q) | Out-Null; [W]::Click($h, $r.X + $r.Width / 2 - $q.X, $r.Y + $r.Height / 2 - $q.Y); return $true } } catch { }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  $false
+}
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru; Start-Sleep 3
 $bad = @(); $u = "http://127.0.0.1:8098"
 foreach ($pin in "false", "true") {
@@ -24,6 +35,11 @@ foreach ($pin in "false", "true") {
   }
   foreach ($n in 1, 2) { Film "to One" 158; Film "to Second" 196; Film "to Heavy" 234; Film "close" 234; Film "open Heavy" 234; Film "close" 234; Film "open One" 158; Film "to Heavy" 234 }
   Film "to One" 158; Start-Sleep 25; Film "to Heavy after a rest" 234; Film "close" 234; Start-Sleep 25; Film "open Heavy after a rest" 234
+  # Closed panels go on. Sleep stops them, a click wakes them up.
+  function Alive { $a = [int](Invoke-RestMethod "$u/hits")."/alive-panel2"; Start-Sleep 5; [int](Invoke-RestMethod "$u/hits")."/alive-panel2" - $a }
+  $a = Alive; [W]::Right($h, 22, 196); Start-Sleep 2; $ok = Press "Sleep"; Start-Sleep 3; $b = Alive; [W]::Click($h, 22, 196); Start-Sleep 5; $c = Alive
+  "  heartbeats of a closed panel in 5 seconds: $a, asleep ($ok): $b, awake again: $c"
+  if ($a -lt 2 -or $b -ne 0 -or $c -lt 2) { $bad += "sleep, pinned $pin" }
   if ($p.HasExited) { throw "Bumpyerion stopped" }
   Stop-Process $p -Force; Start-Sleep 3
 }

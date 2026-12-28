@@ -104,10 +104,10 @@ html,body{margin:0;height:100%;background:var(--bg2,#14141c);color:var(--fg,#e8e
 button{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--dim,#8a8aa0);cursor:pointer;font-size:14px}
 button:hover{background:var(--bg3,#1c1c27);color:var(--fg,#e8e8f0)}
 button.on{color:var(--accent,#ff2d55)}
-#keep{filter:grayscale(1);opacity:.55}#keep.on{filter:none;opacity:1;background:var(--bg3,#1c1c27)}
+#sleep{filter:grayscale(.6)}#sleep:hover{filter:none}
 </style><div id="h"><span id="lk"></span><span id="nm"></span>
 <button id="mute"></button>
-<button id="keep">&#129504;</button>
+<button id="sleep" title="Sleep: this panel stops completely, no sound and no memory. Click its icon to wake it up.">&#127769;</button>
 <button id="pin" title="Pin: dock the panel, shrink the page and keep it open">&#128204;</button>
 <button id="reload" title="Reload">&#10227;</button>
 <button id="tab" title="Open in the current tab">&#8689;</button>
@@ -120,14 +120,11 @@ button.on{color:var(--accent,#ff2d55)}
     var v = String(D.vars[k]);
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
   });
-  ['mute', 'keep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
+  ['mute', 'sleep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
   window.__set = function (s) {
     document.getElementById('nm').textContent = String(s.name || '');
     document.getElementById('lk').textContent = s.lock ? '\uD83D\uDD12' : '\u26A0';
     var mu = document.getElementById('mute'); mu.textContent = s.muted ? '\uD83D\uDD07' : '\uD83D\uDD0A'; mu.title = s.muted ? 'Muted. Click for sound.' : 'Mute this panel';
-    var kp = document.getElementById('keep');
-    kp.classList.toggle('on', !!s.keep);
-    kp.title = s.keep ? 'Stays loaded after closing: chats stay connected and sound keeps playing, but it uses memory. Click to unload it on close.' : 'Unloads when closed, to save memory. Click to keep it loaded in the background.';
     document.getElementById('pin').classList.toggle('on', !!s.pinned);
     document.getElementById('pin').title = s.pinned ? 'Pinned: docked, the page makes room and the panel stays open. Click to unpin.' : 'Unpinned: floats over the page and closes when you click elsewhere. Click to pin.';
   };
@@ -986,6 +983,8 @@ fn is_side(id: u32) -> bool {
 /// Shortcuts that also work while typing in a side panel. The others are about the page beside it.
 const SIDE_KEYS: [&str; 13] = ["newtab", "new_window", "private_tab", "close", "reopen", "next_tab", "prev_tab", "focus_url", "history", "downloads", "palette", "tab_search", "lock_app"];
 const SIDE_HEAD_H: f64 = 36.0;
+/// So many closed panels stay drawn, ready to show.
+const WARM: usize = 3;
 /// Gap between the two halves of a split view.
 const SPLIT_GAP: f64 = 4.0;
 
@@ -1524,6 +1523,10 @@ struct App {
     upd_fail: Option<Instant>,
     /// Pausing music for videos, and if the mini player makes sound.
     auto: music::Auto,
+    /// Panels that sleep: their site, and the page they were on.
+    slept: HashMap<String, String>,
+    /// The colour behind each panel's page.
+    backs: HashMap<String, (u8, u8, u8, u8)>,
     /// Pages that show "Not secure", by tab.
     bad: HashMap<u32, tls::Bad>,
     /// When the version without security of a site was tried.
@@ -1817,7 +1820,6 @@ struct SideState {
     view: WebView,
     id: u32,
     title: String,
-    hidden_at: Instant,
     /// The sidebar entry's URL, used to highlight its icon and to toggle it closed.
     site: String,
     name: String,
@@ -2187,8 +2189,14 @@ impl App {
         if self.settings.show_sidebar { control::side_width(self.settings.side_size) } else { 0.0 }
     }
 
+    /// The upper panel, or the one before it, is on the screen.
+    fn panel_seen(&self) -> bool {
+        self.leaving.is_some() || self.side.is_some() && self.side_in
+    }
+
     fn side_panel_w(&self) -> f64 {
-        if self.side.is_some() || self.low.is_some() { self.settings.side_panel_w as f64 } else { 0.0 }
+        // Not before there is something to show.
+        if self.panel_seen() || self.low.is_some() { self.settings.side_panel_w as f64 } else { 0.0 }
     }
 
     /// The whole page area (x, y, width, height) in logical pixels.
@@ -2366,7 +2374,9 @@ impl App {
     }
 
     fn head_rect(&self) -> Rect {
-        Self::mk_rect(self.side_w(), self.side_part(self.flipped).0, self.settings.side_panel_w as f64, SIDE_HEAD_H)
+        // The bar stays for the next panel, outside the window.
+        let x = if self.panel_seen() { self.side_w() } else { -5000.0 };
+        Self::mk_rect(x, self.side_part(self.flipped).0, self.settings.side_panel_w as f64, SIDE_HEAD_H)
     }
 
     /// The colour of Bumpyerion's own panels, so they don't flash white before they are drawn.
@@ -2397,12 +2407,12 @@ impl App {
     }
 
     fn push_head(&self) {
-        if let (Some(h), Some(s)) = (&self.head_view, &self.side) {
+        // The name of the one you see: the next panel may still be on its way.
+        if let (Some(h), Some(s)) = (&self.head_view, self.leaving.as_ref().or(self.side.as_ref())) {
             let body = serde_json::json!({
                 "name": if s.name.is_empty() { s.site.clone() } else { s.name.clone() },
                 "lock": s.url.starts_with("https:"),
                 "pinned": self.settings.side_docked,
-                "keep": self.settings.keep_sites.contains(&s.site),
                 "muted": self.settings.muted_panels.contains(&s.site)
             });
             let _ = h.evaluate_script(&format!("window.__set && window.__set({body})"));
@@ -2412,20 +2422,10 @@ impl App {
     fn on_head_msg(&mut self, raw: &str) {
         let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
         let cmd = match m["a"].as_str() {
-            Some("keep") => {
-                let Some((site, name)) = self.side.as_ref().map(|s| (s.site.clone(), s.name.clone())) else { return };
-                let list = &mut self.settings.keep_sites;
-                let on = !list.contains(&site);
-                list.retain(|x| *x != site);
-                if on {
-                    list.push(site);
-                    let extra = list.len().saturating_sub(50);
-                    list.drain(..extra);
+            Some("sleep") => {
+                if let Some(u) = self.side.as_ref().map(|s| s.site.clone()) {
+                    self.on_ipc(&serde_json::json!({ "cmd": "side_sleep", "url": u }).to_string());
                 }
-                self.settings.save();
-                self.set_status(if on { format!("{name} stays loaded after closing (uses memory)") } else { format!("{name} unloads when you close it") });
-                self.push_head();
-                self.push_state();
                 return;
             }
             Some("mute") => {
@@ -3120,7 +3120,9 @@ impl App {
                 save_memory(&s.view, low);
             }
         }
-        for k in self.kept.iter_mut() {
+        // The last ones stay drawn: that needs their memory.
+        let cold = if self.settings.warm_panels { self.kept.len().saturating_sub(WARM) } else { self.kept.len() };
+        for k in self.kept[..cold].iter_mut() {
             if let Some(low) = k.rest.tick(true) {
                 save_memory(&k.view, low);
             }
@@ -4782,6 +4784,10 @@ impl App {
         if self.side.is_none() && self.low.is_some() {
             self.side = self.low.take();
             self.head_view = self.low_head.take();
+            self.side_in = true;
+        }
+        if self.low.is_none() {
+            self.low_head = None;
         }
     }
 
@@ -4820,8 +4826,13 @@ impl App {
     /// Windows would throw its picture away again and show an empty white page.
     fn side_drawn(&mut self) {
         if !std::mem::replace(&mut self.side_in, true) {
-            self.relayout();
+            // The panel first, then the page makes room: no gap in between.
+            if let Some(s) = &self.side {
+                let _ = s.view.set_bounds(self.side_rect());
+            }
             self.restack();
+            self.push_head();
+            self.relayout();
             self.side_left();
         }
     }
@@ -4833,31 +4844,75 @@ impl App {
                 let _ = s.view.set_bounds(self.side_rect());
             }
             self.restack();
+            self.push_head();
             self.put_away(sp);
         }
     }
 
     fn close_one(&mut self) {
-        self.head_view = None;
         if let Some(sp) = self.side.take() {
+            self.relayout(); // the page takes the room first, then the panel goes: no gap in between
             self.put_away(sp);
         }
     }
 
-    fn put_away(&mut self, mut sp: SideState) {
-        {
-            if self.settings.keep_sites.contains(&sp.site) {
-                let _ = sp.view.set_visible(false);
-                sp.hidden_at = Instant::now();
-                self.kept.retain(|k| k.site != sp.site);
-                self.kept.push(sp);
-                if self.kept.len() > 8 {
-                    self.kept.remove(0);
-                }
-            } else {
-                self.park(sp.id, Some(sp.view));
-            }
+    /// Does this panel go on when it is closed?
+    fn stays_awake(&self, site: &str) -> bool {
+        self.settings.awake_panels && !self.settings.nap_sites.iter().any(|x| x == site)
+    }
+
+    /// A closed panel stays awake, or goes to sleep.
+    fn put_away(&mut self, sp: SideState) {
+        if !self.stays_awake(&sp.site) {
+            return self.to_sleep(sp);
         }
+        self.kept.retain(|k| k.site != sp.site);
+        if self.warm() {
+            // Outside the window, still drawn: it only has to move back.
+            let mut r = self.side_rect();
+            r.position = LogicalPosition::new(-5000.0, 0.0).into();
+            let _ = sp.view.set_bounds(r);
+            if let Some(old) = self.kept.len().checked_sub(WARM - 1).and_then(|i| self.kept.get(i)) {
+                let _ = old.view.set_visible(false);
+            }
+        } else {
+            let _ = sp.view.set_visible(false);
+        }
+        self.kept.push(sp);
+        if self.kept.len() > 20 {
+            let old = self.kept.remove(0);
+            self.to_sleep(old);
+        }
+    }
+
+    fn warm(&self) -> bool {
+        self.settings.warm_panels && std::env::var("FERROX_KEPT").as_deref() != Ok("0")
+    }
+
+    /// The panel stops completely. Its page is remembered, so it wakes up there.
+    fn to_sleep(&mut self, sp: SideState) {
+        let same = store::host_of(&sp.url).is_some_and(|h| Some(h) == store::host_of(&sp.site));
+        self.slept.insert(sp.site, if same { sp.url } else { String::new() });
+        self.park(sp.id, Some(sp.view));
+    }
+
+    /// Put a panel to sleep in every window, also when it is open. None: all of them.
+    fn side_sleep(&mut self, site: Option<&str>) {
+        let is = |s: &SideState| site.is_none_or(|x| x == s.site);
+        self.each_window(|a| {
+            a.side_left();
+            if a.low.as_ref().is_some_and(is) {
+                a.with_low(|a| a.close_side());
+            }
+            if a.side.as_ref().is_some_and(is) {
+                a.close_side();
+            }
+            while let Some(i) = a.kept.iter().position(is) {
+                let sp = a.kept.remove(i);
+                a.to_sleep(sp);
+            }
+        });
+        self.push_state();
     }
 
     fn side_by_id(&self, id: u32) -> Option<&SideState> {
@@ -4876,8 +4931,21 @@ impl App {
 
     fn open_side(&mut self, name: &str, url: &str) {
         // The panel that is open stays in front until the new one has something to show.
-        self.side_left();
-        self.leaving = self.side.take();
+        if self.side_in {
+            self.side_left();
+            self.leaving = self.side.take();
+        } else if let Some(sp) = self.side.take() {
+            self.put_away(sp); // clicked on before it was there: nobody saw it
+        }
+        if self.leaving.as_ref().is_some_and(|s| s.site == url) {
+            // Back to the one that is still in front.
+            self.side = self.leaving.take();
+            self.side_in = true;
+            self.side_seq += 1;
+            self.relayout();
+            self.push_state();
+            return;
+        }
         self.side_in = self.leaving.is_none();
         let (ev, seq) = (self.events.clone(), self.side_seq + 1);
         let wait = |ms: u64, ev: Events| {
@@ -4902,15 +4970,20 @@ impl App {
             wait(800, ev); // in case the page never answers
             self.rest_pages();
             self.restack(); // pages opened since then are in front of it
-            self.make_head();
+            if self.head_view.is_none() {
+                self.make_head();
+            }
             self.relayout();
             self.push_state();
             return;
         }
         self.side_seq += 1;
         let id = SIDE_BASE + self.side_seq;
-        match self.make_view(id, url, false, self.side_place()) {
+        // Where it was when it went to sleep.
+        let start = self.slept.remove(url).filter(|u| is_real_url(u)).unwrap_or_else(|| url.to_string());
+        match self.make_view(id, &start, false, self.side_place()) {
             Ok(v) => {
+                let _ = v.set_background_color(self.backs.get(url).copied().unwrap_or_else(|| self.own_back()));
                 if self.settings.muted_panels.iter().any(|x| x == url) {
                     mute_view(&v, true);
                 }
@@ -4919,15 +4992,16 @@ impl App {
                     view: v,
                     id,
                     title: String::new(),
-                    hidden_at: Instant::now(),
                     site: url.to_string(),
                     name: name.to_string(),
-                    url: url.to_string(),
+                    url: start,
                     rest: Rest::default(),
                 });
                 wait(1500, ev);
                 self.restack();
-                self.make_head();
+                if self.head_view.is_none() {
+                    self.make_head();
+                }
                 self.relayout();
             }
             Err(_) => {
@@ -5449,6 +5523,7 @@ impl App {
             "kept": self.kept.iter().map(|k| serde_json::json!({
                 "site": k.site, "unread": store::unread_count(&k.title),
             })).collect::<Vec<_>>(),
+            "slept": self.slept.keys().collect::<Vec<_>>(),
             "pending": self.pending.as_ref().map(|p| serde_json::json!({
                 "origin": p.origin, "username": p.username, "update": p.update,
             })),
@@ -5576,6 +5651,8 @@ impl App {
             // While Windows has no picture of a panel, it shows this colour: the page's own, so nothing blinks.
             if let (Some(c), Some(s)) = (msg["c"].as_str().and_then(solid), self.side_by_id(id)) {
                 let _ = s.view.set_background_color(c);
+                let site = s.site.clone();
+                self.backs.insert(site, c);
             }
             if k == "drawn" && self.side.as_ref().is_some_and(|s| s.id == id) {
                 self.side_drawn();
@@ -6185,9 +6262,36 @@ impl App {
                 }
             }
             "side_unload_all" => {
-                self.each_window(|a| a.kept.clear());
-                self.set_status("Unloaded all kept side panels");
+                self.side_sleep(None);
+                self.set_status("All side panels are asleep");
                 self.push_state();
+            }
+            "side_sleep" => {
+                if let Some(u) = msg["url"].as_str() {
+                    self.side_sleep(Some(u));
+                    self.set_status("Asleep: no sound, no memory. Click its icon to wake it up");
+                    self.push_state();
+                }
+            }
+            "side_nap" => {
+                let u = msg["url"].as_str().unwrap_or("").to_string();
+                if self.settings.sidebar_sites.iter().any(|s| s.url == u) {
+                    let list = &mut self.settings.nap_sites;
+                    let on = !list.contains(&u);
+                    list.retain(|x| *x != u);
+                    if on {
+                        list.push(u);
+                        let extra = list.len().saturating_sub(50);
+                        list.drain(..extra);
+                    }
+                    self.settings.save();
+                    self.each_window(|a| while let Some(i) = a.kept.iter().position(|k| !a.stays_awake(&k.site)) {
+                        let sp = a.kept.remove(i);
+                        a.to_sleep(sp);
+                    });
+                    self.set_status(if on { "This panel sleeps when you close it" } else { "This panel stays awake when you close it" });
+                    self.push_state();
+                }
             }
             "exit" => {
                 let _ = self.events.send_event(UserEvent::Quit);
@@ -7290,6 +7394,12 @@ impl App {
                 if let Some(v) = msg["music_fade"].as_bool() {
                     s.music_fade = v;
                 }
+                if let Some(v) = msg["awake_panels"].as_bool() {
+                    s.awake_panels = v;
+                }
+                if let Some(v) = msg["warm_panels"].as_bool() {
+                    s.warm_panels = v;
+                }
                 if let Some(v) = msg["keep_spot"].as_bool() {
                     s.keep_spot = v;
                 }
@@ -7590,11 +7700,6 @@ impl App {
         let idle = self.settings.idle_minutes;
         if idle > 0 {
             let limit = Duration::from_secs(idle * 60);
-            let before = self.kept.len();
-            self.kept.retain(|k| k.hidden_at.elapsed() <= limit);
-            if self.kept.len() != before {
-                changed = true;
-            }
             let stale: Vec<u32> = self
                 .tabs
                 .iter()
@@ -7680,12 +7785,13 @@ impl App {
         if cap > 0 && self.stats.mem_mb > cap && self.limiter_cooldown == 0 {
             let mut freed = false;
             self.each_window(|a| if !freed && !a.kept.is_empty() {
-                a.kept.remove(0);
+                let sp = a.kept.remove(0);
+                a.to_sleep(sp);
                 freed = true;
             });
             if freed {
                 self.limiter_cooldown = 4;
-                self.set_status(format!("RAM limit ({cap} MB) hit - unloaded a kept side panel"));
+                self.set_status(format!("RAM limit ({cap} MB) hit - put a side panel to sleep"));
             } else if { let mut slept = false; self.each_window(|a| slept = slept || a.hibernate_lru()); slept } {
                 self.limiter_cooldown = 4;
                 self.set_status(format!("RAM limit ({cap} MB) hit - put a tab to sleep"));
@@ -9033,6 +9139,8 @@ fn main() -> wry::Result<()> {
         upd_time: 0,
         upd_fail: None,
         auto: Default::default(),
+        slept: HashMap::new(),
+        backs: HashMap::new(),
         bad: HashMap::new(),
         plain_try: HashMap::new(),
         saved_at: Instant::now(),
@@ -9320,7 +9428,9 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Url(id, url) if is_side(id) => {
                     if let Some(s) = app.side_by_id(id) {
-                        let _ = s.view.set_background_color((255, 255, 255, 255)); // another page, another colour
+                        let same = store::host_of(&url).is_some_and(|h| Some(h) == store::host_of(&s.site));
+                        // Another site, another colour.
+                        let _ = s.view.set_background_color(app.backs.get(&s.site).copied().filter(|_| same).unwrap_or((255, 255, 255, 255)));
                     }
                     app.page_moved(id); // before the address changes: the login belongs to the old one
                     if is_real_url(&url) {

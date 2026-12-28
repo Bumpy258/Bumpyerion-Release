@@ -112,7 +112,7 @@ onclick=function(){v.currentTime=40;v.play();scrollTo(0,1500)};setInterval(funct
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/panel", "/panel2"):
             st = "position:fixed;left:20px;width:200px;height:36px;top:"
-            b = ("<title>Panel</title><body style='background:" + ("#0a64c8" if key == "/panel" else "#0a9632") + ";color:#fff'><button style='" + st + "20px' onclick='this.textContent+=1;fetch(\"/pressed\")'>Button</button><a style='" + st + "80px' href='/panel?2'>Same page</a><a target=_blank style='" + st + "140px' href='/chat3'>New tab</a>").encode()
+            b = ("<title>Panel</title><body style='background:" + ("#0a64c8" if key == "/panel" else "#0a9632") + ";color:#fff'><script>setInterval(function(){fetch(\"/alive-" + key[1:] + "\")},1000)</script><button style='" + st + "20px' onclick='this.textContent+=1;fetch(\"/pressed\")'>Button</button><a style='" + st + "80px' href='/panel?2'>Same page</a><a target=_blank style='" + st + "140px' href='/chat3'>New tab</a>").encode()
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/pics", "/pic.png", "/other.png"):
             import base64
