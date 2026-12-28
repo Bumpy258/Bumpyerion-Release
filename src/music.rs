@@ -164,8 +164,10 @@ mod imp {
     struct Slider(ISimpleAudioVolume, f32, f32);
 
     /// The sliders of the app that Windows calls `id`.
-    fn sliders(id: &str) -> Vec<Slider> {
+    /// `known`: apps that run inside a program with another name, once we found out which.
+    fn sliders(id: &str, known: &mut HashMap<String, String>) -> Vec<Slider> {
         let (mut mine, mut loud) = (Vec::new(), Vec::new());
+        let host = known.get(id).cloned();
         let mut look = || -> windows::core::Result<()> {
             unsafe {
                 let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -181,10 +183,10 @@ mod imp {
                         }
                         let at = v.GetMasterVolume()?;
                         let exe = exe_of(pid);
-                        if same_app(id, &exe) {
+                        if same_app(id, &exe) || host.as_ref() == Some(&exe) {
                             mine.push(Slider(v, at, at));
                         } else if c.GetState() == Ok(AudioSessionStateActive) && !exe.eq_ignore_ascii_case("msedgewebview2") {
-                            loud.push(Slider(v, at, at));
+                            loud.push((Slider(v, at, at), exe));
                         }
                     }
                 }
@@ -193,7 +195,12 @@ mod imp {
         };
         let _ = look();
         // An app that runs inside another program: only when there is no doubt.
-        if mine.is_empty() && loud.len() == 1 { loud } else { mine }
+        if mine.is_empty() && loud.len() == 1 {
+            let (s, exe) = loud.remove(0);
+            known.insert(id.to_string(), exe);
+            mine.push(s);
+        }
+        mine
     }
 
     /// The name of the program: "Spotify".
@@ -221,13 +228,23 @@ mod imp {
     }
 
     /// Slowly quieter and then paused, or played and slowly louder. A new wish ends it at once and is given back.
-    fn fade(m: &GlobalSystemMediaTransportControlsSessionManager, id: &str, down: bool, todo: &Receiver<(String, String)>, left: &mut Option<(Vec<Slider>, f32)>) -> Option<(String, String)> {
+    fn fade(m: &GlobalSystemMediaTransportControlsSessionManager, id: &str, down: bool, todo: &Receiver<(String, String)>, left: &mut Option<(Vec<Slider>, f32)>, known: &mut HashMap<String, String>) -> Option<(String, String)> {
         FADING.store(true, Ordering::Relaxed);
-        let (mut list, from) = left.take().unwrap_or_else(|| (sliders(id), if down { 1.0 } else { 0.0 }));
+        let (mut list, from) = left.take().unwrap_or_else(|| (sliders(id, known), if down { 1.0 } else { 0.0 }));
         let (to, ms) = if down { (0.0, 1000.0) } else { (1.0, 2000.0) };
         if !down {
             put(&mut list, from);
             press(m, id, "play");
+            // After a long pause the app has no slider any more: it comes back with the sound. Catch it then.
+            let t = Instant::now();
+            while list.is_empty() && t.elapsed() < Duration::from_secs(4) && !QUIT.load(Ordering::Relaxed) {
+                if let Ok(job) = todo.recv_timeout(Duration::from_millis(5)) {
+                    FADING.store(false, Ordering::Relaxed);
+                    return Some(job);
+                }
+                list = sliders(id, known);
+                put(&mut list, from);
+            }
         }
         let (start, mut job, mut x) = (Instant::now(), None, from);
         while !list.is_empty() && x != to && job.is_none() && !QUIT.load(Ordering::Relaxed) {
@@ -255,6 +272,7 @@ mod imp {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let mut man = None;
             let mut last: Vec<Song> = Vec::new();
+            let mut known = HashMap::new();
             // The cover of the song each app had last: reading it is the slow part.
             let mut covers: HashMap<String, (String, String)> = HashMap::new();
             loop {
@@ -272,7 +290,7 @@ mod imp {
                         let (mut job, mut left) = (job, None);
                         while let Some((id, what)) = job.take() {
                             if what.starts_with("fade_") {
-                                job = fade(m, &id, what == "fade_pause", &todo, &mut left);
+                                job = fade(m, &id, what == "fade_pause", &todo, &mut left, &mut known);
                             } else {
                                 press(m, &id, &what);
                             }

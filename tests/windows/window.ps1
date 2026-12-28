@@ -62,10 +62,11 @@ public class W {
   public static void MoveTo(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); }
   public static void LetGo() { mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   // Visible windows inside h, front to back, as "width x height".
+  // Not those that wait outside the window.
   public static string[] Order(IntPtr h) {
     var l = new List<string>();
     for (IntPtr c = GetWindow(h, 5); c != IntPtr.Zero; c = GetWindow(c, 2)) {
-      R r; GetWindowRect(c, out r); if (IsWindowVisible(c) && r.Rt - r.L > 50) l.Add((r.Rt - r.L) + "x" + (r.B - r.T));
+      R r; GetWindowRect(c, out r); if (IsWindowVisible(c) && r.Rt - r.L > 50 && r.L > -4000) l.Add((r.Rt - r.L) + "x" + (r.B - r.T));
     }
     return l.ToArray();
   }

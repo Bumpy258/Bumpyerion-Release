@@ -234,7 +234,7 @@ Linux differences: runs through X11/XWayland; panels do not close when you switc
 - **Themes** (Menu > Themes): nine themes, eight of them animated, plus the five colours. A theme is a `Look` (8 colours and an animation) in `settings.json`; the list is `THEMES` in `src/ui.html`, and the animations are `FX` in `src/corner.html`.
 - **Theme maker:** four colours and an animation. Share a theme as a `.ferrox-theme.json` file. Files from others are reduced to plain colours and a known animation name.
 - **Animations** (Off, Calm, Full) run on the start page only, at about 30 pictures a second. They pause when the tab is hidden, Bumpyerion is minimised or (Windows) another app is in front, and respect the system's "reduce motion" setting.
-- **Memory button** on side panels: keep that site loaded after closing. Replaces the switch in Settings.
+- **Side panels stay awake** after closing (`awake_panels`). Right-click an icon, or the moon on the panel: Sleep. Replaces the memory button.
 - **Bookmarks bar:** folders open as dropdowns with site icons, icon-only bookmarks, a >> button for what doesn't fit, and the star opens an editor for name and folder.
 
 ## v0.2.0.14 additions
@@ -474,3 +474,11 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - `spot.js`: tells the second of the video and the scroll position every 5 seconds; kept in `session.json` (`at`, `down`), written at most every 30 seconds and at the end. The first video start after a restart is stopped until you click.
 - Fading: `music.js` for sites; for apps `music.rs` moves the app's slider in the Windows volume mixer and always puts it back, also when Bumpyerion closes in the middle.
 - Kept panels: WebView2 can show a panel empty for two frames after a move. `BACK_JS` tells the colour of the page, and the empty panel gets that colour.
+
+## Side panels (v0.2.0.44)
+
+- A closed panel goes to `kept` and runs on. The last 3 (`WARM`) stay drawn outside the window, older ones are hidden. `to_sleep` drops the page and remembers its address in `slept` (until Bumpyerion closes). `nap_sites` sleep when closed. The RAM limit sleeps the oldest first; "sleep after x minutes" is only for tabs.
+- The top bar (`head_view`) is made once and waits outside the window. It shows the name of the panel that is on the screen, not the one on its way.
+- Opening: the next panel draws itself outside, then panel, bar and page change together (`side_drawn`). Closing a pinned panel: the page first draws its new width, then the panel goes (`close_one`, `side_left`).
+- `tests/windows/panels.ps1` films all three parts (`swap.ps1`): each may change once, and together.
+- Music: when an app has no slider at the moment it is told to play, `fade` waits for it. `known` remembers the program of an app that Windows gives another name.

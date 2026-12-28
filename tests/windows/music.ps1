@@ -32,6 +32,8 @@ if ($yes) {
   foreach ($y in 180, 190, 170, 200) { [W]::Click($h, 347, $y); Start-Sleep 3; if ((Ev) -match "song-pause") { break } }
   Check ((Ev) -match "song-pause") "a song in another app is paused from the box ($(Ev))"
   "Pause button at $y"; Shot "music-2"; [W]::Click($h, 347, $y); Start-Sleep 3; Check (([regex]::Matches((Ev), "song-play")).Count -ge 1 -and [int](Invoke-RestMethod "http://127.0.0.1:8098/hits")."/song-play" -ge 2) "and plays again"
+  # Tried with an app that has another name than its program: then only one other program may play.
+  if ($env:FERROX_KEPT -eq "noname") { Stop-Process $play -Force; Start-Sleep 3 }
   # A website with sound: the other app pauses, and goes on afterwards.
   [W]::Click($h, 600, 620); Start-Sleep 1; Start-Process $exe -ArgumentList "http://127.0.0.1:8098/noise" -Wait; Start-Sleep 6
   function Hit($k) { [int](Invoke-RestMethod "http://127.0.0.1:8098/hits").$k }
@@ -45,7 +47,14 @@ if ($yes) {
     foreach ($v in $v1, $v2) { $n = $v -split " " | ForEach-Object { [double]$_ }; $mid = @($n | Where-Object { $_ -gt 0.03 -and $_ -lt 0.75 }).Count
       Check ($n[0] -eq 0.8 -and $n[-1] -eq 0.8 -and ($n | Measure-Object -Minimum).Minimum -lt 0.05 -and $mid -ge 3) "the volume fades and comes back ($mid steps between)" }
   }
-  Start-Sleep 5; Check ((Hit "/song-play") -eq $b -and (Hit "/song-pause") -eq 2) "and is then left alone"
+  if ($sound) {
+    # A long video: the app gives its sound back to Windows meanwhile, and its slider is gone.
+    [W]::Click($h, 300, 400); Start-Sleep 75; $v0 = [Vol]::Watch("msedge", 200); $a = Hit "/song-play"; [W]::Click($h, 300, 400); $v3 = [Vol]::Watch("msedge", 9000)
+    "While the long video played: $v0"; "Volume up after it: $v3"
+    $n = $v3 -split " " | ForEach-Object { [double]$_ } | Where-Object { $_ -ge 0 }; $mid = @($n | Where-Object { $_ -gt 0.03 -and $_ -lt 0.75 }).Count; $full = @($n | Select-Object -First 6 | Where-Object { $_ -gt 0.75 }).Count
+    Check ((Hit "/song-play") -eq $a + 1 -and $n[-1] -eq 0.8 -and $mid -ge 3) "slowly louder after a long video too ($mid steps between)"; $b = Hit "/song-play"
+  }
+  Start-Sleep 5; Check ((Hit "/song-play") -eq $b -and (Hit "/song-pause") -eq $(if ($sound) { 3 } else { 2 })) "and is then left alone"
 } else { Check $false "Windows lists the song in Edge" }
 [W]::Click($h, 600, 620); Start-Sleep 1
 # Pictures: leave a blue page by the tab bar, then rest on its tab.
