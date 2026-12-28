@@ -4848,7 +4848,10 @@ impl App {
 
     fn side_drawn(&mut self) {
         if !std::mem::replace(&mut self.side_in, true) {
-            // The panel first, then the page makes room: no gap in between.
+            // The panel and its bar first, then the page makes room: no gap in between.
+            if let Some(h) = &self.head_view {
+                let _ = h.set_bounds(self.head_rect());
+            }
             if let Some(s) = &self.side {
                 let _ = s.view.set_bounds(self.side_rect());
             }
