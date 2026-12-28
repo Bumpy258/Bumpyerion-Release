@@ -588,7 +588,7 @@
         ctxOpen([{ l: here ? "Close this panel" : "Open in the side panel", i: "win", run: open(false) }, ...(S.side && !here ? [{ l: "Open under " + (S.side.name || "the other panel"), i: "plus", run: open(true) }] : []), { l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: site.url }) }, { sep: 1 },
           ...(here || kept[site.url] !== undefined ? [{ l: "Sleep", i: "moon", run: () => post({ cmd: "side_sleep", url: site.url }) }] : []),
           ...(S.side || S.low || (S.kept || []).length ? [{ l: "Sleep all panels", i: "moon", run: () => post({ cmd: "side_unload_all" }) }] : []),
-          ...(S.settings.awake_panels === false ? [] : [{ l: "Sleep when I close it", i: naps.includes(site.url) ? "check" : "", run: () => post({ cmd: "side_nap", url: site.url }) }]), { sep: 1 }, { l: "Change sidebar sites", i: "gear", run: () => { if (panel !== "sites") togglePanel("sites"); } }], 50, e.clientY - 6);
+          ...(S.settings.awake_panels === false ? [] : [{ l: "Sleep when I close it", sw: naps.includes(site.url), run: () => post({ cmd: "side_nap", url: site.url }) }]), { sep: 1 }, { l: "Change sidebar sites", i: "gear", run: () => { if (panel !== "sites") togglePanel("sites"); } }], 50, e.clientY - 6);
       };
       el.appendChild(b);
     });

@@ -65,8 +65,8 @@ const ui = (se = {}, st = {}) => {
   ok(w.document.documentElement.style.getPropertyValue("--ac") === "#8fb4ff", "start page follows the theme colour");
 }
 {
-  const sent = [], w = new JSDOM(part("head.html"), { runScripts: "dangerously", beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, k = w.document.getElementById("keep");
-  w.__set({ name: "Discord", keep: true }); ok(k.classList.contains("on") && /Stays loaded/.test(k.title), "memory button shows its state"); k.onclick(); ok(sent[0].a === "keep", "memory button works");
+  const sent = [], w = new JSDOM(part("head.html"), { runScripts: "dangerously", beforeParse(w) { w.ipc = { postMessage: (m) => sent.push(JSON.parse(m)) }; } }).window, k = w.document.getElementById("sleep");
+  w.__set({ name: "Discord" }); k.onclick(); ok(sent[0].a === "sleep", "sleep button works");
   const { w: w2, d } = ui({}, { kept: [{ site: "x" }] }); w2.ferrox.cmd("settings"); ok(!/Keep panels loaded/.test(d.querySelector("#panel").textContent), "gone from Settings"); w2.ferrox.cmd("control"); ok(d.querySelector("#keepclear"), "unload button in Bumpy Control");
 }
 process.exit(0);

@@ -121,6 +121,8 @@ button.on{color:var(--accent,#ff2d55)}
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
   });
   ['mute', 'sleep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
+  // Draws itself again and again for a moment.
+  window.__wake = function () { var end = Date.now() + 400, n = 0, b = document.body.style; (function f() { b.opacity = Date.now() < end ? (n++ % 2 ? '1' : '.996') : ''; if (b.opacity) requestAnimationFrame(f); })(); };
   window.__set = function (s) {
     document.getElementById('nm').textContent = String(s.name || '');
     document.getElementById('lk').textContent = s.lock ? '\uD83D\uDD12' : '\u26A0';
@@ -2221,7 +2223,10 @@ impl App {
 
     /// The active tab's area: the whole page, or the left half in split view.
     fn content_rect(&self) -> Rect {
-        let (x, y, w, h) = self.page_geom();
+        let (x, y, mut w, h) = self.page_geom();
+        if self.side.is_none() && self.leaving.is_some() && self.settings.side_docked {
+            w += self.side_panel_w(); // a pinned panel is going: already as wide as it will be
+        }
         if self.split.is_some() {
             Self::mk_rect(x, y, ((w - SPLIT_GAP) / 2.0).floor(), h)
         } else {
@@ -4840,8 +4845,9 @@ impl App {
     /// The panel before this one may go now.
     fn side_left(&mut self) {
         if let Some(sp) = self.leaving.take() {
-            if let Some(s) = &self.side {
-                let _ = s.view.set_bounds(self.side_rect());
+            match &self.side {
+                Some(s) => { let _ = s.view.set_bounds(self.side_rect()); },
+                None => self.relayout(),
             }
             self.restack();
             self.push_head();
@@ -4850,10 +4856,20 @@ impl App {
     }
 
     fn close_one(&mut self) {
-        if let Some(sp) = self.side.take() {
-            self.relayout(); // the page takes the room first, then the panel goes: no gap in between
-            self.put_away(sp);
+        let Some(sp) = self.side.take() else { return };
+        if self.settings.side_docked && self.low.is_none() && !self.flipped && self.split.is_none() && self.side_in && !self.locked {
+            // The page first draws itself at its new width, with the panel still there. Then the panel goes: no gap.
+            self.leaving = Some(sp);
+            self.side_seq += 1;
+            let (ev, seq) = (self.events.clone(), self.side_seq);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                let _ = ev.send_event(UserEvent::SideReady(seq, true));
+            });
+            return;
         }
+        self.relayout();
+        self.put_away(sp);
     }
 
     /// Does this panel go on when it is closed?
@@ -4906,6 +4922,7 @@ impl App {
             }
             if a.side.as_ref().is_some_and(is) {
                 a.close_side();
+                a.side_left();
             }
             while let Some(i) = a.kept.iter().position(is) {
                 let sp = a.kept.remove(i);
@@ -4931,7 +4948,9 @@ impl App {
 
     fn open_side(&mut self, name: &str, url: &str) {
         // The panel that is open stays in front until the new one has something to show.
-        if self.side_in {
+        if self.side.is_none() {
+            // Nothing is open, or the last one is just going.
+        } else if self.side_in {
             self.side_left();
             self.leaving = self.side.take();
         } else if let Some(sp) = self.side.take() {
@@ -4960,6 +4979,10 @@ impl App {
             let mut sp = self.kept.remove(pos);
             let _ = sp.view.set_bounds(self.side_place());
             sp.rest = Rest::default();
+            if let Some(h) = &self.head_view {
+                // It waited outside the window too, and may have no picture any more.
+                let _ = h.evaluate_script("window.__wake && window.__wake()");
+            }
             save_memory(&sp.view, false);
             let _ = sp.view.set_visible(true);
             // Two frames and a bit: then it is really there.
@@ -6409,6 +6432,7 @@ impl App {
                     }
                     if up {
                         self.close_side();
+                        self.side_left();
                     }
                     let sites = self.settings.sidebar_sites.clone();
                     self.each_window(|a| a.kept.retain(|k| sites.iter().any(|x| x.url == k.site)));

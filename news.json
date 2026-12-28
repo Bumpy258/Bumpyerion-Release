@@ -1,4 +1,9 @@
 [
+  { "v": "0.2.0.44", "date": "December 28, 2026", "items": [
+    ["new", "🌙", "Panels stay awake, until you say Sleep", "Close a side panel and it goes on as you left it. Right-click its icon for Sleep: no sound, no memory. Click it to wake it up."],
+    ["better", "🪟", "Smoother side panels", "Top bar, site and page now come together. The top bar went empty for a moment with every switch."],
+    ["fixed", "🎚️", "Music comes back slowly", "Also after a long video, and for more music apps."]
+  ] },
   { "v": "0.2.0.43", "date": "December 26, 2026", "items": [
     ["new", "⏪", "Back to the same spot", "After a restart or update: the same time in your video and the same place on the page. The video waits until you press play.", "settings:Browsing"],
     ["new", "🎚️", "Music fades", "It gets slowly quieter when a video starts, and comes back slowly. The switch is in the music box."],
