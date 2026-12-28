@@ -16,7 +16,7 @@ public class Vol {
     return l;
   }
   public static int Set(string name, float v) { var g = Guid.Empty; var l = Of(name); foreach (var x in l) x.SetMasterVolume(v, ref g); return l.Count; }
-  // The volume over some time, every 100 ms.
-  public static string Watch(string name, int ms) { var l = Of(name); var w = Stopwatch.StartNew(); string s = ""; while (w.ElapsedMilliseconds < ms) { float v = -1; if (l.Count > 0) l[0].GetMasterVolume(out v); s += v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " "; System.Threading.Thread.Sleep(100); } return s.Trim(); }
+  // The volume over some time. -1: it has no slider now.
+  public static string Watch(string name, int ms) { var w = Stopwatch.StartNew(); string s = ""; while (w.ElapsedMilliseconds < ms) { var l = Of(name); float v = -1; if (l.Count > 0) l[0].GetMasterVolume(out v); s += v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " "; System.Threading.Thread.Sleep(l.Count > 0 ? 60 : 5); } return s.Trim(); }
 }
 "@
