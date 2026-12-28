@@ -106,9 +106,13 @@ onclick=function(){v.currentTime=40;v.play();scrollTo(0,1500)};setInterval(funct
             s.send_response(404 if key == "/gone" else 200); s.send_header("Content-Type","text/html")
             if key == "/refused": s.send_header("X-Frame-Options","DENY")
             s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/heavy":
+            # A page that is a lot of work to draw, like a chat with many people.
+            b = ("<title>Heavy</title><style>div{position:absolute;width:52px;height:30px;border-radius:9px;box-shadow:0 3px 12px #000;font:9px serif;overflow:hidden;filter:saturate(1.3)}</style><body style='background:#2b2d31;margin:0;color:#fff'>" + "".join(f"<div style='left:{i%8*54}px;top:{i//8*34}px;background:linear-gradient({i*7%360}deg,hsl({i*37%360},70%,40%),hsl({i*61%360},70%,25%))'>row {i} of text</div>" for i in range(6000))).encode()
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/panel", "/panel2"):
             st = "position:fixed;left:20px;width:200px;height:36px;top:"
-            b = ("<title>Panel</title><body style='background:" + ("#0a64c8" if key == "/panel" else "#0a9632") + ";color:#fff'><button style='" + st + "20px' onclick='this.textContent+=1;fetch(\"/pressed\")'>Button</button><a style='" + st + "80px' href='/panel?2'>Same page</a><a target=_blank style='" + st + "140px' href='/chat3'>New tab</a>").encode()
+            b = ("<title>Panel</title><body style='background:" + ("#0a64c8" if key == "/panel" else "#0a9632") + ";color:#fff'><script>setInterval(function(){fetch(\"/alive-" + key[1:] + "\")},1000)</script><button style='" + st + "20px' onclick='this.textContent+=1;fetch(\"/pressed\")'>Button</button><a style='" + st + "80px' href='/panel?2'>Same page</a><a target=_blank style='" + st + "140px' href='/chat3'>New tab</a>").encode()
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key in ("/pics", "/pic.png", "/other.png"):
             import base64

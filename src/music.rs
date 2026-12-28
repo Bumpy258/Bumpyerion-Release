@@ -50,6 +50,9 @@ pub fn app_name(id: &str) -> (String, bool) {
 /// Is this program ("Spotify") the app that Windows calls `id` ("SpotifyAB.SpotifyMusic_x!Spotify")?
 #[cfg_attr(not(windows), allow(dead_code))]
 fn same_app(id: &str, exe: &str) -> bool {
+    if std::env::var("FERROX_KEPT").as_deref() == Ok("noname") {
+        return false;
+    }
     let bare = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let (id, exe) = (bare(id.strip_suffix(".exe").unwrap_or(id)), bare(exe));
     exe.len() >= 3 && id.contains(&exe)
