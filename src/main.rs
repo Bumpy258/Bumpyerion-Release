@@ -121,8 +121,12 @@ button.on{color:var(--accent,#ff2d55)}
     if (/^[a-z0-9_]+$/i.test(k) && /^(#[0-9a-f]{3,8}|rgba?\([0-9., %]+\))$/i.test(v)) document.documentElement.style.setProperty('--' + k, v);
   });
   ['mute', 'sleep', 'pin', 'reload', 'tab', 'newtab', 'close'].forEach(function (id) { document.getElementById(id).onclick = function () { send(id); }; });
-  // Draws itself again and again for a moment.
-  window.__wake = function () { var end = Date.now() + 400, n = 0, b = document.body.style; (function f() { b.opacity = Date.now() < end ? (n++ % 2 ? '1' : '.996') : ''; if (b.opacity) requestAnimationFrame(f); })(); };
+  // Draws one point in the corner again and again for a moment. Nobody sees it.
+  window.__wake = function () {
+    var end = Date.now() + 400, n = 0, e = document.createElement('i');
+    e.style.cssText = 'position:fixed;left:0;bottom:1px;width:1px;height:1px'; document.body.appendChild(e);
+    (function f() { if (Date.now() > end) return e.remove(); e.style.background = n++ % 2 ? 'rgba(128,128,128,.02)' : 'rgba(128,128,128,.01)'; requestAnimationFrame(f); })();
+  };
   window.__set = function (s) {
     document.getElementById('nm').textContent = String(s.name || '');
     document.getElementById('lk').textContent = s.lock ? '\uD83D\uDD12' : '\u26A0';
@@ -1503,6 +1507,8 @@ struct App {
     hello_busy: bool,
     /// The new side panel is in its place, behind the one before it.
     side_in: bool,
+    /// A pinned panel has just come: the page still has its old width, partly outside the window.
+    settle: bool,
     /// `side` and `low` changed places for a moment, to do something with the lower panel.
     flipped: bool,
     wish_busy: bool,
@@ -2224,8 +2230,9 @@ impl App {
     /// The active tab's area: the whole page, or the left half in split view.
     fn content_rect(&self) -> Rect {
         let (x, y, mut w, h) = self.page_geom();
-        if self.side.is_none() && self.leaving.is_some() && self.settings.side_docked {
-            w += self.side_panel_w(); // a pinned panel is going: already as wide as it will be
+        if self.settle || self.side.is_none() && self.leaving.is_some() && self.settings.side_docked {
+            // A pinned panel comes or goes: the page is moved and made smaller one after the other. Both at once shows a gap.
+            w += self.side_panel_w();
         }
         if self.split.is_some() {
             Self::mk_rect(x, y, ((w - SPLIT_GAP) / 2.0).floor(), h)
@@ -4829,6 +4836,16 @@ impl App {
 
     /// A panel that stayed loaded has drawn itself outside the window: swap at once. If it first waited behind the old one,
     /// Windows would throw its picture away again and show an empty white page.
+    /// A pinned panel opens: the page first moves over, and gets smaller a moment later.
+    fn settle_soon(&mut self) {
+        self.settle = self.settings.side_docked && self.split.is_none();
+        let (ev, seq) = (self.events.clone(), self.side_seq);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            let _ = ev.send_event(UserEvent::SideReady(seq, true));
+        });
+    }
+
     fn side_drawn(&mut self) {
         if !std::mem::replace(&mut self.side_in, true) {
             // The panel first, then the page makes room: no gap in between.
@@ -4837,13 +4854,21 @@ impl App {
             }
             self.restack();
             self.push_head();
+            if self.leaving.is_none() {
+                self.settle_soon();
+            }
             self.relayout();
-            self.side_left();
+            if self.leaving.is_some() {
+                self.side_left();
+            }
         }
     }
 
     /// The panel before this one may go now.
     fn side_left(&mut self) {
+        if std::mem::take(&mut self.settle) {
+            self.relayout();
+        }
         if let Some(sp) = self.leaving.take() {
             match &self.side {
                 Some(s) => { let _ = s.view.set_bounds(self.side_rect()); },
@@ -4979,7 +5004,7 @@ impl App {
             let mut sp = self.kept.remove(pos);
             let _ = sp.view.set_bounds(self.side_place());
             sp.rest = Rest::default();
-            if let Some(h) = &self.head_view {
+            if let Some(h) = self.head_view.as_ref().filter(|_| self.leaving.is_none()) {
                 // It waited outside the window too, and may have no picture any more.
                 let _ = h.evaluate_script("window.__wake && window.__wake()");
             }
@@ -5021,6 +5046,9 @@ impl App {
                     rest: Rest::default(),
                 });
                 wait(1500, ev);
+                if self.leaving.is_none() {
+                    self.settle_soon();
+                }
                 self.restack();
                 if self.head_view.is_none() {
                     self.make_head();
@@ -9151,6 +9179,7 @@ fn main() -> wry::Result<()> {
         hello_can: false,
         hello_busy: false,
         side_in: false,
+        settle: false,
         wish_busy: false,
         ctx_page: 0,
         pic_want: None,
