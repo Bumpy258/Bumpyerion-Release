@@ -10,7 +10,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, Sy
 $bad = @()
 function Check($ok, $what) { "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $what"; if (-not $ok) { $script:bad += $what } }
 function Wrote($k) { [int](Invoke-RestMethod "http://127.0.0.1:8098/hits")."/wrote-$k" -gt 0 }
-function Keys($k) { foreach ($c in [regex]::Matches($k, '\{.*?\}|.')) { [System.Windows.Forms.SendKeys]::SendWait($c.Value); Start-Sleep -Milliseconds 40 }; Start-Sleep -Milliseconds 700 }
+function Keys($k) { foreach ($c in [regex]::Matches($k, '\{.*?\}|\^.|.')) { [System.Windows.Forms.SendKeys]::SendWait($c.Value); Start-Sleep -Milliseconds 40 }; Start-Sleep -Milliseconds 700 }
 function Shot($n) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\$n.png"); $script:pic = $b }
 function Find($name) {
   $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
