@@ -457,6 +457,8 @@ pub struct Settings {
     pub suggest_aimode: bool,
     /// Ask Google/DuckDuckGo for search suggestions while typing in the address bar.
     pub suggest_web: bool,
+    /// The rest of the best suggestion in grey in the bar.
+    pub suggest_ghost: bool,
     /// Offer to save passwords when you sign in to a site.
     pub pw_offer: bool,
     /// Lock the password vault after this many idle minutes (0 = never).
@@ -567,6 +569,7 @@ impl Default for Settings {
             suggest_inline: true,
             suggest_aimode: true,
             suggest_web: true,
+            suggest_ghost: true,
             pw_offer: true,
             vault_autolock_min: 15,
             ai_enabled: false,

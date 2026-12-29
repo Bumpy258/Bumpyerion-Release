@@ -211,6 +211,7 @@
   #url { flex: 1; height: var(--nb, 32px); border-radius: calc(var(--nb, 32px) / 2); border: 1px solid var(--line);
     background: var(--bg); color: var(--fg); padding: 0 16px; font-size: var(--urlFont, 13px); outline: none;
     user-select: text; }
+  #ghost { position: fixed; pointer-events: none; white-space: pre; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
   #url:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
   #shield { width: auto; color: var(--accent); font-size: 12px; padding: 0 9px; white-space: nowrap; }
   #shield.off { color: var(--dim); }
@@ -342,7 +343,7 @@
     <button class="nbtn" id="fwd" title="Forward (hold for a list)">&#8594;</button>
     <button class="nbtn" id="reload" title="Reload">&#10227;</button>
     <button id="lock" title="Site information and privacy"></button>
-    <input id="url" spellcheck="false" placeholder="Search or enter address">
+    <input id="url" spellcheck="false" placeholder="Search or enter address"><span id="ghost"></span>
     <button id="zoombadge" title="Zoom. Click to reset to 100%"></button>
     <button class="nbtn" id="star" title="Bookmark this page (Ctrl+D)">&#9734;</button>
     <div id="find">
@@ -730,14 +731,16 @@
     try { const v = add(); return i === t.length && isFinite(v) ? String(+v.toPrecision(12)) : null; } catch (e) { return null; }
   }
 
-  async function fetchWebSuggest(q) {
-    if (sug.known.has(q)) return sug.known.get(q);
-    const tryUrl = async (u) => { const r = await fetch(u); const j = await r.json(); return (j[1] || []).filter(x => typeof x === "string").slice(0, 8); };
-    let list = [];
-    try { list = await tryUrl("https://suggestqueries.google.com/complete/search?client=firefox&q=" + encodeURIComponent(q)); }
-    catch (e) { try { list = await tryUrl("https://duckduckgo.com/ac/?type=list&q=" + encodeURIComponent(q)); } catch (e2) { return []; } }
+  // The app asks Google: a page (and this toolbar is one) isn't allowed to read the answer.
+  let asking = null;
+  function fetchWebSuggest(q) {
+    if (sug.known.has(q)) return Promise.resolve(sug.known.get(q));
+    return new Promise(done => { asking = { q, done }; post({ cmd: "web_suggest", q, l: navigator.language || "en" }); });
+  }
+  function gotWeb(q, list) {
     if (sug.known.size > 60) sug.known.clear();
-    sug.known.set(q, list); return list;
+    if (list.length) sug.known.set(q, list);
+    if (asking && asking.q === q) { asking.done(list); asking = null; }
   }
 
   function buildItems(q) {
@@ -745,8 +748,9 @@
     if (!q.trim()) return hist ? pastSearches("", 8) : [];
     const items = [{ kind: looksLikeUrl(q) ? "go" : "search", text: q }], seen = new Set([q.trim().toLowerCase()]), a = sum(q);
     if (a !== null) items.push({ kind: "sum", text: a, q: q.replace(/=\s*$/, "").trim() });
-    if (flag("suggest_history")) (hist ? pastSearches(q, 2) : []).concat(findPages(q)).forEach(m => { items.push(m); if (m.kind === "past") seen.add(m.text.toLowerCase()); });
-    if (flag("suggest_web") && !inPrivate()) sug.web.filter(w => !seen.has(w.toLowerCase())).slice(0, 6).forEach(w => items.push({ kind: "search", text: w }));
+    const web = flag("suggest_web") && !inPrivate() ? sug.web : [];
+    if (flag("suggest_history")) (hist ? pastSearches(q, 2) : []).concat(findPages(q).slice(0, web.length ? 2 : 4)).forEach(m => { items.push(m); if (m.kind === "past") seen.add(m.text.toLowerCase()); });
+    web.filter(w => !seen.has(w.t.toLowerCase())).slice(0, 8).forEach(w => items.push({ kind: "search", text: w.t, about: w.d, pic: w.u }));
     if (S.settings && S.settings.ai_enabled) items.push({ kind: "ai", text: q });
     if (flag("suggest_aimode")) items.push({ kind: "aimode", text: q });
     return items;
@@ -761,9 +765,9 @@
   }
   function sugRow(it, i) {
     const k = it.kind, page = k === "history" || k === "bookmark", find = k === "search" || k === "past";
-    return { i: { go: "globe", search: "find", past: "clock", history: "clock", bookmark: "star", sum: "plus", ai: "bolt", aimode: "find" }[k], u: page ? favUrl(it.url) : "",
+    return { i: { go: "globe", search: "find", past: "clock", history: "clock", bookmark: "star", sum: "plus", ai: "bolt", aimode: "find" }[k], u: page ? favUrl(it.url) : it.pic || "", big: it.pic ? 1 : 0,
       p: k === "sum" ? [[it.q + " = ", 0], [it.text, 1]] : find && sug.q.trim() && i ? boldRest(it.text, sug.q) : [[it.text, 0]],
-      s: page ? it.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : k === "sum" ? "Copy" : k === "ai" ? "Ask AI (uses your API credits)" : k === "aimode" ? "Google AI Mode" : k === "search" && !i ? "Google Search" : "",
+      s: page ? it.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : k === "sum" ? "Copy" : k === "ai" ? "Ask AI (uses your API credits)" : k === "aimode" ? "Google AI Mode" : k === "search" ? i ? it.about || "" : "Google Search" : "",
       x: k === "past" || k === "history" ? 1 : 0, f: find && (i || !sug.q.trim()) ? 1 : 0 };
   }
   function showSug() {
@@ -774,8 +778,21 @@
   function closeSug() {
     clearTimeout(sug.timer); clearTimeout(sug.blur); sug.seq++;
     if (sug.open) { sug.open = false; post({ cmd: "sug_hide" }); }
+    drawGhost();
   }
-  const refreshSug = () => { sug.items = buildItems(sug.q); showSug(); };
+  const refreshSug = () => { sug.items = buildItems(sug.q); showSug(); drawGhost(); };
+
+  // The rest of the best suggestion, in grey behind what you typed. Tab or the right arrow takes it.
+  const ghostEl = $("#ghost"), pen = document.createElement("canvas").getContext("2d");
+  function drawGhost() {
+    const q = sug.q, ql = q.toLowerCase(), end = urlEl.selectionStart === q.length && urlEl.selectionEnd === q.length;
+    const it = sug.open && !sug.sel && flag("suggest_ghost") && q.trim().length > 1 && urlEl.value === q && end && sug.items.find((x, i) => i && (x.kind === "past" || x.kind === "search") && x.text.toLowerCase().startsWith(ql) && x.text.length > q.length);
+    ghostEl.textContent = it ? it.text.slice(q.length) : ""; if (!it) return;
+    const c = getComputedStyle(urlEl), r = urlEl.getBoundingClientRect(); if (pen) pen.font = c.font;
+    const x = r.left + parseFloat(c.borderLeftWidth || 0) + parseFloat(c.paddingLeft || 0) + (pen ? pen.measureText(q).width : 0), room = r.right - 14 - x;
+    if (pen && room < 24) { ghostEl.textContent = ""; return; }
+    ghostEl.style.cssText = `left:${x}px;top:${r.top}px;height:${r.height}px;line-height:${r.height}px;max-width:${room}px;font:${c.font};line-height:${r.height}px`;
+  }
 
   function inlineComplete(q) {
     if (!flag("suggest_inline") || /[\s\/:]/.test(q)) return;
@@ -829,14 +846,18 @@
   urlEl.onclick = () => { const n = urlEl.selectionEnd - urlEl.selectionStart; if (firstClick && (!n || n === urlEl.value.length)) { urlEl.select(); setTimeout(() => { if (urlEl.selectionStart === urlEl.selectionEnd && !sug.open) urlEl.select(); }); } firstClick = false; if (!sug.open && !urlEl.value.trim() && flag("suggest_enabled")) typedUrl(""); };
   urlEl.onblur = () => { urlFocused = false; clearTimeout(sug.blur); sug.blur = setTimeout(closeSug, 180); };
   urlEl.oninput = (e) => typedUrl(e.inputType || "");
+  document.addEventListener("selectionchange", () => { if (ghostEl.textContent) drawGhost(); });
   urlEl.onkeydown = (e) => {
+    if ((e.key === "Tab" || e.key === "ArrowRight") && ghostEl.textContent && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault(); const t = sug.q + ghostEl.textContent; urlEl.value = t; urlEl.setSelectionRange(t.length, t.length); urlEl.scrollLeft = urlEl.scrollWidth; typedUrl(""); return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!sug.open) { if (flag("suggest_enabled")) typedUrl(""); return; }
       const first = sug.q.trim() ? 0 : -1, n = sug.items.length;
       if (sug.sel === 0 && first < 0 && !sug.on) { sug.sel = e.key === "ArrowDown" ? 0 : n - 1; sug.on = true; }
       else sug.sel = (sug.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
-      const it = sug.items[sug.sel]; urlEl.value = sug.sel === 0 && !first ? sug.q : it.url || it.text; showSug(); return;
+      const it = sug.items[sug.sel]; urlEl.value = sug.sel === 0 && !first ? sug.q : it.url || it.text; showSug(); drawGhost(); return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
@@ -1714,6 +1735,7 @@
           <div class="row"><span>From history and bookmarks</span>${flagSw("suggest_history")}</div>
           <div class="row"><span>Finish addresses as I type</span>${flagSw("suggest_inline")}</div>
           <div class="row"><span>Search suggestions (Google)</span>${flagSw("suggest_web")}</div>
+          <div class="row"><span>Best one in grey (Tab takes it)</span>${flagSw("suggest_ghost")}</div>
           <div class="row"><span>Google AI Mode shortcut</span>${flagSw("suggest_aimode")}</div>
           <small class="dim keep">Search suggestions send what you type to Google (or DuckDuckGo if Google doesn't answer). Turn this off to keep typing private.</small></div>
         <div class="card"><h3>Passwords</h3>
@@ -2649,7 +2671,7 @@
       im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
       im.src = d;
     },
-    sugPick, thumb: gotThumb, music: gotMusic,
+    sugPick, gotWeb, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {

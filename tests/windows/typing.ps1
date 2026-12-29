@@ -34,6 +34,12 @@ $bar = $null; for ($x = 990; $x -gt 300 -and -not $bar; $x--) { if ([Math]::Abs(
 [W]::Click($h, ($bar - 50), 94); Start-Sleep 2; Shot "typing-3"
 $left = Get-Content "$cfg\history.json" -Raw; Check ($left -notmatch "old\+thing" -and $left -match "weather") "the cross removes a search"
 Keys "8098 pics"; Keys "{DOWN}"; Keys "{ENTER}"; Start-Sleep 4; Check ((Now) -eq "http://127.0.0.1:8098/pics") "the bar still has the keyboard ($(Now))"
+# Real answers from Google, and the best one in grey: Tab takes it, so Enter searches the whole thing.
+$set = Get-Content "$cfg\settings.json" -Raw | ConvertFrom-Json; $null = $p.CloseMainWindow(); Start-Sleep 4; Stop-Process $p -Force -ErrorAction SilentlyContinue
+$set.suggest_web = $true; $set | ConvertTo-Json -Depth 8 | Set-Content "$cfg\settings.json"
+$p = Start-Process $exe -PassThru; Start-Sleep 12; $h = [W]::Windows($p.Id)[0]
+[W]::Click($h, 400, 56); Keys "great expecta"; Start-Sleep 4; Shot "typing-4"; Keys "{TAB}"; Keys "{ENTER}"; Start-Sleep 6
+Check ((Now) -match "great[+%20]+expectations") "Google's suggestions are there, and Tab takes the best one ($(Now))"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Bumpyerion stopped" }

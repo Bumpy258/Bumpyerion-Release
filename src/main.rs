@@ -26,6 +26,7 @@ mod proxy;
 mod steam;
 mod store;
 mod update;
+mod suggest;
 mod tls;
 mod vault;
 
@@ -1014,6 +1015,8 @@ enum UserEvent {
     Ipc(String),
     /// Message from a tab (shortcuts, back/forward state).
     TabMsg(u32, String),
+    /// Search suggestions for what was typed in the address bar.
+    WebSuggest(String, Vec<Value>),
     /// A tab's title changed.
     Title(u32, String),
     /// A tab started loading a URL.
@@ -6744,6 +6747,14 @@ impl App {
                 self.set_status("Password vault deleted");
                 self.push_state();
             }
+            "web_suggest" => {
+                let (Some(q), lang) = (msg["q"].as_str().filter(|q| self.settings.suggest_web && !q.trim().is_empty() && q.len() <= 300), msg["l"].as_str().unwrap_or("en")) else { return };
+                let (ev, q, lang) = (self.events.clone(), q.to_string(), lang.to_string());
+                std::thread::spawn(move || {
+                    let list = suggest::ask(&q, &lang);
+                    let _ = ev.send_event(UserEvent::WebSuggest(q, list));
+                });
+            }
             "sug_show" => self.pop_show(0, &msg),
             "sug_hide" => self.pop_hide(0),
             "tip_show" => self.pop_show(1, &msg),
@@ -7511,6 +7522,9 @@ impl App {
                 }
                 if let Some(v) = msg["suggest_web"].as_bool() {
                     s.suggest_web = v;
+                }
+                if let Some(v) = msg["suggest_ghost"].as_bool() {
+                    s.suggest_ghost = v;
                 }
                 if let Some(v) = msg["pw_offer"].as_bool() {
                     s.pw_offer = v;
@@ -9654,6 +9668,9 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::TabMsg(id, raw) => app.on_tab_msg(id, &raw),
+                UserEvent::WebSuggest(q, list) => {
+                    let _ = app.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.gotWeb({}, {})", serde_json::json!(q), Value::Array(list)));
+                }
                 UserEvent::Title(id, title) if is_side(id) => {
                     if let Some(sp) = app.side_by_id_mut(id) {
                         sp.title = title;
