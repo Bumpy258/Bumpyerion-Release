@@ -1,0 +1,11 @@
+name: sg
+on: { push: { branches: [try/sg] } }
+jobs:
+  a:
+    runs-on: windows-latest
+    steps:
+      - shell: bash
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+          for u in "https://suggestqueries.google.com/complete/search?client=firefox&q=great%20ex" "https://www.google.com/complete/search?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q=great%20ex&oit=1&cp=8&pgcl=7&gs_rn=42" "https://www.google.com/complete/search?client=chrome&q=great%20ex" "https://duckduckgo.com/ac/?type=list&q=great%20ex"; do
+            echo "=== $u"; curl -sS -m 15 -i -A "$UA" -H "Origin: null" "$u" | grep -iv "^set-cookie\|^content-security\|^report\|^permissions\|^accept-ch" | cut -c1-4500; echo; done
