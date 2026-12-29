@@ -10,5 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - shell: powershell
         run: |
-          Add-Type -AssemblyName System.Windows.Forms; Start-Process notepad; Start-Sleep 4; [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point 300, 300
-          ./ghost.ps1
+          $j = Start-Job { Set-Location $using:PWD; ./ghost.ps1 }
+          Start-Sleep 12
+          foreach ($n in 1, 2) { $f = Start-Process powershell -PassThru -ArgumentList '-NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 3; $t = New-Object Windows.Forms.Timer; $t.Interval = 250; $t.Add_Tick({ $f.Close() }); $t.Start(); [void]$f.ShowDialog()"'; Start-Sleep 6 }
+          Receive-Job $j; "done"; Stop-Job $j
