@@ -2870,6 +2870,7 @@ impl App {
 
     /// An ad wanted to take the place of a page. The page stays; a tab that was still `empty` goes.
     fn ad_page(&mut self, id: u32, url: &str, empty: bool) {
+        dbg(&format!("AdPage {id} {url} {empty}"));
         let t = self.tabs.iter().find(|t| t.id == id);
         let host = t.and_then(|t| store::host_of(&t.url));
         if host.is_some_and(|h| !empty && self.may_open_tabs().contains(&h)) || empty && t.is_some_and(|t| !t.by_page) {
@@ -2975,6 +2976,7 @@ impl App {
                     let _ = ev_nav.send_event(UserEvent::BadChoice(id, what.trim_end_matches('/').to_string()));
                     return false;
                 }
+                dbg(&format!("nav {id} {u} here={:?} on={} ok={:?}", here.lock().map(|h| h.clone()), flags_nav.no_ad_pages.load(Ordering::Relaxed), flags_nav.ad_ok.lock().map(|t| *t)));
                 if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.0 == id && t.1.elapsed() < Duration::from_secs(10))) {
                     let page = here.lock().map(|h| h.clone()).unwrap_or_default();
                     if ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
@@ -8111,6 +8113,13 @@ fn watch_fullscreen(v: &WebView, id: u32, ev: Events) {
         }
         gtk::glib::Propagation::Proceed
     });
+}
+
+fn dbg(t: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store::config_dir().join("dbg.txt")) {
+        let _ = writeln!(f, "{t}");
+    }
 }
 
 /// Tells the colour behind a page.

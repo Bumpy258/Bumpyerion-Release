@@ -27,7 +27,7 @@ Check ((Sees) -contains "/see-ad-hidden-late-hidden-story-shown") "ad boxes are 
 # The page starts at (46, 112).
 [W]::Click($h, 146, 277); Start-Sleep 4; Check ((Hit "/ad-link") -eq 0) "a link to an ad"
 [W]::Click($h, 146, 417); Start-Sleep 4; Check ((Hit "/ad-own") -eq 0) "the page can't turn into an ad"
-[W]::Click($h, 146, 487); Start-Sleep 5; Check ((Hit "/ad-hop") -eq 0) "nor by a detour"
+Get-Content "$cfg\dbg.txt" | Select-Object -Last 12; [W]::Click($h, 146, 487); Start-Sleep 5; Check ((Hit "/ad-hop") -eq 0) "nor by a detour"
 [W]::Click($h, 146, 347); Start-Sleep 5; Check ((Hit "/good-link") -eq 1) "a good link opens"
 Quit; $null = Invoke-RestMethod "$u/hits?0"
 Set-Up ",`"site_prefs`":{`"127.0.0.2`":{`"adblock_off`":true}}"; Run; Open "$page/adpage"; "Seen: $(Sees)"
