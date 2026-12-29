@@ -1,0 +1,12 @@
+name: g
+on: { push: { branches: [try/ghost2] } }
+jobs:
+  a:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          Start-Process notepad; Start-Sleep 4
+          Get-Content tests/tmp/g.ps1 -Raw | powershell -NoProfile -Command -
+          "CLIP:"; Get-Clipboard | Select-Object -First 3
