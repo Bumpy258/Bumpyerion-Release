@@ -735,7 +735,7 @@
   let asking = null;
   function fetchWebSuggest(q) {
     if (sug.known.has(q)) return Promise.resolve(sug.known.get(q));
-    return new Promise(done => { asking = { q, done }; post({ cmd: "web_suggest", q, l: navigator.language || "en" }); });
+    return new Promise(done => { asking = { q, done }; post({ cmd: "web_suggest", q, l: navigator.language || "en", a: navigator.userAgent }); });
   }
   function gotWeb(q, list) {
     if (sug.known.size > 60) sug.known.clear();
@@ -752,7 +752,7 @@
     if (flag("suggest_history")) (hist ? pastSearches(q, 2) : []).concat(findPages(q).slice(0, web.length ? 2 : 4)).forEach(m => { items.push(m); if (m.kind === "past") seen.add(m.text.toLowerCase()); });
     web.filter(w => !seen.has(w.t.toLowerCase())).slice(0, 8).forEach(w => items.push({ kind: "search", text: w.t, about: w.d, pic: w.u }));
     if (S.settings && S.settings.ai_enabled) items.push({ kind: "ai", text: q });
-    if (flag("suggest_aimode")) items.push({ kind: "aimode", text: q });
+    if (S.settings && S.settings.suggest_ai) items.push({ kind: "aimode", text: q });
     return items;
   }
 
@@ -1736,7 +1736,7 @@
           <div class="row"><span>Finish addresses as I type</span>${flagSw("suggest_inline")}</div>
           <div class="row"><span>Search suggestions (Google)</span>${flagSw("suggest_web")}</div>
           <div class="row"><span>Best one in grey (Tab takes it)</span>${flagSw("suggest_ghost")}</div>
-          <div class="row"><span>Google AI Mode shortcut</span>${flagSw("suggest_aimode")}</div>
+          <div class="row"><span>Google AI Mode shortcut</span>${toggle(!!se.suggest_ai, "suggest_ai")}</div>
           <small class="dim keep">Search suggestions send what you type to Google (or DuckDuckGo if Google doesn't answer). Turn this off to keep typing private.</small></div>
         <div class="card"><h3>Passwords</h3>
           <div class="row"><span>Offer to save passwords</span>${flagSw("pw_offer")}</div>

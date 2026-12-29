@@ -2,12 +2,14 @@
 //! one, so the app asks.
 use serde_json::{json, Value};
 
-/// Asks Google, or DuckDuckGo when Google gives nothing.
-pub fn ask(q: &str, lang: &str) -> Vec<Value> {
+/// Asks Google, or DuckDuckGo when Google gives nothing. `agent`: what the browser calls itself; Google only sends
+/// pictures to a browser it knows.
+pub fn ask(q: &str, lang: &str, agent: &str) -> Vec<Value> {
     let lang = if lang.len() <= 12 && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { lang } else { "en" };
-    let q = enc(q);
-    let get = |u: String| crate::curl_get(&u, false, 4).map(|t| read(&t)).unwrap_or_default();
-    let list = get(format!("https://www.google.com/complete/search?client=chrome-omni&gs_ri=chrome-ext-ansg&ie=UTF-8&oe=UTF-8&hl={lang}&q={q}"));
+    let agent = if agent.starts_with("Mozilla/5.0 ") && agent.len() < 400 && agent.bytes().all(|b| (32..127).contains(&b)) { agent } else { "Mozilla/5.0 Bumpyerion" };
+    let (q, cp) = (enc(q), q.chars().count());
+    let get = |u: String| crate::curl(4).args(["-A", agent, "--", &u]).output().map(|o| read(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default();
+    let list = get(format!("https://www.google.com/complete/search?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&oit=1&cp={cp}&pgcl=7&gs_rn=42&ie=UTF-8&oe=UTF-8&hl={lang}&q={q}"));
     if list.is_empty() { get(format!("https://duckduckgo.com/ac/?type=list&q={q}")) } else { list }
 }
 
@@ -102,7 +104,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_google_answers() {
-        let l = ask("great ex", "en-US");
+        let l = ask("great ex", "en-US", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36");
         println!("{}", serde_json::to_string(&l).unwrap());
         assert!(l.len() >= 5 && l.iter().any(|x| x["t"] == "great expectations"));
         assert!(l.iter().any(|x| x["u"] != ""), "pictures");

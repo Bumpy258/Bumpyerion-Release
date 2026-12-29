@@ -3,7 +3,7 @@ param([string]$exe = "target\release\ferrox.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null
-Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[],"bookmarks_bar":true,"suggest_web":false,"suggest_aimode":false}'
+Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[],"bookmarks_bar":true,"suggest_web":false,"suggest_ai":false}'
 Set-Content "$cfg\session.json" '{"tabs":[],"active":0,"place":{"x":0,"y":0,"w":1000,"h":700,"max":false}}'
 $now = [int64](([datetime]::UtcNow - [datetime]"1970-01-01").TotalSeconds)
 Set-Content "$cfg\history.json" ('[{"title":"","url":"https://www.google.com/search?q=weather+today","time":' + ($now - 60) + '},{"title":"Pictures of cats","url":"http://127.0.0.1:8098/pics","time":' + ($now - 40) + '},{"title":"","url":"https://www.google.com/search?q=old+thing","time":' + ($now - 20) + '}]')
@@ -39,7 +39,7 @@ $set = Get-Content "$cfg\settings.json" -Raw | ConvertFrom-Json; $null = $p.Clos
 $set.suggest_web = $true; $set | ConvertTo-Json -Depth 8 | Set-Content "$cfg\settings.json"
 $p = Start-Process $exe -PassThru; Start-Sleep 12; $h = [W]::Windows($p.Id)[0]
 [W]::Click($h, 400, 56); Keys "great expecta"; Start-Sleep 4; Shot "typing-4"; Keys "{TAB}"; Keys "{ENTER}"; Start-Sleep 6
-Check ((Now) -match "great[+%20]+expectations") "Google's suggestions are there, and Tab takes the best one ($(Now))"
+Check ((Now) -match 'great(\+|%20|%2B)expectations') "Google's suggestions are there, and Tab takes the best one ($(Now))"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Bumpyerion stopped" }

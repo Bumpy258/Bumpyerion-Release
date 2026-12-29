@@ -454,7 +454,7 @@ pub struct Settings {
     pub suggest_enabled: bool,
     pub suggest_history: bool,
     pub suggest_inline: bool,
-    pub suggest_aimode: bool,
+    pub suggest_ai: bool,
     /// Ask Google/DuckDuckGo for search suggestions while typing in the address bar.
     pub suggest_web: bool,
     /// The rest of the best suggestion in grey in the bar.
@@ -567,7 +567,7 @@ impl Default for Settings {
             suggest_enabled: true,
             suggest_history: true,
             suggest_inline: true,
-            suggest_aimode: true,
+            suggest_ai: false, // was "suggest_aimode", on: most people never use it
             suggest_web: true,
             suggest_ghost: true,
             pw_offer: true,

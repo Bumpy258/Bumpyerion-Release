@@ -6750,8 +6750,9 @@ impl App {
             "web_suggest" => {
                 let (Some(q), lang) = (msg["q"].as_str().filter(|q| self.settings.suggest_web && !q.trim().is_empty() && q.len() <= 300), msg["l"].as_str().unwrap_or("en")) else { return };
                 let (ev, q, lang) = (self.events.clone(), q.to_string(), lang.to_string());
+                let agent = msg["a"].as_str().unwrap_or("").to_string();
                 std::thread::spawn(move || {
-                    let list = suggest::ask(&q, &lang);
+                    let list = suggest::ask(&q, &lang, &agent);
                     let _ = ev.send_event(UserEvent::WebSuggest(q, list));
                 });
             }
@@ -7638,8 +7639,8 @@ impl App {
                 if let Some(v) = msg["suggest_inline"].as_bool() {
                     s.suggest_inline = v;
                 }
-                if let Some(v) = msg["suggest_aimode"].as_bool() {
-                    s.suggest_aimode = v;
+                if let Some(v) = msg["suggest_ai"].as_bool() {
+                    s.suggest_ai = v;
                 }
                 if let Some(v) = msg["ai_enabled"].as_bool() {
                     s.ai_enabled = v;
