@@ -1109,7 +1109,7 @@ enum UserEvent {
     /// The big ad list finished loading: (worked, the user asked for it).
     Blocklist(bool, bool),
     /// An ad wants to be a page: stopped before it loaded.
-    AdPage(u32, String),
+    AdPage(u32, String, bool),
     #[cfg(target_os = "linux")]
     AdLists(Vec<String>),
     #[cfg(target_os = "linux")]
@@ -1121,7 +1121,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | AdPage(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | AdPage(id, ..) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -2868,11 +2868,10 @@ impl App {
         }
     }
 
-    /// An ad wanted to take the place of a page. The page stays; a tab that only was the ad goes.
-    fn ad_page(&mut self, id: u32, url: &str) {
+    /// An ad wanted to take the place of a page. The page stays; a tab that was still `empty` goes.
+    fn ad_page(&mut self, id: u32, url: &str, empty: bool) {
         let t = self.tabs.iter().find(|t| t.id == id);
         let host = t.and_then(|t| store::host_of(&t.url));
-        let empty = t.is_some_and(|t| !t.shown);
         if host.is_some_and(|h| !empty && self.may_open_tabs().contains(&h)) || empty && t.is_some_and(|t| !t.by_page) {
             self.ad_ok(url);
             if let Some(v) = self.page_view(id) {
@@ -2979,7 +2978,7 @@ impl App {
                 if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.elapsed() < Duration::from_secs(10))) {
                     let page = here.lock().map(|h| h.clone()).unwrap_or_default();
                     if ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
-                        let _ = ev_nav.send_event(UserEvent::AdPage(id, u));
+                        let _ = ev_nav.send_event(UserEvent::AdPage(id, u, page.is_empty()));
                         return false;
                     }
                 }
@@ -9776,7 +9775,7 @@ fn main() -> wry::Result<()> {
                         }
                     }
                 }
-                UserEvent::AdPage(id, url) => app.ad_page(id, &url),
+                UserEvent::AdPage(id, url, empty) => app.ad_page(id, &url, empty),
                 #[cfg(target_os = "linux")]
                 UserEvent::AdLists(texts) => {
                     let ev = app.events.clone();

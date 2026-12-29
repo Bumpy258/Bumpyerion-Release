@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null
 . "$PSScriptRoot\window.ps1"
-$bad = @(); $u = "http://127.0.0.1:8098"
+$bad = @(); $u = "http://127.0.0.1:8098"; $page = "http://127.0.0.2:8098" # EasyList hides nothing on 127.0.0.1
 function Check($ok, $what) { "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $what"; if (-not $ok) { $script:bad += $what } }
 function Hits { Invoke-RestMethod "$u/hits" }
 function Hit($k) { [int](Hits).$k }
@@ -20,7 +20,7 @@ $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru; S
 Set-Up ""; Run
 foreach ($i in 1..30) { if (Test-Path "$cfg\ads.dat") { break }; Start-Sleep 2 }
 Check (Test-Path "$cfg\ads.dat") "the lists came: $([int]((Get-Item "$cfg\ads.dat" -ErrorAction SilentlyContinue).Length / 1KB)) KB"
-Open "$u/adpage"; "Seen: $(Sees)"; "$((Hits | ConvertTo-Json -Compress))"
+Open "$page/adpage"; "Seen: $(Sees)"; "$((Hits | ConvertTo-Json -Compress))"
 Check ((Hit "/ads/banner_300x250.gif") -eq 0 -and (Hit "/story.gif") -eq 1) "the banner is not loaded, the picture of the story is"
 Check ((Hit "/ad-box") -eq 0 -and (Hit "/good-box") -eq 1) "the ad frame is not loaded, the good one is"
 Check ((Sees) -contains "/see-ad-hidden-late-hidden-story-shown") "ad boxes are gone, also the late one; the story stays"
@@ -30,7 +30,7 @@ Check ((Sees) -contains "/see-ad-hidden-late-hidden-story-shown") "ad boxes are 
 [W]::Click($h, 146, 487); Start-Sleep 5; Check ((Hit "/ad-hop") -eq 0) "nor by a detour"
 [W]::Click($h, 146, 347); Start-Sleep 5; Check ((Hit "/good-link") -eq 1) "a good link opens"
 Quit; $null = Invoke-RestMethod "$u/hits?0"
-Set-Up ",`"site_prefs`":{`"127.0.0.1`":{`"adblock_off`":true}}"; Run; Open "$u/adpage"; "Seen: $(Sees)"
+Set-Up ",`"site_prefs`":{`"127.0.0.2`":{`"adblock_off`":true}}"; Run; Open "$page/adpage"; "Seen: $(Sees)"
 Check ((Hit "/ads/banner_300x250.gif") -eq 1 -and (Hit "/ad-box") -eq 1 -and (Sees) -contains "/see-ad-shown-late-shown-story-shown") "paused for this site: everything is there"
 Quit
 # How long 600 pictures take, with and without. Three times each.

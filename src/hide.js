@@ -3,14 +3,17 @@
   if (window.__bumpHide || window.top !== window || !/^https?:$/.test(location.protocol)) return;
   var seen = new Set(), todo = { c: [], i: [] }, wait = 0, sheet = null;
   var send = function (m) { m.k = 'hide'; m.u = location.href; try { window.ipc.postMessage(JSON.stringify(m)); } catch (e) {} };
+  // Some sites put their own list of styles in its place.
+  var keep = function () { if (sheet && document.adoptedStyleSheets.indexOf(sheet) < 0) document.adoptedStyleSheets = Array.from(document.adoptedStyleSheets).concat(sheet); };
   Object.defineProperty(window, '__bumpHide', { value: function (css) {
     // Not a <style>: sites may forbid those, or look for them.
-    if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [].concat.apply([], [document.adoptedStyleSheets, [sheet]].map(function (x) { return Array.from(x); })); }
+    if (!sheet) sheet = new CSSStyleSheet();
+    keep();
     css.split('\n').forEach(function (r) { if (r) try { sheet.insertRule(r, sheet.cssRules.length); } catch (e) {} });
   } });
   var note = function (list, name) { var k = (list === todo.c ? '.' : '#') + name; if (name && name.length < 100 && seen.size < 8000 && !seen.has(k)) { seen.add(k); list.push(name); } };
   var look = function (e) { if (e.id) note(todo.i, String(e.id)); var c = e.classList; if (c) for (var i = 0; i < c.length; i++) note(todo.c, c[i]); };
-  var flush = function () { wait = 0; if (todo.c.length + todo.i.length) { send({ c: todo.c.splice(0), i: todo.i.splice(0) }); } };
+  var flush = function () { wait = 0; keep(); if (todo.c.length + todo.i.length) { send({ c: todo.c.splice(0), i: todo.i.splice(0) }); } };
   var soon = function () { if (!wait) wait = setTimeout(flush, 60); };
   send({});
   new MutationObserver(function (all) {

@@ -142,6 +142,8 @@ pub fn watch(v: &WebView, state: Arc<ProxyState>) {
         let (url, page) = (take_pwstr(u), page.borrow());
         let kind = match ctx {
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT if url.split('#').next() == page.split('#').next() => return Ok(()),
+            // A box from a whole ad site is the proxy's: it gets a note with "Allow".
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT if store::host_of(&url).is_some_and(|h| state.is_blocked(&h)) => return Ok(()),
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "subdocument",
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
