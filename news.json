@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.0.47", "date": "December 29, 2026", "items": [
+    ["fixed", "🔎", "Search suggestions", "Google's suggestions now really show up while you type in the address bar.", "settings:Address bar"],
+    ["new", "🖼️", "Pictures and a short line", "Films, books and places show what they are.", "settings:Address bar"],
+    ["new", "⌨️", "Finish it with Tab", "The best suggestion shows in grey. Tab or the right arrow takes it. It has a switch.", "settings:Address bar"],
+    ["better", "🧹", "Google AI Mode is off", "Its row is gone from the list. You can turn it back on.", "settings:Address bar"]
+  ] },
   { "v": "0.2.0.46", "date": "December 29, 2026", "items": [
     ["fixed", "🖱️", "Right-click in panels", "A click or right-click in a panel no longer makes it blink, and the menu comes in one piece."],
     ["better", "💬", "Dark panels", "Messenger and other sites that turn dark late keep their dark colour behind them, not white."],

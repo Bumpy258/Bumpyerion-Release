@@ -496,3 +496,10 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - `restack` goes from the front to the back and puts each view right behind the one before it. The other way round, every view was in front of all the others for a moment.
 - On Windows a menu waits outside the window until it says it is drawn (`up`), or 0.6 seconds.
 - `tests/windows/right_films.ps1` films the menu coming and going, in a panel and in a page.
+
+## Search suggestions (v0.2.0.47)
+
+- `suggest.rs` asks Google (`web_suggest` -> `gotWeb`). Before, the toolbar asked with `fetch`, but neither Google nor DuckDuckGo lets a web page read the answer (no `Access-Control-Allow-Origin`), so nothing ever came.
+- Each suggestion can have a short line and a picture, packed by Google in `google:entityinfo` (a protocol buffer). Pictures only from `encrypted-tbn*.gstatic.com`.
+- `live_google_answers` asks the real Google on every release build.
+- The grey part (`#ghost`) is drawn over the bar; the bar itself keeps what was typed.
