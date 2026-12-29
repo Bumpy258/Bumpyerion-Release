@@ -31,6 +31,10 @@ setTimeout(function(){{var h=function(q){{return getComputedStyle(document.query
         elif key.startswith(("/ad-", "/good-", "/see-", "/story.gif", "/ads/")) and key not in ("/ad-click", "/ad-cover", "/ad-frame"):
             b = b"<title>Other</title><body style='background:#ffd'>other"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/type":
+            # A text box that tells what is in it, and a button for "where does Tab go".
+            b = b"""<title>Type</title><body style='margin:0;background:#fff'><textarea id=t aria-label=thebox style='position:fixed;left:20px;top:20px;width:600px;height:120px;box-sizing:border-box;padding:0;border:0;outline:1px solid;font:20px/30px Consolas,monospace'></textarea><script>t.focus();t.oninput=function(){fetch('/wrote-'+t.value.replace(/[^a-z]/gi,'_'))}</script>"""
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
         elif key in ("/cert", "/plain"):
             b = b"<title>Opened</title><body style='margin:0;background:#00c000'><h1>Opened</h1>"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)

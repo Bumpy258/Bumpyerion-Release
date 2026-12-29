@@ -1018,6 +1018,8 @@ enum UserEvent {
     TabMsg(u32, String),
     /// Search suggestions for what was typed in the address bar.
     WebSuggest(String, Vec<Value>),
+    /// The spelling and grammar check is done: page, number, what it found.
+    Checked(u32, u64, Vec<typing::Mistake>),
     /// A tab's title changed.
     Title(u32, String),
     /// A tab started loading a URL.
@@ -1546,6 +1548,11 @@ struct App {
     pic_copy: bool,
     /// Random per run; proves a message came from the start page.
     corner_token: String,
+    /// Proves a message came from our own typing help, not from the page.
+    type_key: String,
+    words: typing::Words,
+    /// The check runs on a thread of its own, from the first text on.
+    checker: Option<std::sync::mpsc::Sender<(u32, u64, String)>>,
     /// Another app is in front (Windows).
     away: bool,
     /// Animations are paused.
@@ -3002,6 +3009,7 @@ impl App {
             .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
             // On Linux the engine hides them itself.
             .with_initialization_script_for_main_only(if cfg!(windows) && self.settings.adblock { include_str!("hide.js") } else { "" }, true)
+            .with_initialization_script_for_main_only(if private { String::new() } else { include_str!("type.js").replace("__CFG__", &self.type_cfg()).replace("__KEY__", &self.type_key) }, true)
             .with_initialization_script_for_main_only(if private || is_side(id) { String::new() } else { self.spot_script(id) }, true)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
@@ -3945,6 +3953,63 @@ impl App {
 
     fn page_view(&self, id: u32) -> Option<&WebView> {
         self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()).or_else(|| self.side_by_id(id).map(|s| &s.view))
+    }
+
+    fn type_cfg(&self) -> String {
+        let off: Vec<&String> = self.settings.site_prefs.iter().filter(|(_, p)| p.type_off).map(|(h, _)| h).collect();
+        serde_json::json!({ "predict": self.settings.predict, "grammar": self.settings.grammar, "off": off }).to_string()
+    }
+
+    /// Every open page hears about a changed switch.
+    fn type_tell(&self) {
+        let js = format!("window.__bumpType && window.__bumpType('cfg', {})", self.type_cfg());
+        for t in &self.tabs {
+            self.run_in_page(t.id, &js);
+        }
+        for s in self.side.iter().chain(&self.low).chain(self.kept.iter()) {
+            let _ = s.view.evaluate_script(&js);
+        }
+    }
+
+    /// Typing help: the next word, the check, and what to learn from.
+    fn on_typing(&mut self, id: u32, msg: &Value) {
+        let (n, Some(s)) = (msg["n"].as_u64().unwrap_or(0), msg["s"].as_str().filter(|s| s.len() < 40_000)) else { return };
+        match msg["w"].as_str() {
+            Some("p") if self.settings.predict => {
+                if let Some(rest) = self.words.next(s) {
+                    self.run_in_page(id, &format!("window.__bumpType && window.__bumpType('p', {n}, {})", serde_json::json!(rest)));
+                }
+            }
+            Some("l") if self.settings.predict => {
+                if self.words.learn(s) {
+                    store::save_json("words.json", &self.words.mine);
+                }
+            }
+            Some("ok") if s.chars().count() <= 40 => {
+                self.words.mine.ok.insert(s.to_lowercase());
+                store::save_json("words.json", &self.words.mine);
+            }
+            Some("g") if self.settings.grammar => {
+                let ev = self.events.clone();
+                let tx = self.checker.get_or_insert_with(|| {
+                    let (tx, rx) = std::sync::mpsc::channel::<(u32, u64, String)>();
+                    std::thread::spawn(move || {
+                        let mut c = typing::Checker::new();
+                        while let Ok(mut job) = rx.recv() {
+                            while let Ok(newer) = rx.try_recv() {
+                                job = newer; // you typed on: the old text doesn't matter any more
+                            }
+                            let _ = ev.send_event(UserEvent::Checked(job.0, job.1, c.check(&job.2)));
+                        }
+                    });
+                    tx
+                });
+                if tx.send((id, n, s.to_string())).is_err() {
+                    self.checker = None; // it stopped: a new one next time
+                }
+            }
+            _ => {}
+        }
     }
 
     fn run_in_page(&self, id: u32, js: &str) {
@@ -5956,6 +6021,13 @@ impl App {
             }
             return;
         }
+        if k == "type" {
+            // Any page can send this message; only our own script knows the key.
+            if msg["t"].as_str() == Some(self.type_key.as_str()) {
+                self.on_typing(id, &msg);
+            }
+            return;
+        }
         if k == "audio" {
             let on = msg["on"].as_bool().unwrap_or(false);
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
@@ -6432,6 +6504,10 @@ impl App {
                     }
                     if let Some(b) = msg["tabs_ok"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().tabs_ok = b;
+                    }
+                    if let Some(b) = msg["type_off"].as_bool() {
+                        self.settings.site_prefs.entry(host.clone()).or_default().type_off = b;
+                        self.type_tell();
                     }
                     if let Some(b) = msg["dark"].as_bool() {
                         self.settings.site_prefs.entry(host).or_default().dark = b;
@@ -6999,11 +7075,13 @@ impl App {
                 let host = msg["host"].as_str().unwrap_or("").to_string();
                 self.settings.site_prefs.remove(&host);
                 self.save_prefs();
+                self.type_tell();
                 self.certs_forget();
             }
             "site_reset_all" => {
                 self.settings.site_prefs.clear();
                 self.save_prefs();
+                self.type_tell();
                 self.certs_forget();
             }
             "bg_set" => {
@@ -7139,6 +7217,12 @@ impl App {
                     store::save_json("habits.json", &self.habits);
                 }
                 self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "words_clear" => {
+                self.words.mine = typing::Mine::default();
+                store::save_json("words.json", &self.words.mine);
+                self.set_status("Bumpyerion forgot the words you type");
+                self.push_state();
             }
             "habits_clear" => {
                 self.habits = habits::Habits::default();
@@ -7443,6 +7527,12 @@ impl App {
                 if let Some(v) = msg["tab_pics"].as_bool() {
                     s.tab_pics = v;
                 }
+                if let Some(v) = msg["predict"].as_bool() {
+                    s.predict = v;
+                }
+                if let Some(v) = msg["grammar"].as_bool() {
+                    s.grammar = v;
+                }
                 if let Some(v) = msg["hide_nags"].as_bool() {
                     s.hide_nags = v;
                 }
@@ -7659,8 +7749,15 @@ impl App {
                 }
                 self.apply_settings();
                 let look = msg.get("look").is_some() || msg.get("motion").is_some();
+                let typing = msg.get("predict").is_some() || msg.get("grammar").is_some();
+                if !self.settings.grammar {
+                    self.checker = None;
+                }
                 self.each_window(|a| {
                     a.relayout();
+                    if typing {
+                        a.type_tell();
+                    }
                     if look {
                         a.push_theme();
                         set_icon(&a.window, a.settings.look.as_ref());
@@ -9376,6 +9473,9 @@ fn main() -> wry::Result<()> {
         pic_want: None,
         pic_copy: false,
         corner_token: vault::random_token(),
+        type_key: vault::random_token(),
+        words: typing::Words::new(store::load_json("words.json")),
+        checker: None,
         away: false,
         hold: false,
         place: placed,
@@ -9670,8 +9770,12 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::TabMsg(id, raw) => app.on_tab_msg(id, &raw),
+                UserEvent::Checked(id, n, found) => {
+                    let list = app.words.sift(found);
+                    app.run_in_page(id, &format!("window.__bumpType && window.__bumpType('g', {n}, {list})"));
+                }
                 UserEvent::WebSuggest(q, list) => {
-                    let _ = app.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.gotWeb({}, {})", serde_json::json!(q), Value::Array(list)));
+                    let _ = app.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.gotWeb({}, {}, {})", serde_json::json!(q), Value::Array(list), serde_json::json!(app.words.finish(&q))));
                 }
                 UserEvent::Title(id, title) if is_side(id) => {
                     if let Some(sp) = app.side_by_id_mut(id) {

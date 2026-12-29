@@ -37,6 +37,8 @@ pub struct SitePref {
     pub pip_ok: bool,
     /// Force a dark look on this site.
     pub dark: bool,
+    /// No typing help on this site.
+    pub type_off: bool,
     /// "Continue anyway" on the "Not secure" page: which certificate, or "http".
     pub cert_ok: String,
 }
@@ -264,7 +266,7 @@ pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> 
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || !p.cert_ok.is_empty())
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || p.type_off || !p.cert_ok.is_empty())
                 && crate::tls::clean(&p.cert_ok)
         })
         .take(500)
@@ -420,6 +422,9 @@ pub struct Settings {
     pub cookie_banners: bool,
     /// Close messages that complain about the ad blocker.
     pub hide_nags: bool,
+    /// The next word in grey while you type on websites, and the spelling and grammar check.
+    pub predict: bool,
+    pub grammar: bool,
     /// Music controls in the sidebar; apps that count as music, and that don't.
     pub music: bool,
     /// Pause music while a website plays with sound.
@@ -547,6 +552,8 @@ impl Default for Settings {
             mru_tabs: true,
             cookie_banners: true,
             hide_nags: true,
+            predict: true,
+            grammar: false,
             music: true,
             music_pause: true,
             music_fade: true,

@@ -161,10 +161,11 @@
   var typed = false;
   var enter = function (e) {
     var b = good(e); if (b === box) return; if (box) leave(); box = b; if (!b) return;
-    if (!seen.has(b)) seen.set(b, textOf()); last = ''; typed = false; // what was there already isn't yours
+    if (!seen.has(b)) seen.set(b, textOf()); now = textOf(); last = ''; typed = false; // what was there already isn't yours
+    if (eye && !area()) eye.observe(b, { childList: true, characterData: true, subtree: true });
     if (on('grammar')) b.spellcheck = false; // one line under a word, not two
   };
-  var leave = function () { if (typed) learn(); hush(); clearTimeout(waitG); marks = []; wipe('l'); shut(); box = null; };
+  var leave = function () { if (typed) learn(); hush(); clearTimeout(waitG); marks = []; wipe('l'); shut(); if (eye) eye.disconnect(); clearTimeout(later); box = null; };
 
   document.addEventListener('focusin', function (e) { if (cfg.predict || cfg.grammar) enter(e.target); }, true);
   document.addEventListener('focusout', function () { if (box) leave(); }, true);
@@ -172,9 +173,16 @@
   document.addEventListener('input', function (e) {
     if (!e.isTrusted && !quiet || !(cfg.predict || cfg.grammar)) return; if (!box) enter(e.composedPath()[0]); if (!box || !e.composedPath().includes(box)) return;
     if (e.inputType !== 'insertFromPaste') typed = true;
-    var t = textOf(); if (!t.trim() && last.trim()) { learn(); seen.set(box, ''); } else last = t;
-    if (!quiet) took = false; if (e.isComposing) hush(); else ask(); check();
+    busy = e.isComposing; changed(true);
   }, true);
+  // Some boxes (Discord) change their text themselves, without a word. And a chat empties the box when it sends.
+  var busy = false, now = '', later = 0, eye = window.MutationObserver ? new MutationObserver(function () { clearTimeout(later); later = setTimeout(changed, 20); }) : null;
+  var changed = function (sure) {
+    if (!box) return; var t = textOf(); if (t === now && sure !== true) return; now = t;
+    if (!t.trim() && last.trim()) { if (typed) learn(); last = ''; seen.set(box, ''); } else last = t;
+    if (!quiet && sure === true) took = false; if (busy) hush(); else ask(); check();
+  };
+  document.addEventListener('keyup', function (e) { if (box && e.isTrusted) { clearTimeout(later); later = setTimeout(changed, 60); } }, true);
   document.addEventListener('selectionchange', function () { if (ghost && !quiet) { var b = before(); if (!b || b.text !== at) hush(); } });
   var at = '';
   window.addEventListener('keydown', function (e) {
@@ -183,7 +191,7 @@
     if (e.key !== 'Tab' || !ghost || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
     e.preventDefault(); e.stopImmediatePropagation();
     var s = ghost; hush(); quiet = true; insert(s); quiet = false; took = true;
-    setTimeout(function () { if (box) { last = textOf(); typed = true; ask(); check(); } }, 60);
+    typed = true; setTimeout(function () { if (box) { last = now = textOf(); ask(); check(); } }, 60);
   }, true);
   document.addEventListener('click', function (e) {
     if (!e.isTrusted || e.composedPath().indexOf(layer) >= 0) return; shut(); if (!box || !box.contains(e.target)) return;

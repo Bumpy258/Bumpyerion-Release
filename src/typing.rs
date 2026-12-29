@@ -81,6 +81,12 @@ impl Words {
 
     /// What probably comes next: the rest of the word, or the whole next word after a space.
     pub fn next(&self, before: &str) -> Option<String> {
+        // One letter is not worth a key.
+        self.finish(before).filter(|r| before.ends_with(char::is_whitespace) || r.chars().count() > 1)
+    }
+
+    /// The same, also for one letter (the address bar).
+    pub fn finish(&self, before: &str) -> Option<String> {
         let before = before.replace('\u{2019}', "'").replace('\u{a0}', " ");
         let cut = before.char_indices().rev().take_while(|(_, c)| letter(*c)).last().map_or(before.len(), |(i, _)| i);
         let (head, part) = before.split_at(cut);
@@ -106,9 +112,6 @@ impl Words {
             }
         };
         let rest = &word[low.len()..];
-        if !low.is_empty() && rest.chars().count() < 2 {
-            return None; // not worth a key
-        }
         let shout = part.chars().count() > 1 && part.chars().all(|c| !c.is_lowercase());
         Some(match () {
             _ if shout => rest.to_uppercase(),
@@ -217,6 +220,7 @@ mod tests {
         let go = |w: &Words, s: &str| w.next(s).unwrap_or_default();
         assert_eq!((go(&w, "thank y"), go(&w, "thank "), go(&w, "see you tom"), go(&w, "Good mor")), ("ou".into(), "you".into(), "orrow".into(), "ning".into()));
         assert_eq!((go(&w, "i'm go"), go(&w, "TOMOR"), go(&w, "and\nprobab")), ("ing".into(), "ROW".into(), "ly".into()));
+        assert_eq!((w.finish("improv"), w.next("improv")), (Some("e".into()), None));
         // Nothing in the middle of an address or a number, after a full stop, or for a word that is done.
         for s in ["", "www.goo", "me@gma", "a1b", "50pe", "ok. ", "the", "x", "qzxv", "video "] {
             assert_eq!(w.next(s), None, "{s}");

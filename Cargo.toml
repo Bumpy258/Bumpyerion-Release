@@ -15,7 +15,7 @@ argon2 = "0.5"
 zeroize = "1"
 sha2 = "0.10"
 adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
-harper-core = "3.2"
+harper-core = { version = "3.2", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

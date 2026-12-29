@@ -737,7 +737,8 @@
     if (sug.known.has(q)) return Promise.resolve(sug.known.get(q));
     return new Promise(done => { asking = { q, done }; post({ cmd: "web_suggest", q, l: navigator.language || "en", a: navigator.userAgent }); });
   }
-  function gotWeb(q, list) {
+  function gotWeb(q, list, word) {
+    sug.word = word || ""; sug.wordFor = q;
     if (sug.known.size > 60) sug.known.clear();
     if (list.length) sug.known.set(q, list);
     if (asking && asking.q === q) { asking.done(list); asking = null; }
@@ -786,8 +787,13 @@
   const ghostEl = $("#ghost"), pen = document.createElement("canvas").getContext("2d");
   function drawGhost() {
     const q = sug.q, ql = q.toLowerCase(), end = urlEl.selectionStart === q.length && urlEl.selectionEnd === q.length;
-    const it = sug.open && !sug.sel && flag("suggest_ghost") && q.trim().length > 1 && urlEl.value === q && end && sug.items.find((x, i) => i && (x.kind === "past" || x.kind === "search") && x.text.toLowerCase().startsWith(ql) && x.text.length > q.length);
-    ghostEl.textContent = it ? it.text.slice(q.length) : ""; if (!it) return;
+    const ok = sug.open && !sug.sel && flag("suggest_ghost") && q.trim().length > 1 && urlEl.value === q && end, open = /\s$/.test(q);
+    // In the middle of a word: only the rest of that word. After a space: what comes next. Your own searches first.
+    const rest = !ok ? "" : sug.items.reduce((r, x, i) => {
+      if (r || !i || !["past", "search"].includes(x.kind) || !x.text.toLowerCase().startsWith(ql)) return r;
+      const t = x.text.slice(q.length); return open || x.kind === "past" && !/^\s/.test(t) ? t : t.match(/^\S*/)[0];
+    }, "") || (sug.wordFor === q ? sug.word : "");
+    ghostEl.textContent = rest; if (!rest) return;
     const c = getComputedStyle(urlEl), r = urlEl.getBoundingClientRect(); if (pen) pen.font = c.font;
     const x = r.left + parseFloat(c.borderLeftWidth || 0) + parseFloat(c.paddingLeft || 0) + (pen ? pen.measureText(q).width : 0), room = r.right - 14 - x;
     if (pen && room < 24) { ghostEl.textContent = ""; return; }
@@ -1379,7 +1385,7 @@
           <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Bumpy Cleaner (it also signs you out).</small>
           <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
         <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
-          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.type_off ? "no typing help" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
         <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
           ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Bumpy Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
           <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
@@ -1451,6 +1457,7 @@
           <div class="row"><span>Videos may start by themselves</span><div class="switch ${sp.play_ok ? "on" : ""}" data-sp="play_ok"></div></div>
           <div class="row"><span>Show PiP button here</span><div class="switch ${sp.pip_ok ? "on" : ""}" data-sp="pip_ok"></div></div>
           <div class="row"><span>Let this site open new tabs</span><div class="switch ${sp.tabs_ok ? "on" : ""}" data-sp="tabs_ok"></div></div>
+          <div class="row"><span>No typing help here</span><div class="switch ${sp.type_off ? "on" : ""}" data-sp="type_off"></div></div>
           <div class="row"><span>Dark look (Alt+D)</span><div class="switch ${sp.dark ? "on" : ""}" data-sp="dark"></div></div></div>`;
       const bsw = (k) => `<div class="switch ${se[k] ? "on" : ""}" data-bool="${k}"></div>`;
       const sec = !a ? "" : a.bad ? "Not secure (no good certificate)" : a.private ? "Private tab" : /^https:/.test(a.url) ? "Encrypted connection (HTTPS)" : /^http:/.test(a.url) ? "Not secure (plain HTTP)" : "Local page";
@@ -1638,6 +1645,13 @@
           <div class="row"><span>Ask where to save each file</span><div class="switch ${se.download_ask === true ? "on" : ""}" data-bool="download_ask"></div></div>
           <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
           <small class="dim keep">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
+        <div class="card"><h3>Typing on websites</h3>
+          <div class="row"><span>Finish my words</span>${toggle(se.predict !== false, "predict")}</div>
+          <small class="dim">Shows the rest of the word, or the next one, in grey. Tab takes it, Esc hides it. It learns the words you use often.</small>
+          <div class="row"><span>Check spelling and grammar</span>${toggle(!!se.grammar, "grammar")}</div>
+          <small class="dim">A thin line under mistakes in English. Click it to see the fix. Nothing changes by itself. Uses about 150 MB of memory while it is on.</small>
+          <div class="row"><span>Words it learned</span><button class="act" data-wordsclr>Forget them</button></div>
+          <small class="dim">All of this stays on this computer. Never in private tabs or password boxes. Turn it off for one site from the shield.</small></div>
         <div class="card"><h3>Steam</h3>
           <div class="row"><span>Helper buttons on game pages</span>${flagSw("steam_tools")}</div>
           <small class="dim">Adds price history, best price, reviews, Deck and Linux support, and fixes to Steam store pages. Game mode is in Bumpy Control. Sales and official news of your games are on the start page.</small></div>
@@ -2054,6 +2068,7 @@
         sitesSet(cur().concat([{ name: n, url: u, mode: "" }]));
       };
     }
+    el.querySelectorAll("[data-wordsclr]").forEach(s => s.onclick = () => post({ cmd: "words_clear" }));
     el.querySelectorAll("[data-certask]").forEach(s => s.onclick = () => post({ cmd: "site_pref", cert_ok: false }));
     el.querySelectorAll("[data-flag]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.flag]: !flag(s.dataset.flag) }));
     el.querySelectorAll("[data-sw=bmbar]").forEach(s => s.onclick = () => post({ cmd: "set", bookmarks_bar: se.bookmarks_bar === false }));
@@ -2287,6 +2302,7 @@
       ["Shortcuts", "keys", () => "", ["Custom shortcuts", "Shortcuts"]]]],
     ["Browsing", [
       ["Browsing", "globe", () => "", ["Browsing", "Startup", "Default browser"]],
+      ["Typing", "keys", () => "", ["Typing on websites"]],
       ["Address bar", "find", () => "", ["Address bar suggestions", "Address bar shortcuts"]],
       ["Sidebar and video", "play", () => "", ["Sidebar and video"]]]],
     ["Safety", [
