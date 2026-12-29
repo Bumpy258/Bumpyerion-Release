@@ -18,10 +18,10 @@ public class Swap {
   static int[] Grab(int x, int y) { BitBlt(mem, 0, 0, W, H, scr, x, y, 0x00CC0020); var r = new int[(W / 6) * (H / 6)]; for (int j = 0, n = 0; j < H / 6; j++) for (int i = 0; i < W / 6; i++) r[n++] = Marshal.ReadInt32(bits, (j * 6 * W + i * 6) * 4) & 0xFFFFFF; return r; }
   static bool Same(int a, int b) { return Math.Abs((a & 255) - (b & 255)) < 40 && Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) < 40 && Math.Abs((a >> 16) - (b >> 16)) < 40; }
   // zones: x, y, w, h each, inside the window. For each: when it changed, and what it showed that is neither before nor after.
-  public static string Film(IntPtr h, int cx, int cy, int ms, int ww, int hh, int[] zones, string[] names) {
+  public static string Film(IntPtr h, int cx, int cy, int ms, int ww, int hh, int[] zones, string[] names, bool right = false) {
     P o = new P(); ClientToScreen(h, ref o); Setup(ww, hh); SetCursorPos(o.X + cx, o.Y + cy); System.Threading.Thread.Sleep(900);
     var pics = new List<int[]>(); var at = new List<long>(); pics.Add(Grab(o.X, o.Y)); at.Add(0);
-    mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); var w = Stopwatch.StartNew();
+    mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); var w = Stopwatch.StartNew();
     while (w.ElapsedMilliseconds < ms) { pics.Add(Grab(o.X, o.Y)); at.Add(w.ElapsedMilliseconds); }
     var last = pics[pics.Count - 1]; string s = pics.Count + " pictures"; int cols = ww / 6;
     for (int z = 0; z < names.Length; z++) {
