@@ -1,7 +1,7 @@
 [
   { "v": "0.2.0.48", "date": "December 29, 2026", "items": [
-    ["new", "✍️", "Finish my words", "In text boxes on websites the rest of the word shows in grey. Tab takes it. It learns your words, only on your computer.", "settings:Typing"],
-    ["new", "✅", "Spelling and grammar check", "Off until you turn it on. A thin line under mistakes in English, and a click repairs them.", "settings:Typing"],
+    ["new", "✍️", "Finish my words", "In text boxes on websites the rest of the word shows in grey. Tab takes it. It learns your words, only on your computer.", "settings:Browsing"],
+    ["new", "✅", "Spelling and grammar check", "Off until you turn it on. A thin line under mistakes in English, and a click repairs them.", "settings:Browsing"],
     ["better", "🔎", "Better grey text in the address bar", "It finishes your word first, then guesses the next one after a space.", "settings:Address bar"]
   ] },
   { "v": "0.2.0.47", "date": "December 29, 2026", "items": [

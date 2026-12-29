@@ -10,7 +10,7 @@ const ok = (c, m) => console.log(c ? "ok  " : "FAIL", m);
   $('[data-bool="adblock"]').onclick(); ok(sent[sent.length - 1].adblock === true, "quick switch");
   const names = all("[data-setcat]").map((c) => c.dataset.setcat), open = (k) => { w.ferrox.state({ ...S, settings: { ...S.settings, set_cat: k } }); };
   for (const k of names) { $(`[data-setcat="${k}"]`).onclick(); if (sent[sent.length - 1].set_cat !== k) ok(false, k); open(k); if (!shown().length) ok(false, "empty page " + k); shown().forEach((t) => seen.add(t)); }
-  const cards = all(".card"); ok(names.length === 13 && seen.size === cards.length, "every settings card is on a page: " + cards.map((c) => c.querySelector("h3").firstChild.textContent).filter((t) => !seen.has(t)).join());
+  const cards = all(".card"); ok(names.length === 12 && seen.size === cards.length, "every settings card is on a page: " + cards.map((c) => c.querySelector("h3").firstChild.textContent).filter((t) => !seen.has(t)).join());
   open("Look"); ok(shown().join() === "Theme,Start page background,Layout" && $("#sethome").style.display === "none", "one page at a time"); $("#setback").onclick(); ok(sent[sent.length - 1].set_cat === "", "back to the first page");
   const h = $(".help"), qm = $(".qm"); ok(h.style.display === "none", "help is hidden"); qm.onclick({ stopPropagation() {} }); ok(h.style.display === "block", "until ? is pressed");
   open("Import and backup"); ok(all(".keep").some((k) => /plain text/.test(k.textContent) && k.style.display !== "none"), "warnings stay in sight");
