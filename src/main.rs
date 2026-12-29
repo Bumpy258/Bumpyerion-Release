@@ -27,6 +27,7 @@ mod steam;
 mod store;
 mod update;
 mod tls;
+mod typing;
 mod vault;
 
 use control::{Monitor, SideSite, Settings, Stats};
