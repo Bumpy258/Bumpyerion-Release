@@ -313,7 +313,7 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
     put(d, 'grp');
   }); if (fly) w.style.height = 'auto', send({ k: 'h', h: Math.ceil(w.getBoundingClientRect().height) }), w.style.height = ''; };
   draw();
-  requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(function () { send({ k: 'up' }); }, 20); }); });
+  if (window.requestAnimationFrame) requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(function () { send({ k: 'up' }); }, 20); }); });
   w.addEventListener('mouseleave', function () { clearTimeout(wait); });
   window.__load = function (d) { D = d; box = null; zl = null; w.textContent = ''; w.scrollTop = 0; w.style.height = 'auto'; paint(); draw(); w.style.height = ''; };
   window.__zoom = function (p) { if (zl) zl.textContent = p + '%'; };
@@ -6003,8 +6003,8 @@ impl App {
         }
         if k == "page_click" {
             self.page_clicked = Some(Instant::now());
-            if self.active == Some(id) {
-                self.close_menu(true);
+            if self.active == Some(id) || self.split == Some(id) || is_side(id) {
+                self.close_menu(true); // a click beside it, in a page or a panel
             }
             if self.active == Some(id) && self.side.is_some() && !self.settings.side_docked {
                 self.stash_side();

@@ -1,4 +1,8 @@
 [
+  { "v": "0.2.0.46", "date": "December 29, 2026", "items": [
+    ["fixed", "🖱️", "Right-click in panels", "Nothing blinks any more when the menu opens, and it comes in one piece."],
+    ["fixed", "👆", "The menu goes away", "A click somewhere else in a side panel closes the right-click menu."]
+  ] },
   { "v": "0.2.0.45", "date": "December 28, 2026", "items": [
     ["new", "🛡️", "A much stronger ad blocker", "It now uses EasyList and EasyPrivacy, and looks at whole addresses and at the page, not only at the names of sites."],
     ["new", "🧹", "No more empty ad boxes", "The boxes of ads are taken away too, not only the ads in them."],
