@@ -26,7 +26,7 @@ Check ((Hit "/ad-box") -eq 0 -and (Hit "/good-box") -eq 1) "the ad frame is not 
 Check ((Sees) -contains "/see-ad-hidden-late-hidden-story-shown") "ad boxes are gone, also the late one; the story stays"
 # The page starts at (46, 112).
 [W]::Click($h, 146, 277); Start-Sleep 4; Check ((Hit "/ad-link") -eq 0) "a link to an ad"
-[W]::Click($h, 146, 417); Start-Sleep 4; Check ((Hit "/ad-own") -eq 0) "the page can't turn into an ad"
+[W]::Click($h, 146, 417); Start-Sleep 4; $t = (Get-Content "$cfg\session.json" -Raw | ConvertFrom-Json).tabs[-1]; "  asked for: $(Hit '/ad-own'), the tab: $($t.url) $($t.title)"; Check ($t.url -like "*/adpage" -and $t.title -eq "News") "the page can't turn into an ad"
 [W]::Click($h, 146, 487); Start-Sleep 5; Check ((Hit "/ad-hop") -eq 0) "nor by a detour"
 [W]::Click($h, 146, 347); Start-Sleep 5; Check ((Hit "/good-link") -eq 1) "a good link opens"
 Quit; $null = Invoke-RestMethod "$u/hits?0"

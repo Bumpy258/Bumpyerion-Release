@@ -2861,6 +2861,9 @@ impl App {
 
     /// You open this yourself, so it may be an ad.
     fn ad_ok(&self, id: u32, url: &str) {
+        if let Ok(mut r) = self.proxy.refused.lock() {
+            r.clear();
+        }
         if ads::paid_click(url) || self.proxy.ad_page(url, "https://bumpyerion.invalid/") {
             if let Ok(mut t) = self.flags.ad_ok.lock() {
                 *t = Some((id, Instant::now()));
@@ -2978,6 +2981,9 @@ impl App {
                 if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.0 == id && t.1.elapsed() < Duration::from_secs(10))) {
                     let page = here.lock().map(|h| h.clone()).unwrap_or_default();
                     if ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
+                        if let Ok(mut r) = ads_nav.refused.lock() {
+                            r.clone_from(&u);
+                        }
                         let _ = ev_nav.send_event(UserEvent::AdPage(id, u, page.is_empty()));
                         return false;
                     }

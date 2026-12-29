@@ -77,6 +77,8 @@ pub struct ProxyState {
     extra: RwLock<HashSet<String>>,
     /// Whole addresses and page parts (see `ads.rs`).
     pub engine: RwLock<Option<adblock::Engine>>,
+    /// The last ad page that was refused. Windows may already be on its way to it.
+    pub refused: Mutex<String>,
     /// Sites (and their subdomains) where the ad blocker is paused: it only stops
     /// blocking requests to the site's own domains, not third-party ads on it.
     allow: Mutex<HashSet<String>>,
@@ -115,6 +117,7 @@ impl ProxyState {
             blocklist: DEFAULT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
             extra: RwLock::new(HashSet::new()),
             engine: RwLock::new(None),
+            refused: Mutex::default(),
             allow: Mutex::new(HashSet::new()),
             bucket: Mutex::new(Bucket { available: 0.0, last: Instant::now() }),
             conns: Mutex::new(Vec::new()),

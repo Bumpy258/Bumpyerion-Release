@@ -118,7 +118,7 @@ onclick=function(){v.currentTime=40;v.play();scrollTo(0,1500)};setInterval(funct
             s.send_header("Content-Length", str(len(b))); s.end_headers()
             try: s.wfile.write(b)
             except OSError: pass
-        elif key == "/detour":
+        elif key == "/hop":
             s.send_response(302); s.send_header("Location","/refused"); s.send_header("Content-Length","0"); s.end_headers()
         elif key in ("/boxes", "/player", "/refused", "/gone", "/raw"):
             fr = lambda u, x, y, a="allowfullscreen": f"<iframe {a} src='{u}' style='position:fixed;left:{x}px;top:{y}px;width:330px;height:190px;border:0'></iframe>"

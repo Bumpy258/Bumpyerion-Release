@@ -141,6 +141,7 @@ pub fn watch(v: &WebView, state: Arc<ProxyState>) {
         }
         let (url, page) = (take_pwstr(u), page.borrow());
         let kind = match ctx {
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT if state.refused.lock().is_ok_and(|r| *r == url) => "refused",
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT if url.split('#').next() == page.split('#').next() => return Ok(()),
             // A box from a whole ad site is the proxy's: it gets a note with "Allow".
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT if store::host_of(&url).is_some_and(|h| state.is_blocked(&h)) => return Ok(()),
@@ -155,7 +156,7 @@ pub fn watch(v: &WebView, state: Arc<ProxyState>) {
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => "ping",
             _ => "other",
         };
-        if state.stops(&url, &page, kind) {
+        if kind == "refused" || state.stops(&url, &page, kind) {
             state.blocked.fetch_add(1, Ordering::Relaxed);
             unsafe { a.SetResponse(&env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!("Access-Control-Allow-Origin: *"))?)? };
         }
