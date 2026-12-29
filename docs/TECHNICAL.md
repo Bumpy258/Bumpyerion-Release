@@ -490,3 +490,9 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - `paid_click`: an address with two or more ad codes, one of them only used by ad networks (`cost_cpc`, `zone_id`, ...), can't open a tab, a box, or replace a page. What you type or choose with "Open it" always opens.
 - Pausing the blocker for a site pauses all of `ads.rs` there. Whole ad sites stay stopped by the proxy, which doesn't know the page.
 - Not done: scriptlets and procedural rules, so video ads inside players like YouTube's are not promised.
+
+## Right-click menu and the order of views (v0.2.0.46)
+
+- `restack` goes from the front to the back and puts each view right behind the one before it. The other way round, every view was in front of all the others for a moment.
+- On Windows a menu waits outside the window until it says it is drawn (`up`), or 0.6 seconds.
+- `tests/windows/right_films.ps1` films the menu coming and going, in a panel and in a page.
