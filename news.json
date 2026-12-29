@@ -1,4 +1,9 @@
 [
+  { "v": "0.2.0.45", "date": "December 28, 2026", "items": [
+    ["new", "🛡️", "A much stronger ad blocker", "It now uses EasyList and EasyPrivacy, and looks at whole addresses and at the page, not only at the names of sites."],
+    ["new", "🧹", "No more empty ad boxes", "The boxes of ads are taken away too, not only the ads in them."],
+    ["better", "🚫", "Ad pages are stopped", "Links made for paid clicks can't open a tab or take over the one you are in. You can still open them from the note."]
+  ] },
   { "v": "0.2.0.44", "date": "December 28, 2026", "items": [
     ["new", "🌙", "Panels stay awake, until you say Sleep", "Close a side panel and it goes on as you left it. Right-click its icon for Sleep: no sound, no memory. Click it to wake it up."],
     ["better", "🪟", "Smoother side panels", "Top bar, site and page now come together. The top bar went empty for a moment with every switch."],

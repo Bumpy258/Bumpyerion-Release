@@ -14,12 +14,14 @@ aes-gcm = "0.10"
 argon2 = "0.5"
 zeroize = "1"
 sha2 = "0.10"
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 gdkx11 = "0.19"
 x11-dl = "2"
-webkit2gtk = "3"
+webkit2gtk = { version = "3", features = ["v2_24"] }
+adblock = { version = "0.14", default-features = false, features = ["content-blocking"] }
 
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18.0", default-features = false }

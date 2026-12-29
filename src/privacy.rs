@@ -15,6 +15,9 @@ pub struct Flags {
     pub download_dir: std::sync::Mutex<String>,
     /// Sites you continue to without a good certificate: host and certificate. The second one is for private tabs.
     pub cert_ok: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// A page may not open ads or turn into one. The second: you asked for one yourself, a moment ago.
+    pub no_ad_pages: AtomicBool,
+    pub ad_ok: std::sync::Mutex<Option<(u32, std::time::Instant)>>,
     pub cert_private: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 

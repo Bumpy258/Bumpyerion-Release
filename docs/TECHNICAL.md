@@ -134,7 +134,6 @@ Limits: mute works by muting the page's own audio/video elements (some players c
 ## Known limits
 
 * No CPU limiter: the CPU number is shown but not enforced.
-* Ad blocking is by domain only (no cosmetic filtering, no EasyList parsing yet).
 * No extensions or profiles yet; no bookmarks bar or folders.
 * Download progress is shown as Downloading/Done (no percentage), and there is no pause or cancel.
 * Proxy and settings code have unit tests (`cargo test`); the window code was written
@@ -482,3 +481,12 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - Opening: the next panel draws itself outside, then panel, bar and page change together (`side_drawn`). Closing a pinned panel: the page first draws its new width, then the panel goes (`close_one`, `side_left`).
 - `tests/windows/panels.ps1` films all three parts (`swap.ps1`): each may change once, and together.
 - Music: when an app has no slider at the moment it is told to play, `fade` waits for it. `known` remembers the program of an app that Windows gives another name.
+
+## Ad blocker (v0.2.0.45)
+
+- Two parts. The proxy stops whole sites by name. `ads.rs` stops single addresses and hides ad boxes, with EasyList and EasyPrivacy in the `adblock` crate (MPL-2.0). The lists are not part of Bumpyerion: it downloads them from easylist.to every 4 days and keeps them ready in `ads.dat`.
+- Windows: every request of a page goes through `ads::watch` (about 0.01 ms each). `hide.js` tells the classes and ids of a page, and gets the style that hides the ad ones.
+- Linux: WebKit does both itself, from the same lists as content rules (`ad-rules` folder).
+- `paid_click`: an address with two or more ad codes, one of them only used by ad networks (`cost_cpc`, `zone_id`, ...), can't open a tab, a box, or replace a page. What you type or choose with "Open it" always opens.
+- Pausing the blocker for a site pauses all of `ads.rs` there. Whole ad sites stay stopped by the proxy, which doesn't know the page.
+- Not done: scriptlets and procedural rules, so video ads inside players like YouTube's are not promised.
