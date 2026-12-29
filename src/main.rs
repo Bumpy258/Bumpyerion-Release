@@ -2404,10 +2404,10 @@ impl App {
         let low = self.low.as_ref().map(|s| &s.view);
         // From the front to the back, each right behind the one before it. The other way round, each of them would be
         // in front of all the others for a moment: a panel over the menu, for example.
-        let mut front: Option<&WebView> = None;
-        for v in [self.cinema_view(), self.pops[1].view.as_ref(), self.pops[0].view.as_ref(), self.sub_view.as_ref(), self.menu_view.as_ref(), self.toast_view.as_ref(), self.shot_view.as_ref(), self.panel_view.as_ref(), self.low_head.as_ref(), low, self.head_view.as_ref(), before, side].into_iter().flatten() {
-            if front.is_some_and(|f| std::ptr::eq(f, v)) {
-                continue;
+        let (full, mut front) = (self.cinema_view(), None::<&WebView>);
+        for v in [full, self.pops[1].view.as_ref(), self.pops[0].view.as_ref(), self.sub_view.as_ref(), self.menu_view.as_ref(), self.toast_view.as_ref(), self.shot_view.as_ref(), self.panel_view.as_ref(), self.low_head.as_ref(), low, self.head_view.as_ref(), before, side].into_iter().flatten() {
+            if front.is_some() && full.is_some_and(|f| std::ptr::eq(f, v)) {
+                continue; // a panel that fills the screen is already in front
             }
             raise_under(v, front);
             front = Some(v);
