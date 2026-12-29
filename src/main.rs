@@ -313,6 +313,7 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
     put(d, 'grp');
   }); if (fly) w.style.height = 'auto', send({ k: 'h', h: Math.ceil(w.getBoundingClientRect().height) }), w.style.height = ''; };
   draw();
+  requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(function () { send({ k: 'up' }); }, 20); }); });
   w.addEventListener('mouseleave', function () { clearTimeout(wait); });
   window.__load = function (d) { D = d; box = null; zl = null; w.textContent = ''; w.scrollTop = 0; w.style.height = 'auto'; paint(); draw(); w.style.height = ''; };
   window.__zoom = function (p) { if (zl) zl.textContent = p + '%'; };
@@ -1528,6 +1529,9 @@ struct App {
     side_in: bool,
     /// A pinned panel has just come: the page still has its old width, partly outside the window.
     settle: bool,
+    /// The open menu is drawn and in its place; which menu it is.
+    menu_up: bool,
+    menu_seq: u32,
     /// `side` and `low` changed places for a moment, to do something with the lower panel.
     flipped: bool,
     wish_busy: bool,
@@ -2398,17 +2402,15 @@ impl App {
         let side = self.side.as_ref().map(|s| &s.view);
         let before = self.leaving.as_ref().map(|s| &s.view);
         let low = self.low.as_ref().map(|s| &s.view);
-        // The next panel goes straight behind the one before it: raised first, it would show for a moment.
-        if let (Some(s), Some(b)) = (side, before) {
-            raise(b);
-            raise_under(s, Some(b));
-        }
-        let side = side.filter(|_| before.is_none());
-        for v in [side, self.head_view.as_ref(), low, self.low_head.as_ref(), self.panel_view.as_ref(), self.shot_view.as_ref(), self.toast_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.pops[0].view.as_ref(), self.pops[1].view.as_ref()].into_iter().flatten() {
-            raise(v);
-        }
-        if let Some(v) = self.cinema_view() {
-            raise(v);
+        // From the front to the back, each right behind the one before it. The other way round, each of them would be
+        // in front of all the others for a moment: a panel over the menu, for example.
+        let mut front: Option<&WebView> = None;
+        for v in [self.cinema_view(), self.pops[1].view.as_ref(), self.pops[0].view.as_ref(), self.sub_view.as_ref(), self.menu_view.as_ref(), self.toast_view.as_ref(), self.shot_view.as_ref(), self.panel_view.as_ref(), self.low_head.as_ref(), low, self.head_view.as_ref(), before, side].into_iter().flatten() {
+            if front.is_some_and(|f| std::ptr::eq(f, v)) {
+                continue;
+            }
+            raise_under(v, front);
+            front = Some(v);
         }
     }
 
@@ -2498,6 +2500,14 @@ impl App {
     }
 
     fn menu_rect(&self) -> Rect {
+        let mut r = self.menu_place();
+        if !self.menu_up {
+            r.position = LogicalPosition::new(-5000.0, 0.0).into(); // it still draws itself
+        }
+        r
+    }
+
+    fn menu_place(&self) -> Rect {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         let top = self.top_h();
@@ -2691,6 +2701,17 @@ impl App {
     fn open_menu(&mut self, items: &Value, vars: &Value) {
         let init = serde_json::json!({ "items": items, "vars": vars });
         let ev = self.events.clone();
+        // On Linux a view has to be in its place from the start.
+        self.menu_up = cfg!(target_os = "linux");
+        self.menu_seq += 1;
+        if !self.menu_up {
+            // It tells when it is drawn. In case it never does:
+            let (ev, seq) = (self.events.clone(), self.menu_seq);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(600));
+                let _ = ev.send_event(UserEvent::MenuMsg(format!("{{\"k\":\"up\",\"n\":{seq}}}")));
+            });
+        }
         let script = format!("window.__init = {};", init);
         let view = new_view(self.ext)
             .with_background_color(self.own_back())
@@ -2764,6 +2785,13 @@ impl App {
     fn on_menu_msg(&mut self, raw: &str) {
         let Ok(m) = serde_json::from_str::<Value>(raw) else { return };
         match m["k"].as_str() {
+            Some("up") if m["n"].as_u64().is_none_or(|n| n == self.menu_seq as u64) => {
+                if !std::mem::replace(&mut self.menu_up, true) {
+                    if let Some(v) = &self.menu_view {
+                        let _ = v.set_bounds(self.menu_place());
+                    }
+                }
+            }
             Some("pick") => {
                 if let Some(i) = m["i"].as_u64() {
                     self.close_menu(false);
@@ -9325,6 +9353,8 @@ fn main() -> wry::Result<()> {
         hello_busy: false,
         side_in: false,
         settle: false,
+        menu_up: false,
+        menu_seq: 0,
         wish_busy: false,
         ctx_page: 0,
         pic_want: None,
