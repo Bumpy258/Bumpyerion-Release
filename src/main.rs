@@ -28,6 +28,7 @@ mod store;
 mod update;
 mod suggest;
 mod tls;
+mod typing;
 mod vault;
 
 use control::{Monitor, SideSite, Settings, Stats};
