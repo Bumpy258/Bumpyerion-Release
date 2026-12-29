@@ -2860,10 +2860,10 @@ impl App {
     }
 
     /// You open this yourself, so it may be an ad.
-    fn ad_ok(&self, url: &str) {
+    fn ad_ok(&self, id: u32, url: &str) {
         if ads::paid_click(url) || self.proxy.ad_page(url, "https://bumpyerion.invalid/") {
             if let Ok(mut t) = self.flags.ad_ok.lock() {
-                *t = Some(Instant::now());
+                *t = Some((id, Instant::now()));
             }
         }
     }
@@ -2873,7 +2873,7 @@ impl App {
         let t = self.tabs.iter().find(|t| t.id == id);
         let host = t.and_then(|t| store::host_of(&t.url));
         if host.is_some_and(|h| !empty && self.may_open_tabs().contains(&h)) || empty && t.is_some_and(|t| !t.by_page) {
-            self.ad_ok(url);
+            self.ad_ok(id, url);
             if let Some(v) = self.page_view(id) {
                 let _ = v.load_url(url);
             }
@@ -2975,7 +2975,7 @@ impl App {
                     let _ = ev_nav.send_event(UserEvent::BadChoice(id, what.trim_end_matches('/').to_string()));
                     return false;
                 }
-                if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.elapsed() < Duration::from_secs(10))) {
+                if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.0 == id && t.1.elapsed() < Duration::from_secs(10))) {
                     let page = here.lock().map(|h| h.clone()).unwrap_or_default();
                     if ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
                         let _ = ev_nav.send_event(UserEvent::AdPage(id, u, page.is_empty()));
@@ -3124,7 +3124,7 @@ impl App {
     fn open_tab(&mut self, url: &str, private: bool) {
         let title = if private { "Private tab" } else if url.is_empty() { "Bumpy Corner" } else { "Loading..." };
         let from = self.active;
-        self.ad_ok(url);
+        self.ad_ok(self.next_id, url);
         let id = self.push_tab(title, url, true, private);
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id && !url.is_empty()) {
             t.from = from;
@@ -3344,8 +3344,8 @@ impl App {
 
     fn navigate(&mut self, text: &str) {
         let url = self.resolve_input(text);
-        self.ad_ok(&url);
         let Some(id) = self.active else { return };
+        self.ad_ok(id, &url);
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
         self.tabs[idx].url = url.clone();
         self.tabs[idx].title = "Loading...".into();
