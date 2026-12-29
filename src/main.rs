@@ -13,6 +13,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod ads;
 mod alerts;
 mod control;
 mod habits;
@@ -376,6 +377,15 @@ const JUNK_SCRIPT: &str = r#"
     try { return window.top.location.hostname; } catch (e) {}
     try { var a = location.ancestorOrigins; return new URL(a[a.length - 1]).hostname; } catch (e) { return location.hostname; }
   };
+  // The codes ad networks put in a paid click (the app looks closer, see ads.rs).
+  var paid = function (u) {
+    var sure = 0, all = 0;
+    u.searchParams.forEach(function (v, k) {
+      k = k.toLowerCase().replace(/[^a-z0-9]/g, ''); if (!v) return;
+      if (/^(costcp[cm]|cpccost|(ad)?zoneid|placementid|subidshort|bannerid)$/.test(k)) { sure++; all++; } else if (/^(pub(lisher)?id|campaignid|subid|clickid|creativeid|cost)$/.test(k)) all++;
+    });
+    return sure > 0 && all > 1;
+  };
   // The address when it is junk, else null.
   var junk = function (u) {
     try { u = new URL(u, document.baseURI); } catch (e) { return null; }
@@ -383,6 +393,7 @@ const JUNK_SCRIPT: &str = r#"
     var from = own();
     if (POPOK.indexOf(from.replace(/^www\./, '')) >= 0) return null;
     if ([siteOf(from), siteOf(location.hostname)].indexOf(siteOf(u.hostname)) >= 0) return null;
+    if (paid(u)) return u.href; // whatever you clicked, this is a paid ad
     if (clicked && Date.now() - clicked.t < 3000 && siteOf(clicked.h) === siteOf(u.hostname)) return null;
     if (/(^|[.\/_-])(log-?in|sign-?in|sso|openid|oauth2?|authorize|auth|accounts?|paypal|checkout)([.\/_]|$)/i.test(u.hostname + u.pathname)) return null;
     return u.href;
@@ -1097,6 +1108,12 @@ enum UserEvent {
     Back(Option<String>),
     /// The big ad list finished loading: (worked, the user asked for it).
     Blocklist(bool, bool),
+    /// An ad wants to be a page: stopped before it loaded.
+    AdPage(u32, String),
+    #[cfg(target_os = "linux")]
+    AdLists(Vec<String>),
+    #[cfg(target_os = "linux")]
+    AdRules(ads::rules::Rules),
 }
 
 impl UserEvent {
@@ -1104,7 +1121,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | AdPage(id, _) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1210,6 +1227,8 @@ struct Tab {
     id: u32,
     /// The tab that was in front when a link opened this one.
     from: Option<u32>,
+    /// A page opened it, not you.
+    by_page: bool,
     /// A real page has been on screen (the page script reports it).
     shown: bool,
     title: String,
@@ -1531,6 +1550,8 @@ struct App {
     upd_fail: Option<Instant>,
     /// Pausing music for videos, and if the mini player makes sound.
     auto: music::Auto,
+    #[cfg(target_os = "linux")]
+    ad_rules: Option<ads::rules::Rules>,
     /// Panels that sleep: their site, and the page they were on.
     slept: HashMap<String, String>,
     /// The colour behind each panel's page.
@@ -2827,27 +2848,60 @@ impl App {
 
     /// The second check, for tabs a page did manage to ask for: bad sites, and more than one tab per click.
     fn is_junk_tab(&mut self, from: u32, url: &str) -> bool {
-        let host = self.tabs.iter().find(|t| t.id == from).and_then(|t| store::host_of(&t.url));
+        let page = self.tabs.iter().find(|t| t.id == from).map(|t| t.url.clone()).unwrap_or_default();
+        let host = store::host_of(&page);
         if !self.settings.block_popups || is_side(from) || host.is_some_and(|h| self.may_open_tabs().contains(&h)) {
             return false;
         }
         let (last, now) = (self.tab_opened, Instant::now());
         self.tab_opened = Some((from, now));
-        store::host_of(url).is_some_and(|h| self.proxy.is_blocked(&h))
+        self.proxy.ad_page(url, &page)
             || last.is_some_and(|(id, at)| id == from && now.duration_since(at) < Duration::from_millis(1500) && !self.page_clicked.is_some_and(|c| c > at))
+    }
+
+    /// You open this yourself, so it may be an ad.
+    fn ad_ok(&self, url: &str) {
+        if ads::paid_click(url) || self.proxy.ad_page(url, "https://bumpyerion.invalid/") {
+            if let Ok(mut t) = self.flags.ad_ok.lock() {
+                *t = Some(Instant::now());
+            }
+        }
+    }
+
+    /// An ad wanted to take the place of a page. The page stays; a tab that only was the ad goes.
+    fn ad_page(&mut self, id: u32, url: &str) {
+        let t = self.tabs.iter().find(|t| t.id == id);
+        let host = t.and_then(|t| store::host_of(&t.url));
+        let empty = t.is_some_and(|t| !t.shown);
+        if host.is_some_and(|h| !empty && self.may_open_tabs().contains(&h)) || empty && t.is_some_and(|t| !t.by_page) {
+            self.ad_ok(url);
+            if let Some(v) = self.page_view(id) {
+                let _ = v.load_url(url);
+            }
+            return;
+        }
+        if empty && self.tabs.len() > 1 {
+            self.close_tab(id);
+        }
+        if cfg!(target_os = "linux") && !empty {
+            // WebKit also asks for boxes inside the page. Those are no news.
+            self.set_status("Blocked an ad");
+            return self.push_state();
+        }
+        self.junk_note(id, url);
     }
 
     /// Say that a tab was stopped, with a button to open it after all.
     fn junk_note(&mut self, from: u32, url: &str) {
         let host = store::host_of(url).unwrap_or_default();
-        self.set_status(format!("Blocked a new tab: {host}"));
+        self.set_status(format!("Blocked an ad page: {host}"));
         self.push_state();
         // A private page must not end up in a normal tab, and other notes are not pushed away.
         let private = self.tabs.iter().any(|t| t.id == from && t.private);
         if private || self.hold || self.locked || !self.wants("popup") || self.toast_view.is_some() && self.toast_kind != "popup" {
             return;
         }
-        self.show_toast(alerts::Note { title: "Blocked a new tab".into(), text: host, go: "Open it", no: "Close", act: alerts::Go::Page(url.into()), kind: "popup" });
+        self.show_toast(alerts::Note { title: "Blocked an ad page".into(), text: host, go: "Open it", no: "Close", act: alerts::Go::Page(url.into()), kind: "popup" });
     }
 
     /// The part that stops junk tabs. It also runs inside boxes from other sites, where video players live.
@@ -2886,6 +2940,10 @@ impl App {
     fn make_view(&self, id: u32, url: &str, private: bool, bounds: Rect) -> wry::Result<WebView> {
         let ev_nav = self.events.clone();
         let flags_nav = self.flags.clone();
+        let ads_nav = self.proxy.clone();
+        // The page that is there now.
+        let here = Arc::new(std::sync::Mutex::new(String::new()));
+        let here2 = here.clone();
         let flags_perm = self.flags.clone();
         let flags_dl = self.flags.clone();
         let ev_title = self.events.clone();
@@ -2908,6 +2966,8 @@ impl App {
             .with_initialization_script_for_main_only(music::script(self.settings.music && !private), true)
             .with_initialization_script_for_main_only(if self.settings.pip_button { pip::button(&self.pip_sites()) } else { String::new() }, false)
             .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
+            // On Linux the engine hides them itself.
+            .with_initialization_script_for_main_only(if cfg!(windows) && self.settings.adblock { include_str!("hide.js") } else { "" }, true)
             .with_initialization_script_for_main_only(if private || is_side(id) { String::new() } else { self.spot_script(id) }, true)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
@@ -2915,6 +2975,13 @@ impl App {
                 if let Some(what) = u.strip_prefix(tls::BUTTON) {
                     let _ = ev_nav.send_event(UserEvent::BadChoice(id, what.trim_end_matches('/').to_string()));
                     return false;
+                }
+                if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.elapsed() < Duration::from_secs(10))) {
+                    let page = here.lock().map(|h| h.clone()).unwrap_or_default();
+                    if ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
+                        let _ = ev_nav.send_event(UserEvent::AdPage(id, u));
+                        return false;
+                    }
                 }
                 if flags_nav.https_only.load(Ordering::Relaxed) {
                     let plain = store::host_of(&u).is_some_and(|h| tls::allowed(&flags_nav, private, &h, tls::PLAIN));
@@ -2951,6 +3018,9 @@ impl App {
                 let _ = ev_title.send_event(UserEvent::Title(id, t));
             })
             .with_on_page_load_handler(move |evt: PageLoadEvent, u: String| {
+                if let Ok(mut h) = here2.lock() {
+                    *h = if is_real_url(&u) { u.clone() } else { String::new() };
+                }
                 let ev = match evt {
                     PageLoadEvent::Started => UserEvent::Url(id, u),
                     PageLoadEvent::Finished => UserEvent::Loaded(id, u),
@@ -2998,6 +3068,7 @@ impl App {
         #[cfg(windows)]
         if let Ok(v) = &built {
             dlop::watch(v);
+            ads::watch(v, self.proxy.clone());
             watch_boxes(v, id, self.events.clone());
             watch_address(v, id, self.events.clone());
             tls::watch(v, id, self.events.clone(), self.flags.clone(), private);
@@ -3006,6 +3077,10 @@ impl App {
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
             linux_download_unshowable(v);
+            ads::watch(v, self.proxy.clone());
+            if self.settings.adblock && !store::host_of(url).is_some_and(|h| self.proxy.allows(&h)) {
+                ads::rules::set(v, self.ad_rules);
+            }
             watch_address(v, id, self.events.clone());
             tls::watch(v, id, self.events.clone(), self.flags.clone(), private);
             watch_fullscreen(v, id, self.events.clone());
@@ -3027,6 +3102,7 @@ impl App {
             last_active: Instant::now(),
             zoom: 1.0,
             from: None,
+            by_page: false,
             shown: false,
             private,
             pinned: false,
@@ -3049,6 +3125,7 @@ impl App {
     fn open_tab(&mut self, url: &str, private: bool) {
         let title = if private { "Private tab" } else if url.is_empty() { "Bumpy Corner" } else { "Loading..." };
         let from = self.active;
+        self.ad_ok(url);
         let id = self.push_tab(title, url, true, private);
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id && !url.is_empty()) {
             t.from = from;
@@ -3268,6 +3345,7 @@ impl App {
 
     fn navigate(&mut self, text: &str) {
         let url = self.resolve_input(text);
+        self.ad_ok(&url);
         let Some(id) = self.active else { return };
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
         self.tabs[idx].url = url.clone();
@@ -3666,10 +3744,21 @@ impl App {
         });
     }
 
+    /// The engine's own ad rules, for every page in this window.
+    #[cfg(target_os = "linux")]
+    fn ad_rules_all(&self) {
+        let side = self.side.iter().chain(&self.low).chain(&self.kept).map(|s| (&s.url, &s.view));
+        for (url, v) in self.tabs.iter().filter_map(|t| t.view.as_ref().map(|v| (&t.url, v))).chain(side) {
+            let on = self.settings.adblock && self.settings.big_blocklist && !store::host_of(url).is_some_and(|h| self.proxy.allows(&h));
+            ads::rules::set(v, self.ad_rules.filter(|_| on));
+        }
+    }
+
     /// Load the big ad list from disk, and download it when it is missing or a week old.
     fn load_blocklist(&self, force: bool) {
         if !self.settings.big_blocklist {
             self.proxy.set_extra(Default::default());
+            self.proxy.set_engine(None);
             return;
         }
         let (proxy, ev) = (self.proxy.clone(), self.events.clone());
@@ -3692,6 +3781,12 @@ impl App {
                 if ok {
                     proxy.set_extra(list);
                 }
+            }
+            let (good, _texts) = ads::load(&proxy, force, |u| fetch_text(u, 60));
+            ok &= good;
+            #[cfg(target_os = "linux")]
+            if let Some(t) = _texts {
+                let _ = ev.send_event(UserEvent::AdLists(t));
             }
             let _ = ev.send_event(UserEvent::Blocklist(!force || ok, force));
         });
@@ -3794,6 +3889,8 @@ impl App {
             .chain(self.settings.allow_hosts.iter().cloned())
             .collect();
         self.proxy.set_allow(hosts);
+        #[cfg(target_os = "linux")]
+        self.ad_rules_all();
     }
 
     /// Let an address through the ad blocker, or stop that.
@@ -5545,6 +5642,7 @@ impl App {
             "wish_busy": self.wish_busy,
             "started_ms": STEPS.lock().ok().and_then(|s| s.iter().find(|x| x.0 == "toolbar ready").map(|x| x.1 as u64)),
             "blocklist_n": self.proxy.extra_len(),
+            "ad_rules": self.proxy.engine.read().is_ok_and(|e| e.is_some()),
             "blocked": self.proxy.blocked.load(Ordering::Relaxed),
             "awake": self.tabs.iter().filter(|t| !t.hibernated()).count(),
             "status": self.status,
@@ -5692,6 +5790,8 @@ impl App {
         sync_flags(&self.flags, &self.settings);
         self.sync_allow();
         self.proxy.adblock.store(self.settings.adblock, Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        self.ad_rules_all();
         self.proxy.limit_kbps.store(self.net_limit(), Ordering::Relaxed);
         self.settings.save();
     }
@@ -5728,6 +5828,15 @@ impl App {
                 None => {}
             }
             self.push_music();
+            return;
+        }
+        if k == "hide" {
+            let page = msg["u"].as_str().filter(|u| u.len() < 8000).unwrap_or("");
+            let names = |k: &str| msg[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).take(8000).collect::<Vec<_>>());
+            let css = self.proxy.hides(page, names("c").map(|c| (c, names("i").unwrap_or_default())));
+            if !css.is_empty() {
+                self.run_in_page(id, &format!("window.__bumpHide && window.__bumpHide({})", Value::from(css)));
+            }
             return;
         }
         if k == "spot" {
@@ -7897,6 +8006,7 @@ fn sync_flags(f: &privacy::Flags, s: &Settings) {
     f.block_mic.store(s.block_mic, Ordering::Relaxed);
     f.block_location.store(s.block_location, Ordering::Relaxed);
     f.block_notifications.store(s.block_notifications, Ordering::Relaxed);
+    f.no_ad_pages.store(s.block_popups, Ordering::Relaxed);
     if let Ok(mut m) = f.cert_ok.lock() {
         *m = s.site_prefs.iter().filter(|(_, p)| !p.cert_ok.is_empty()).map(|(h, p)| (h.clone(), p.cert_ok.clone())).collect();
     }
@@ -9222,6 +9332,8 @@ fn main() -> wry::Result<()> {
         upd_time: 0,
         upd_fail: None,
         auto: Default::default(),
+        #[cfg(target_os = "linux")]
+        ad_rules: None,
         slept: HashMap::new(),
         backs: HashMap::new(),
         bad: HashMap::new(),
@@ -9315,6 +9427,10 @@ fn main() -> wry::Result<()> {
     step("files");
     app.sync_allow();
     app.load_blocklist(false);
+    #[cfg(target_os = "linux")]
+    if app.settings.big_blocklist {
+        ads::rules::prepare(None, app.events.clone());
+    }
     if app.locked {
         // Nothing is loaded until the vault's master password is entered.
         app.push_state();
@@ -9425,7 +9541,7 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Blocklist(ok, asked) => {
                     if asked {
-                        app.set_status(if ok { "Ad list updated" } else { "Couldn't download the ad list. The old one is still in use" });
+                        app.set_status(if ok { "Ad lists updated" } else { "Couldn't download the ad lists. The old ones are still in use" });
                     }
                     app.push_state();
                 }
@@ -9655,7 +9771,21 @@ fn main() -> wry::Result<()> {
                         app.junk_note(id, &url);
                     } else {
                         app.new_tab(&url);
+                        if let Some(t) = app.active.and_then(|id| app.tabs.iter_mut().find(|t| t.id == id)) {
+                            t.by_page = true;
+                        }
                     }
+                }
+                UserEvent::AdPage(id, url) => app.ad_page(id, &url),
+                #[cfg(target_os = "linux")]
+                UserEvent::AdLists(texts) => {
+                    let ev = app.events.clone();
+                    ads::rules::prepare(ads::rules::json(&texts), ev);
+                }
+                #[cfg(target_os = "linux")]
+                UserEvent::AdRules(r) => {
+                    app.ad_rules = Some(r);
+                    app.each_window(|a| a.ad_rules_all());
                 }
                 UserEvent::External(url) => {
                     app.window.set_minimized(false);

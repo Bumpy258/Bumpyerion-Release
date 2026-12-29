@@ -9,7 +9,29 @@ class H(http.server.BaseHTTPRequestHandler):
             import json
             b = json.dumps(H.hits).encode() if key == "/hits" else b"" if key == "/beat" else b"<title>Live</title><h1>Live page</h1><script>setInterval(function(){fetch('/beat')},500)</script>"
             s.send_response(200); s.send_header("Content-Type","application/json" if key == "/hits" else "text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
-        if key in ("/cert", "/plain"):
+        if key == "/many":
+            b = b"<title>Many</title><body><script>var t=performance.now(),n=0,q=location.search;for(var i=0;i<600;i++){var m=new Image();m.onload=m.onerror=function(){if(++n==600)fetch('/took-'+Math.round(performance.now()-t))};m.src='/pic-'+i+q;document.body.appendChild(m)}</script>"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key.startswith(("/pic-", "/took-")):
+            s.send_response(200); s.send_header("Content-Length","0"); s.end_headers()
+        elif key == "/adpage":
+            # Ads of every kind, and beside them what must keep working. The other site is "localhost".
+            a = "?key=x1&SUB_ID_SHORT=1&COST_CPC=0.002&ZONE_ID=59"; o = "http://localhost:8098"
+            b = f"""<title>News</title><body style='margin:0;background:#fff'><style>div,a{{position:absolute;left:0;width:300px;height:60px;display:block}}</style>
+<div id=ad_top style='top:0;background:#f00'>ad box</div><div id=story style='top:70px;background:#00c000'>story</div>
+<img src=/ads/banner_300x250.gif style='position:absolute;top:600px'><img src=/story.gif style='position:absolute;top:600px'>
+<iframe src='{o}/ad-box{a}' style='position:absolute;left:400px;top:0;width:200px;height:60px'></iframe><iframe src='{o}/good-box' style='position:absolute;left:400px;top:70px;width:200px;height:60px'></iframe>
+<a style='top:140px;background:#fc8' target=_blank href='{o}/ad-link{a}'>a link to an ad</a><a style='top:210px;background:#cf8' target=_blank href='{o}/good-link?campaign_id=5'>a good link</a>
+<div style='top:280px;background:#c8f' onclick="location.href='{o}/ad-own{a}'">turns into an ad</div><div style='top:350px;background:#8cf' onclick="window.open('{o}/hop')">opens a page that goes on to an ad</div>
+<script>setTimeout(function(){{var d=document.createElement('div');d.id='ad_top';d.className='late';d.style.cssText='left:0;top:420px;background:#f00';document.body.appendChild(d);
+setTimeout(function(){{var h=function(q){{return getComputedStyle(document.querySelector(q)).display==='none'?'hidden':'shown'}};fetch('/see-ad-'+h('#ad_top')+'-late-'+h('.late')+'-story-'+h('#story'))}},1500)}},800)</script>""".encode()
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key == "/hop":
+            s.send_response(302); s.send_header("Location","http://127.0.0.1:8098/ad-hop?ZONE_ID=5&COST_CPC=1"); s.send_header("Content-Length","0"); s.end_headers()
+        elif key.startswith(("/ad-", "/good-", "/see-", "/story.gif", "/ads/")) and key not in ("/ad-click", "/ad-cover", "/ad-frame"):
+            b = b"<title>Other</title><body style='background:#ffd'>other"
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif key in ("/cert", "/plain"):
             b = b"<title>Opened</title><body style='margin:0;background:#00c000'><h1>Opened</h1>"
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key == "/spot":

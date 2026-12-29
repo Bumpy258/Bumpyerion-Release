@@ -75,6 +75,8 @@ pub struct ProxyState {
     blocklist: HashSet<String>,
     /// The big downloaded list. Exact names only: it lists every host it means.
     extra: RwLock<HashSet<String>>,
+    /// Whole addresses and page parts (see `ads.rs`).
+    pub engine: RwLock<Option<adblock::Engine>>,
     /// Sites (and their subdomains) where the ad blocker is paused: it only stops
     /// blocking requests to the site's own domains, not third-party ads on it.
     allow: Mutex<HashSet<String>>,
@@ -112,6 +114,7 @@ impl ProxyState {
             blocked: AtomicU64::new(0),
             blocklist: DEFAULT_BLOCKLIST.iter().map(|s| s.to_string()).collect(),
             extra: RwLock::new(HashSet::new()),
+            engine: RwLock::new(None),
             allow: Mutex::new(HashSet::new()),
             bucket: Mutex::new(Bucket { available: 0.0, last: Instant::now() }),
             conns: Mutex::new(Vec::new()),
@@ -182,22 +185,30 @@ impl ProxyState {
         }
     }
 
+    /// Is blocking paused for this site?
+    pub fn allows(&self, host: &str) -> bool {
+        let Ok(allow) = self.allow.lock() else { return false };
+        let mut rest = host;
+        !allow.is_empty()
+            && loop {
+                if allow.contains(rest) {
+                    break true;
+                }
+                rest = match rest.find('.') {
+                    Some(i) => &rest[i + 1..],
+                    None => break false,
+                };
+            }
+    }
+
     /// True if `host` (or any parent domain of it) is on the blocklist.
     pub fn is_blocked(&self, host: &str) -> bool {
         if !self.adblock.load(Ordering::Relaxed) {
             return false;
         }
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let allow = self.allow.lock().map(|a| a.clone()).unwrap_or_default();
-        let mut rest = host.as_str();
-        loop {
-            if allow.contains(rest) {
-                return false;
-            }
-            rest = match rest.find('.') {
-                Some(i) => &rest[i + 1..],
-                None => break,
-            };
+        if self.allows(&host) {
+            return false;
         }
         if self.extra.read().map_or(false, |e| e.contains(&host)) {
             return true;
