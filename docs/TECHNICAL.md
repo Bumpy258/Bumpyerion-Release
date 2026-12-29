@@ -503,3 +503,14 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - Each suggestion can have a short line and a picture, packed by Google in `google:entityinfo` (a protocol buffer). Pictures only from `encrypted-tbn*.gstatic.com`.
 - `live_google_answers` asks the real Google on every release build.
 - The grey part (`#ghost`) is drawn over the bar; the bar itself keeps what was typed.
+
+## Typing help on websites (v0.2.0.48)
+
+- `type.js` runs in every page that is not private: grey words (`predict`, on) and lines under mistakes (`grammar`, off). `typing.rs` has the answers.
+- Text boxes only (`textarea` and editable parts). Not in search boxes, code editors, or boxes named like a password, a key or a recovery phrase.
+- A page must not learn what you type elsewhere: messages carry a key per run that only our script knows, it only reacts to real keys, and it draws in a closed shadow root.
+- `words.txt`: 20,000 words from wordfreq 3.1 (data CC BY-SA 4.0, https://github.com/rspeer/wordfreq) and what often follows from wordsegment (Apache 2.0, from Peter Norvig's lists), plus everyday phrases of our own, without rude words. The file `words.txt` itself is therefore under CC BY-SA 4.0.
+- Your own words are in `words.json` (max. 5000): letters only, so no numbers or addresses. Suggested after 3 times.
+- The check is `harper-core` (Apache 2.0). It loads when the first text is checked and takes about 150 MB. Style and capitals are left out: people chat in small letters.
+- Text goes in with a `beforeinput` event first (Discord's kind of box listens to that), then `execCommand`.
+- `tests/windows/words.ps1` types with real keys.
