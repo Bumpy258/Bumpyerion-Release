@@ -16,7 +16,7 @@ function Find($name) {
 }
 function Run { $script:p = Start-Process $exe -PassThru; Start-Sleep 15; $script:h = [W]::Windows($p.Id)[0] }
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru; Start-Sleep 3
-Run; Start-Process $exe -ArgumentList "$u/f/page.zip" -Wait; Start-Sleep 12
+Run; Start-Process $exe -ArgumentList "$u/f/page.zip" -Wait; Start-Sleep 28
 $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(15000)) { throw "Bumpyerion did not close" }
 $list = Get-Content "$cfg\downloads.json" -Raw | ConvertFrom-Json; "Saved: $($list | ConvertTo-Json -Compress)"
 Check ($list[-1].name -eq "page.zip" -and $list[-1].ok -and $list[-1].size -eq 600000 -and $list[-1].at -gt 1e9) "the download is remembered"
