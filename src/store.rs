@@ -93,6 +93,37 @@ pub fn apply_restore() {
     let _ = std::fs::remove_file(queued);
 }
 
+fn theme_pic_file(id: &str) -> Option<PathBuf> {
+    crate::control::valid_pic(id).then(|| config_dir().join("themes").join(format!("{id}.txt")))
+}
+
+/// Keep a theme's picture (a data: address). Gives its name.
+pub fn save_theme_pic(data: &str) -> Option<String> {
+    let (kind, body) = data.strip_prefix("data:image/")?.split_once(";base64,")?;
+    if !["jpeg", "gif", "png", "webp"].contains(&kind) || data.len() > 12_000_000 || body.len() < 20 || !body.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)) {
+        return None;
+    }
+    let id = crate::update::hash(data.as_bytes())[..16].to_string();
+    let file = theme_pic_file(&id)?;
+    std::fs::create_dir_all(file.parent()?).ok()?;
+    write_atomic(&file, data.as_bytes()).ok()?;
+    Some(id)
+}
+
+pub fn theme_pic(id: &str) -> String {
+    theme_pic_file(id).and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default()
+}
+
+/// Pictures no theme uses any more.
+pub fn drop_theme_pics(used: &[&str]) {
+    for f in std::fs::read_dir(config_dir().join("themes")).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().to_string();
+        if name.strip_suffix(".txt").is_some_and(|id| crate::control::valid_pic(id) && !used.contains(&id)) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 /// One page saved to read later.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]

@@ -6,6 +6,9 @@
 <style>
   :root { --ac: #ff2d55; --acbg: #ff2d5522; --gold: #ffc83d; --on: #000;
     --bg: #0d0d12; --bg2: #14141c; --bg3: #1c1c27; --line: #2a2a3a; --fg: #e8e8f0; --dim: #8a8aa0; }
+  #tp { position: fixed; inset: -50px; z-index: -2; background: center / cover no-repeat; pointer-events: none; display: none; }
+  .pic #tp { display: block; } .pic body { background: none !important; } html.pic { background: var(--bg); }
+  .pic a.dt, .pic a.tile:not(.c-gold), .pic a.nw, .pic .btn:not(.pri), .pic input.q, .pic .panel, .pic .snd button { background: color-mix(in srgb, var(--bg2) var(--glass, 75%), transparent); backdrop-filter: blur(6px); }
   #fx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { min-height: 100vh; background: radial-gradient(1200px 600px at 20% -10%, color-mix(in srgb, var(--ac) 16%, var(--bg)) 0%, var(--bg) 60%);
@@ -110,7 +113,7 @@
 </style>
 </head>
 <body>
-  <canvas id="fx"></canvas>
+  <div id="tp"></div><canvas id="fx"></canvas>
   <div class="top"><div>
     <h1>BUMPYERI<b>O</b>N <span style="font-weight:300">Corner</span></h1>
     <div class="sub">Your launch pad. Search, jump into a game store, catch up on news, or put on some background noise.</div>
@@ -690,8 +693,13 @@
     CSSV.forEach(function (v) { if (l[v]) st.setProperty("--" + v, l[v]); else st.removeProperty("--" + v); });
     var c = document.documentElement.classList;
     c.toggle("lite", !!l.bg2 && onColor(l.bg2) === "#000"); c.toggle("gloss", l.fx === "bubbles");
+    c.toggle("pic", !!(l.pic && themePic)); st.setProperty("--glass", (l.glass == null ? 75 : 100 - l.glass) + "%"); st.setProperty("--dark", (l.dark || 0) + "%");
+    var tp = document.getElementById("tp"); tp.style.backgroundImage = l.pic && themePic ? "linear-gradient(color-mix(in srgb, var(--bg) " + (l.dark || 0) + "%, transparent) 0 0), url(" + themePic + ")" : ""; tp.style.filter = l.blur ? "blur(" + l.blur + "px)" : "";
+    document.body.style.fontFamily = FONTS[l.font] || "";
     fxSetup();
   }
+  var themePic = "", FONTS = { "": "", bahnschrift: 'Bahnschrift, "Segoe UI", sans-serif', verdana: "Verdana, sans-serif", trebuchet: '"Trebuchet MS", sans-serif', georgia: "Georgia, serif", consolas: "Consolas, monospace", comic: '"Comic Sans MS", cursive', impact: 'Impact, "Segoe UI", sans-serif' };
+  window.__pic = function (id, data) { themePic = /^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(data) ? data : ""; applyTheme(); };
   window.__theme = function (t) {
     var same = JSON.stringify([t.look, t.motion]) === JSON.stringify([THEME.look, THEME.motion]);
     THEME = t; document.body.classList.toggle("still", !!t.hold); if (same) { fxGo(); return; }

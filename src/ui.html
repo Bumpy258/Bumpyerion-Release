@@ -27,6 +27,17 @@
   html, body { height: 100%; overflow: hidden; background: var(--bg);
     font: 13px "Segoe UI", system-ui, sans-serif; color: var(--fg); }
 
+  /* ---- a theme's own picture, corners and tab colour ---- */
+  body.pic { background: transparent; } html:has(body.pic) { background: var(--bg) !important; }
+  body.pic::before { content: ""; position: fixed; inset: -50px; z-index: -1; pointer-events: none; background: linear-gradient(color-mix(in srgb, var(--bg) var(--dark, 0%), transparent) 0 0), var(--pic) center / cover no-repeat; filter: blur(var(--blur, 0px)); }
+  body.pic #side, body.pic #top, body.pic #bmbar, body.pic.ov #panel { background: color-mix(in srgb, var(--bg2) var(--glass, 100%), transparent); }
+  body.pic #bmbar { background: transparent; } body.pic #bar { background: color-mix(in srgb, var(--bg3) var(--glass, 100%), transparent); }
+  body.pic .tab:not(.active):not(.priv), body.pic #url { background: color-mix(in srgb, var(--bg) var(--glass, 100%), transparent); } body.pic .card, body.pic .setp .box, body.pic .dlset { background: color-mix(in srgb, var(--bg3) max(var(--glass, 100%), 55%), transparent); }
+  body.rnd .tab { border-radius: var(--rnd) var(--rnd) 0 0; } body.rnd :is(.nbtn, .card, .act, .thc, .bm, .box, .dlset, .sbtn, #panel input, #panel select) { border-radius: var(--rnd) !important; } body.rnd #url { border-radius: calc(var(--rnd) * 1.6) !important; }
+  body .tab.active { background: var(--tabC, var(--bg3)); }
+  #panel input[type=range] { padding: 0; border: 0; background: none; accent-color: var(--accent); width: 150px; }
+  .mkpic { height: 84px; border-radius: 8px; border: 1px dashed var(--line); background: var(--bg2) center / cover; display: grid; place-items: center; color: var(--dim); cursor: pointer; margin-bottom: 6px; } .mkpic:hover { border-color: var(--accent); color: var(--fg); }
+
   /* ---- sidebar ---- */
   #side { overflow: hidden; position: fixed; left: 0; top: 0; bottom: 0; width: var(--sideW, 46px); background: var(--bg2);
     border-right: 1px solid var(--line); display: flex; flex-direction: column;
@@ -439,6 +450,32 @@
   const bright = (h) => { const c = hexRgb(h); return c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 110; };
   // The maker asks for four colours and works out the rest.
   const makeLook = (bg, panels, fg, accent, fx) => ({ bg, bg2: panels, bg3: mixHex(panels, fg, 0.07), line: mixHex(panels, fg, 0.17), fg, dim: mixHex(fg, panels, 0.42), accent, accent2: mixHex(accent, fg, 0.45), fx });
+  const FONTS = { "": "", bahnschrift: 'Bahnschrift, "Segoe UI", sans-serif', verdana: "Verdana, sans-serif", trebuchet: '"Trebuchet MS", sans-serif', georgia: "Georgia, serif", consolas: "Consolas, monospace", comic: '"Comic Sans MS", cursive', impact: 'Impact, "Segoe UI", sans-serif' };
+  const FONTN = { "": "Bumpyerion's own", bahnschrift: "Bahnschrift", verdana: "Verdana", trebuchet: "Trebuchet", georgia: "Georgia", consolas: "Consolas", comic: "Comic Sans", impact: "Impact" };
+  // The picture comes by itself, not with every update: it can be big.
+  let pic = { id: "", data: "" };
+  function applyPic(l) {
+    const b = document.body, on = !!(l.pic && l.wide && pic.id === l.pic && pic.data), st = b.style;
+    b.classList.toggle("pic", on); st.setProperty("--pic", on ? `url(${pic.data})` : "none");
+    st.setProperty("--blur", (l.blur || 0) + "px"); st.setProperty("--dark", (l.dark || 0) + "%"); st.setProperty("--glass", 100 - (l.glass || 0) + "%");
+    b.classList.toggle("rnd", !!l.round); st.setProperty("--rnd", Math.max(0, (l.round || 1) - 1) + "px"); st.fontFamily = FONTS[l.font] || "";
+    l.tab ? st.setProperty("--tabC", l.tab) : st.removeProperty("--tabC");
+  }
+  function gotThemePic(id, data) { pic = { id, data: /^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(data) ? data : "" }; if (S.settings) { applyLook(); if (panel === "themes") { lastHtml = ""; renderPanel(); } } }
+  // Colours that go with a picture: dark from its darkest part, the highlight from its strongest colour.
+  function coloursOf(px) {
+    let dark = [0, 0, 0], nd = 0; const hues = {};
+    for (let i = 0; i < px.length; i += 4) {
+      const c = [px[i], px[i + 1], px[i + 2]], hi = Math.max(...c), lo = Math.min(...c), sat = hi ? (hi - lo) / hi : 0;
+      if (hi < 150) { dark = dark.map((v, k) => v + c[k]); nd++; }
+      if (sat > .3 && hi > 70) { const h = hi === lo ? 0 : hi === c[0] ? ((c[1] - c[2]) / (hi - lo) + 6) % 6 : hi === c[1] ? (c[2] - c[0]) / (hi - lo) + 2 : (c[0] - c[1]) / (hi - lo) + 4, k = Math.round(h * 2) % 12, e = hues[k] || (hues[k] = { w: 0, c: [0, 0, 0] }), w = sat * sat * hi / 255; e.w += w; e.c = e.c.map((v, j) => v + c[j] * w); }
+    }
+    const hex = (c) => "#" + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+    const base = nd ? dark.map(v => v / nd) : [20, 20, 28], top = Math.max(...base, 1), at = (t) => hex(base.map(v => v / top * t));
+    const best = Object.values(hues).sort((a, b) => b.w - a.w)[0]; let acc = best ? best.c.map(v => v / best.w) : [255, 45, 85]; { const m = Math.max(...acc); acc = acc.map(v => v / m * 245); if (hexL(acc) < 95) acc = acc.map(v => v + (255 - v) * .35); }
+    return { bg: at(17), bg2: at(28), fg: "#f1f1f7", accent: hex(acc) };
+  }
+  const hexL = (c) => c[0] * .3 + c[1] * .59 + c[2] * .11;
   let looked = false, seenTabs = null;
   function applyLook() {
     const se = S.settings || {}, l = se.look || lookOf(se.theme);
@@ -446,6 +483,7 @@
       LOOKV.slice(0, 8).forEach(k => l[k] ? el.style.setProperty("--" + k, l[k]) : el.style.removeProperty("--" + k));
       el.style.setProperty("--on", !l.accent || bright(l.accent) ? "#000" : "#fff");
     });
+    applyPic(l);
     const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches, mo = still ? "off" : se.motion || "calm";
     document.body.classList.toggle("mo", mo !== "off");
     document.body.classList.toggle("full", mo === "full");
@@ -939,7 +977,7 @@
   const GNAME = ["", "Red", "Orange", "Green", "Blue", "Purple", "Pink"];
   const gname = (g) => ((S.settings || {}).group_names || [])[g - 1] || GNAME[g];
   const collapsedG = new Set();
-  let tabMenuId = 0;
+  let tabMenuId = 0; const undoLook = [];
   let notesAi = null, headVarsSent = "", bmMenu = null, folderArm = 0, usEdit = null, usEx = [];
   // Context menus float over the page like every other panel. What they act on travels with the open request.
   let ctxPrev = null;
@@ -1618,10 +1656,17 @@
           <div class="row" style="margin-top:10px"><button class="act" id="thopen">Open a theme file...</button>${/^my:/.test(se.theme || "") ? `<button class="act" id="thshare">Share this one</button>` : ""}</div>
           <input type="file" id="thfile" accept=".json" style="display:none"></div>
         <div class="card"><h3>Make your own</h3>
-          ${[["bg", "Background"], ["bg2", "Panels"], ["fg", "Text"], ["accent", "Highlight"]].map(([k, n]) => `<div class="row"><span>${n}</span><input type="color" data-mk="${k}" value="${d[k]}"></div>`).join("")}
+          <div class="mkpic" id="mkpic" title="Choose a picture" style="${cur.pic && pic.id === cur.pic && pic.data ? `background-image:url(${pic.data})` : ""}">${cur.pic ? "" : "Choose a background picture (JPG, PNG or GIF)"}</div><input type="file" id="mkfile" accept="image/*" style="display:none">
+          ${cur.pic ? `<div class="row"><button class="act" id="mkfrom">Colours from the picture</button><button class="act" id="mknopic">Remove picture</button></div>
+          <div class="row"><span>Behind the bars and panels too</span><div class="switch ${cur.wide ? "on" : ""}" id="mkwide"></div></div>` +
+          [["blur", "Blur", 40, cur.blur], ["dark", "Darker", 90, cur.dark], ["glass", "See-through bars", 100, cur.glass]].map(([k, n, m, v]) => `<div class="row"><span>${n}</span><input type="range" min="0" max="${m}" value="${v || 0}" data-mr="${k}"></div>`).join("") : ""}
+          ${[["bg", "Background"], ["bg2", "Panels"], ["fg", "Text"], ["accent", "Highlight"], ["line", "Borders"], ["tab", "Tab in front"]].map(([k, n]) => `<div class="row"><span>${n}</span><input type="color" data-mk="${k}" value="${k === "line" ? cur.line || "#2a2a3a" : k === "tab" ? cur.tab || cur.bg3 || "#1c1c27" : d[k]}"></div>`).join("")}
+          <div class="row"><span>Round corners</span><input type="range" min="0" max="21" value="${cur.round || 0}" data-mr="round" title="All the way left: Bumpyerion's own"></div>
+          <div class="row"><span>Font</span><select id="mkfont">${Object.keys(FONTN).map(k => opt(k, cur.font || "", FONTN[k])).join("")}</select></div>
           <div class="row"><span>Animation</span><select id="mkfx">${Object.keys(FXN).map(k => opt(k, cur.fx || "none", FXN[k])).join("")}</select></div>
+          <div class="row"><button class="act" id="mkundo" ${undoLook.length ? "" : "disabled"}>Undo</button><small class="dim">${undoLook.length ? undoLook.length + (undoLook.length > 1 ? " steps" : " step") : ""}</small></div>
           <div class="row"><input class="txt" id="mkname" maxlength="30" placeholder="Theme name" style="flex:1"><button class="act primary" id="mksave">Save</button></div>
-          <small class="dim" id="mkmsg">Changes show right away. Start from any theme above, then save it under a new name.</small></div>`;
+          <small class="dim" id="mkmsg">Changes show right away. Start from any theme above, then save it under a new name. A theme you share takes its picture with it.</small></div>`;
     } else if (panel === "whatsnew") {
       const rev = (v) => +String(v).split(".")[3] || 0, from = S.news_from == null ? 0 : S.news_from, tag = { new: "New", better: "Better", fixed: "Fixed" };
       html = `<h2><span class="big">What's new in Bumpyerion <b>v${esc(S.version || "")}.${esc(String(S.revision || 0))}</b></span><span id="xp">&#10005;</span></h2>` +
@@ -2076,19 +2121,36 @@
     }
     if (q("#gothemes")) q("#gothemes").onclick = () => togglePanel("themes");
     if (panel === "themes") {
-      const mine = se.my_themes || [], use = (id, look) => post({ cmd: "set", theme: id, look });
+      const now = () => ((S.settings || {}).look || lookOf(se.theme)), keep = () => { undoLook.push({ theme: (S.settings || {}).theme || "crimson", look: now() }); if (undoLook.length > 20) undoLook.shift(); };
+      const mine = se.my_themes || [], use = (id, look) => { keep(); post({ cmd: "set", theme: id, look }); };
+      // What the colour maker doesn't touch stays as it was.
+      const rest = () => { const l = now(); return { tab: l.tab || "", pic: l.pic || "", wide: !!l.wide, blur: l.blur || 0, dark: l.dark || 0, glass: l.glass || 0, font: l.font || "", round: l.round || 0 }; };
+      const full = () => { const l = now(), base = lookOf("crimson"); return { ...(l.bg ? l : { ...makeLook("#0d0d12", "#14141c", "#e8e8f0", l.accent || base.accent, l.fx || "none") }), ...rest() }; };
+      if (q("#mkundo")) q("#mkundo").onclick = () => { const u = undoLook.pop(); if (u) post({ cmd: "set", theme: u.theme, look: u.look }); lastHtml = ""; };
+      q("#mkpic").onclick = () => q("#mkfile").click();
+      q("#mkfile").onchange = (e) => {
+        const f = e.target.files[0]; if (!f) return; const say = (t) => { q("#mkmsg").textContent = t; }, send = (data) => { keep(); const l = full(); post({ cmd: "theme_pic", data, look: { ...l, ...(l.pic ? {} : { wide: true, dark: 35, glass: 35 }) } }); };
+        if (f.type === "image/gif") { if (f.size > 8 * 1024 * 1024) return say("This GIF is too big (8 MB at most)."); const r = new FileReader(); r.onload = () => send(String(r.result)); r.readAsDataURL(f); return; }
+        const url = URL.createObjectURL(f), im = new Image(); im.onerror = () => { URL.revokeObjectURL(url); say("That picture can't be opened."); };
+        im.onload = () => { const k = Math.min(1, 2560 / im.width, 1440 / im.height), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); send(c.toDataURL("image/jpeg", 0.85)); }; im.src = url;
+      };
+      if (q("#mknopic")) q("#mknopic").onclick = () => { keep(); post({ cmd: "theme_pic", data: "", look: { ...full(), pic: "" } }); };
+      if (q("#mkwide")) q("#mkwide").onclick = () => use("custom", { ...full(), wide: !now().wide });
+      if (q("#mkfrom")) q("#mkfrom").onclick = () => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 48; const g = c.getContext("2d"); g.drawImage(im, 0, 0, 48, 48); const p = coloursOf(g.getImageData(0, 0, 48, 48).data); use("custom", { ...makeLook(p.bg, p.bg2, p.fg, p.accent, now().fx || "none"), ...rest(), tab: "" }); }; im.src = pic.data; };
+      el.querySelectorAll("[data-mr]").forEach(i => { i.oninput = () => { applyPic({ ...full(), [i.dataset.mr]: +i.value }); }; i.onchange = () => { i.blur(); use("custom", { ...full(), [i.dataset.mr]: +i.value }); }; });
+      q("#mkfont").onchange = (e) => { e.target.blur(); use("custom", { ...full(), font: e.target.value }); };
       el.querySelectorAll("[data-th]").forEach(c => c.onclick = () => { const id = c.dataset.th, t = mine.find(x => "my:" + x.name === id); use(id, t ? t.look : lookOf(id)); });
       el.querySelectorAll("[data-thdel]").forEach(b => b.onclick = (e) => { e.stopPropagation(); post({ cmd: "set", my_themes: mine.filter((_, i) => i !== +b.dataset.thdel) }); });
       q("#motion").onchange = (e) => post({ cmd: "set", motion: e.target.value });
-      const made = () => { const v = (k) => q(`[data-mk="${k}"]`).value; return makeLook(v("bg"), v("bg2"), v("fg"), v("accent"), q("#mkfx").value); };
-      el.querySelectorAll("[data-mk]").forEach(i => i.onchange = () => use("custom", made()));
+      const made = () => { const v = (k) => q(`[data-mk="${k}"]`).value; return { ...makeLook(v("bg"), v("bg2"), v("fg"), v("accent"), q("#mkfx").value), ...rest() }; };
+      el.querySelectorAll("[data-mk]").forEach(i => i.onchange = () => { const k = i.dataset.mk; i.blur(); use("custom", k === "line" || k === "tab" ? { ...full(), [k]: i.value } : made()); });
       q("#mkfx").onchange = () => use("custom", made());
       const add = (name, look) => { post({ cmd: "set", my_themes: [...mine.filter(t => t.name !== name), { name, look }], theme: "my:" + name, look }); };
-      q("#mksave").onclick = () => { const n = q("#mkname").value.trim(); if (!n) { q("#mkmsg").textContent = "Give it a name first."; return; } q("#mkname").blur(); add(n, made()); };
+      q("#mksave").onclick = () => { const n = q("#mkname").value.trim(); if (!n) { q("#mkmsg").textContent = "Give it a name first."; return; } q("#mkname").blur(); const l = now(); add(n, l.bg ? { ...l, ...rest() } : made()); };
       if (q("#thshare")) q("#thshare").onclick = () => post({ cmd: "theme_export", name: se.theme.slice(3) });
       q("#thopen").onclick = () => q("#thfile").click();
       q("#thfile").onchange = (e) => readFile(e.target.files[0], (txt) => {
-        try { const t = JSON.parse(txt); if (t.ferrox_theme !== 1 || !t.look) throw 0; add(String(t.name || "Theme").trim().slice(0, 30) || "Theme", t.look); }
+        try { const t = JSON.parse(txt); if (t.ferrox_theme !== 1 || !t.look) throw 0; const n = String(t.name || "Theme").trim().slice(0, 30) || "Theme"; t.pic ? post({ cmd: "theme_pic", name: n, look: t.look, data: String(t.pic) }) : add(n, t.look); }
         catch (x) { q("#mkmsg").textContent = "That isn't a Bumpyerion theme file."; }
       });
     }
@@ -2238,7 +2300,7 @@
   // ---- import helpers ----
   function readFile(f, cb) {
     if (!f) return;
-    if (f.size > 8 * 1024 * 1024) { alert("That file is too large."); return; }
+    if (f.size > 14 * 1024 * 1024) { alert("That file is too large."); return; }
     const r = new FileReader(); r.onload = () => cb(String(r.result || "")); r.readAsText(f);
   }
   function parseBookmarksHtml(txt) {
@@ -2761,7 +2823,7 @@
       im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
       im.src = d;
     },
-    dlMenu, dlPics: gotDlPics, sugPick, gotWeb, icons: gotIcons, thumb: gotThumb, music: gotMusic,
+    dlMenu, dlPics: gotDlPics, themePic: gotThemePic, sugPick, gotWeb, icons: gotIcons, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {

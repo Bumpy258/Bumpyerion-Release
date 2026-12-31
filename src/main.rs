@@ -3941,6 +3941,23 @@ impl App {
         serde_json::json!({ "look": self.settings.look, "motion": self.settings.motion, "hold": self.hold, "events": events }).to_string()
     }
 
+    /// Hands the theme's picture to a page of ours.
+    fn pic_js(&self, call: &str) -> String {
+        let id = self.settings.look.as_ref().map_or("", |l| l.pic.as_str());
+        format!("{call}({}, {})", Value::from(id), Value::from(if id.is_empty() { String::new() } else { store::theme_pic(id) }))
+    }
+
+    /// The theme has another picture now: every window and start page gets it.
+    fn push_pic(&mut self) {
+        let (ui, corner) = (self.pic_js("window.ferrox && window.ferrox.themePic"), self.pic_js("window.__pic && window.__pic"));
+        self.each_window(|a| {
+            a.ui_eval(&ui);
+            for v in a.tabs.iter().filter(|t| t.url.is_empty()).filter_map(|t| t.view.as_ref()) {
+                let _ = v.evaluate_script(&corner);
+            }
+        });
+    }
+
     /// Redraw open start pages after the theme, the animation setting or `hold` changed.
     fn push_theme(&self) {
         let js = format!("window.__theme && window.__theme({})", self.theme_json());
@@ -4061,7 +4078,8 @@ impl App {
             _ => String::new(),
         };
         let js = format!(
-            "window.__bg && window.__bg({}); window.__cfg && window.__cfg({}); window.__dial && window.__dial({});",
+            "{}; window.__bg && window.__bg({}); window.__cfg && window.__cfg({}); window.__dial && window.__dial({});",
+            self.pic_js("window.__pic && window.__pic"),
             Value::from(bg),
             Value::from(self.corner_cfg.clone()),
             Value::Array(list)
@@ -5919,6 +5937,8 @@ impl App {
         if std::mem::take(&mut self.icons_new) {
             store::save_json("icons.json", &self.icons);
         }
+        let used: Vec<&str> = self.settings.look.iter().chain(self.settings.my_themes.iter().map(|t| &t.look)).map(|l| l.pic.as_str()).collect();
+        store::drop_theme_pics(&used);
         self.settings.save();
         problems::closed();
     }
@@ -7499,7 +7519,32 @@ impl App {
                 }
                 self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
             }
+            "theme_pic" => {
+                // A picture for the theme that is on now, or (with a name) a theme from a friend.
+                let look = serde_json::from_value::<control::Look>(msg["look"].clone()).unwrap_or_default();
+                let id = msg["data"].as_str().filter(|d| !d.is_empty()).map(store::save_theme_pic);
+                if id == Some(None) {
+                    self.set_status("That picture didn't work. Try a JPG, PNG or a smaller GIF");
+                    self.push_state();
+                    return;
+                }
+                let look = control::Look { pic: id.flatten().unwrap_or_default(), ..look }.clean();
+                match msg["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) {
+                    Some(n) => {
+                        let name: String = n.chars().take(30).collect();
+                        let mut list = self.settings.my_themes.clone();
+                        list.push(control::MyTheme { name: name.clone(), look: look.clone() });
+                        let set = serde_json::json!({ "cmd": "set", "theme": format!("my:{name}"), "look": look, "my_themes": control::clean_themes(list) });
+                        self.on_ipc(&set.to_string());
+                    }
+                    None => self.on_ipc(&serde_json::json!({ "cmd": "set", "theme": "custom", "look": look }).to_string()),
+                }
+            }
             "icons" => {
+                let _ = self.chrome.evaluate_script(&self.pic_js("window.ferrox && window.ferrox.themePic"));
+                if let Some(p) = &self.panel_view {
+                    let _ = p.evaluate_script(&self.pic_js("window.ferrox && window.ferrox.themePic"));
+                }
                 let js = format!("window.ferrox && window.ferrox.icons({})", serde_json::json!(self.icons));
                 self.ui_eval(&js);
             }
@@ -7595,7 +7640,7 @@ impl App {
                 if let Some(t) = self.settings.my_themes.iter().find(|t| t.name == name) {
                     let file = store::sanitize_filename(&format!("{}.bumpyerion-theme.json", t.name));
                     let path = store::unique_path(&store::downloads_dir(), &file);
-                    let text = serde_json::json!({ "ferrox_theme": 1, "name": t.name, "look": t.look }).to_string();
+                    let text = serde_json::json!({ "ferrox_theme": 1, "name": t.name, "look": t.look, "pic": store::theme_pic(&t.look.pic) }).to_string();
                     if store::write_atomic(&path, text.as_bytes()).is_ok() {
                         self.set_status("Theme saved in Downloads. Send that file to a friend");
                         reveal_path(&path);
@@ -7809,6 +7854,7 @@ impl App {
                 }
             }
             "set" => {
+                let old_pic = self.settings.look.as_ref().map(|l| l.pic.clone()).unwrap_or_default();
                 let s = &mut self.settings;
                 if let Some(v) = msg["theme"].as_str() {
                     s.theme = v.chars().take(40).collect();
@@ -8088,6 +8134,9 @@ impl App {
                 }
                 self.apply_settings();
                 let look = msg.get("look").is_some() || msg.get("motion").is_some();
+                if self.settings.look.as_ref().is_some_and(|l| l.pic != old_pic) {
+                    self.push_pic();
+                }
                 let typing = msg.get("predict").is_some() || msg.get("grammar").is_some();
                 if !self.settings.grammar {
                     self.checker = None;

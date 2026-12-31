@@ -126,12 +126,28 @@ pub struct Look {
     pub accent: String,
     pub accent2: String,
     pub fx: String,
+    /// The tab in front. Empty: like the panels.
+    pub tab: String,
+    /// The picture behind it all: the name of a file in `themes`. Empty: none.
+    pub pic: String,
+    /// The picture is behind the bars and panels too, not only on the start page.
+    pub wide: bool,
+    /// 0..=40 pixels, and 0..=90 and 0..=100 percent.
+    pub blur: u8,
+    pub dark: u8,
+    pub glass: u8,
+    pub font: String,
+    /// Round corners in pixels, plus 1. 0: Bumpyerion's own.
+    pub round: u8,
 }
+
+/// Fonts a theme can ask for (the names are in ui.html).
+pub const FONTS: &[&str] = &["", "bahnschrift", "verdana", "trebuchet", "georgia", "consolas", "comic", "impact"];
 
 impl Look {
     /// Themes come from files friends send, and end up inside pages: keep only plain colours.
     pub fn clean(mut self) -> Self {
-        for c in [&mut self.bg, &mut self.bg2, &mut self.bg3, &mut self.line, &mut self.fg, &mut self.dim, &mut self.accent, &mut self.accent2] {
+        for c in [&mut self.bg, &mut self.bg2, &mut self.bg3, &mut self.line, &mut self.fg, &mut self.dim, &mut self.accent, &mut self.accent2, &mut self.tab] {
             if !valid_color(c) {
                 c.clear();
             }
@@ -139,8 +155,20 @@ impl Look {
         if !EFFECTS.contains(&self.fx.as_str()) {
             self.fx = "none".into();
         }
+        if !valid_pic(&self.pic) {
+            self.pic.clear();
+        }
+        if !FONTS.contains(&self.font.as_str()) {
+            self.font.clear();
+        }
+        (self.blur, self.dark, self.glass, self.round) = (self.blur.min(40), self.dark.min(90), self.glass.min(100), self.round.min(21));
         self
     }
+}
+
+/// The name of a picture is made from what is in it: 16 letters and digits, so never a path.
+pub fn valid_pic(p: &str) -> bool {
+    p.len() == 16 && p.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Repaint the Bumpyerion icon (RGBA, `size` pixels wide): the tile gets the theme's gradient, the B
@@ -908,5 +936,13 @@ mod tests {
         let s = m.sample();
         assert!(s.mem_mb > 0);
         assert!(s.sys_mem_total_mb > 0);
+    }
+
+    #[test]
+    fn looks_from_friends_are_cleaned() {
+        let bad: Look = serde_json::from_str(r##"{"bg":"#101010","tab":"url(x)","pic":"../../settings.jso","font":"x;}","blur":99,"dark":255,"glass":101,"round":200}"##).unwrap();
+        let l = bad.clean();
+        assert_eq!((l.bg.as_str(), l.tab.as_str(), l.pic.as_str(), l.font.as_str(), l.blur, l.dark, l.glass, l.round), ("#101010", "", "", "", 40, 90, 100, 21));
+        assert!(valid_pic("0123456789abcdef") && !valid_pic("0123456789abcde/") && !valid_pic("..\\..\\..\\..\\..\\."));
     }
 }

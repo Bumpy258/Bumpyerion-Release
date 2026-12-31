@@ -69,4 +69,21 @@ const ui = (se = {}, st = {}) => {
   w.__set({ name: "Discord" }); k.onclick(); ok(sent[0].a === "sleep", "sleep button works");
   const { w: w2, d } = ui({}, { kept: [{ site: "x" }] }); w2.ferrox.cmd("settings"); ok(!/Keep panels loaded/.test(d.querySelector("#panel").textContent), "gone from Settings"); w2.ferrox.cmd("control"); ok(d.querySelector("#keepclear"), "unload button in Bumpy Control");
 }
-process.exit(0);
+{
+  // A theme with its own picture: made, changed, undone, shared.
+  const D = "data:image/png;base64,iVBORw0KGgo=", ID = "0123456789abcdef", look = { bg: "#101010", bg2: "#202020", bg3: "#303030", line: "#404040", fg: "#ffffff", dim: "#999999", accent: "#22aaff", accent2: "#5566aa", fx: "none", pic: ID, wide: true, blur: 4, dark: 30, glass: 40, font: "georgia", round: 9, tab: "#663399" };
+  const { w, d, last, S, sent } = ui({ theme: "custom", look }); const b = d.body, v = (k) => b.style.getPropertyValue(k);
+  ok(!b.classList.contains("pic"), "no picture yet: nothing see-through"); w.ferrox.themePic(ID, D);
+  ok(b.classList.contains("pic") && v("--pic").includes(D) && v("--glass") === "60%" && v("--blur") === "4px" && v("--rnd") === "8px" && v("--tabC") === "#663399" && /Georgia/.test(b.style.fontFamily), "picture, blur, see-through, corners, tab and font");
+  w.ferrox.themePic(ID, 'data:image/png;base64,AA");x{'); ok(!b.classList.contains("pic"), "only a real picture gets in"); w.ferrox.themePic(ID, D);
+  w.ferrox.cmd("themes"); const r = d.querySelector('[data-mr="blur"]'); r.value = "10"; r.oninput(); ok(v("--blur") === "10px" && !last(), "a slider shows at once, and saves when you let go"); r.onchange(); ok(last().look.blur === 10 && last().look.pic === ID && last().theme === "custom", "and keeps the rest");
+  const c = d.querySelector('[data-mk="accent"]'); c.value = "#00ff00"; c.onchange(); ok(last().look.accent === "#00ff00" && last().look.pic === ID && last().look.font === "georgia", "another colour keeps the picture");
+  w.ferrox.state({ ...S, settings: { ...S.settings, look: last().look } }); d.querySelector("#mkundo").onclick(); ok(last().look.accent === "#22aaff", "undo");
+  w.ferrox.state(S); d.querySelector("#mkname").value = "Mine"; d.querySelector("#mksave").onclick(); ok(last().my_themes[0].look.pic === ID && last().my_themes[0].look.round === 9, "saved with everything"); d.querySelector("#mknopic").onclick(); const t = sent.filter((m) => m.cmd === "theme_pic").pop(); ok(t && t.data === "" && t.look.pic === "", "picture off");
+}
+{
+  const { w, d, sent } = ui({ theme: "crimson" }); w.ferrox.cmd("themes"); const f = new w.File([JSON.stringify({ ferrox_theme: 1, name: "Pal", look: { bg: "#111111" }, pic: "data:image/gif;base64,AAAAAAAAAAAAAAAAAAAAAAAA" })], "a.json");
+  Object.defineProperty(d.querySelector("#thfile"), "files", { value: [f] }); d.querySelector("#thfile").onchange({ target: d.querySelector("#thfile") });
+  setTimeout(() => { const t = sent.filter((m) => m.cmd === "theme_pic").pop(); ok(t && t.name === "Pal" && t.data.startsWith("data:image/gif"), "a friend's theme brings its picture"); }, 80);
+}
+setTimeout(() => process.exit(), 400);

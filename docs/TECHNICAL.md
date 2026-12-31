@@ -536,3 +536,9 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - The program is `bumpyerion.exe`. A tiny `ferrox.exe` (`old_name.rs`) stays and opens it: updaters of older versions start that name.
 - `WEBVIEW2_USER_DATA_FOLDER` points to the old `ferrox.exe.WebView2`, where the logins are.
 - The settings folder, registry keys, installer file and Linux program file keep the old name.
+
+## Themes with a picture (v0.2.0.50)
+
+- `Look` has `pic` (the first 16 letters of the picture's SHA-256), `wide`, `blur`, `dark`, `glass`, `font`, `round`, `tab`. `Look::clean` limits all of them, because themes come from friends.
+- The picture is a data: address in `themes/<pic>.txt`. It goes to our pages once (`themePic`, `__pic`), not with every update. Pictures no theme uses are deleted when Bumpyerion closes. A backup doesn't hold them, a shared theme file does.
+- `coloursOf` in ui.html picks colours from a 48x48 copy.
