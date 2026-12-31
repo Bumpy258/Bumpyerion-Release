@@ -139,7 +139,10 @@
   .tab .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .tab:hover { color: var(--fg); }
   .tab.active { background: var(--bg3); color: var(--fg); box-shadow: inset 0 2px 0 var(--accent); }
-  .tab.sleep { opacity: .55; font-style: italic; }
+  .tab.sleep { opacity: .6; } .tab.sleep .tt { font-style: italic; } .tab .zz { font-size: 10px; margin-left: 4px; }
+  .tab .tic { display: flex; flex: none; } .tab .tic:not(:empty) { margin-right: 7px; } .tab .tic .fav { margin-right: 0; } .tab .tex { display: flex; flex: none; align-items: center; } .tab.pinned .tex .zz, .tab.pinned .tex .kp { display: none; }
+  .fav.fl { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--line); color: var(--fg); font: 600 9px/1 "Segoe UI", system-ui, sans-serif; }
+  .spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
   .tab .x { position: absolute; right: 5px; top: var(--tabX, 5px); width: 18px; height: 18px; border-radius: 5px;
     text-align: center; line-height: 18px; color: var(--dim); display: none; background: inherit; }
   .tab:hover .x, .tab.active .x { display: block; }
@@ -481,7 +484,7 @@
     try {
       const img = new Image(); img.className = "sico"; img.alt = "";
       img.onload = () => { btn.textContent = ""; btn.appendChild(img); };
-      img.src = new URL(site.url).origin + "/favicon.ico";
+      img.src = iconSrc(site.url);
     } catch (e) {}
   }
   // Video sites open in the tab (so they get the full window) unless you choose otherwise.
@@ -926,12 +929,19 @@
   $("#fclose").onclick = hideFind;
 
   // ---- rendering ----
+  // The site's own icon if it gave one, else the usual place. If there is none: its first letter.
+  const icons = new Map();
+  function iconSrc(url) {
+    try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? icons.get(u.origin) || u.origin + "/favicon.ico" : ""; } catch (e) { return ""; }
+  }
+  const letterOf = (url, title) => ((hostOf(url) || title || "?").trim().charAt(0) || "?").toUpperCase();
   function favicon(url) {
-    try {
-      const u = new URL(url);
-      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-      return `<img class="fav" src="${esc(u.origin)}/favicon.ico" onerror="this.style.display='none'">`;
-    } catch (e) { return ""; }
+    const src = iconSrc(url); if (!src) return "";
+    return `<img class="fav" src="${esc(src)}" alt="" data-l="${esc(letterOf(url))}" onerror="const i=document.createElement('i');i.className='fav fl';i.textContent=this.dataset.l;this.replaceWith(i)">`;
+  }
+  function gotIcons(list) {
+    let n = 0; for (const [o, src] of Object.entries(list || {})) if (icons.get(o) !== src) { icons.set(o, src); n++; }
+    if (n) { lastSites = null; lastBm = ""; if (S.tabs) render(); }
   }
 
   const GCOL = ["", "#ff5c5c", "#ffb020", "#22e06b", "#38bdf8", "#a855f7", "#ff7ab6"];
@@ -990,83 +1000,109 @@
       (no.length ? `<div class="gsep"></div><small class="dim">Also playing</small>` + no.map(x => `<div class="row"><span class="n" title="${esc(x.title)}">${esc(x.name)}: ${esc(x.title)}</span><button class="act" data-mapp="${esc(x.src)}" data-on="1">This is music</button></div>`).join("") : "") +
       `<div class="gsep"></div><div class="row"><span>Pause for videos on websites</span>${flagSw("music_pause")}</div>${flag("music_pause") ? `<div class="row"><span>Fade music</span>${flagSw("music_fade")}</div>` : ""}` + (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
   }
-  function renderTabs() {
-    const el = $("#tabs");
-    const seen = new Set();
-    let out = "";
-    // Only tabs that just appeared slide in; the delay keeps that going when the bar is redrawn meanwhile.
-    const now = Date.now(), first = !seenTabs; if (first) seenTabs = new Map();
-    S.tabs.forEach(t => { if (!seenTabs.has(t.id)) seenTabs.set(t.id, first ? 0 : now); });
-    S.tabs.forEach(t => {
-      const g = t.group || 0, age = now - seenTabs.get(t.id);
-      if (g && !seen.has(g)) {
-        seen.add(g);
-        out += `<div class="gchip" data-gc="${g}" style="background:${GCOL[g]}" title="Click to fold or unfold. Right-click to change it">${esc(gname(g))} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}</div>`;
+  // Every tab keeps its own element: only what changed is drawn again. So icons don't flicker, and a click can't fall in
+  // between two drawings.
+  const tabEls = new Map(), chipEls = new Map();
+  let shownTab = 0;
+  function part(d, k, html) { const e = d.querySelector(k); if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = html; } }
+  function attr(d, k, v) { if (d.getAttribute(k) !== v) d.setAttribute(k, v); }
+  function makeChip(g) {
+    const c = document.createElement("div"); c.className = "gchip"; c.dataset.gc = g; c.style.background = GCOL[g]; c.title = "Click to fold or unfold. Right-click to change it";
+    c.oncontextmenu = (e) => { e.preventDefault(); const t = S.tabs.find(t => t.group === g); if (t) { tabMenuId = t.id; openCtx("tabmenu", { t: t.id }); } };
+    c.onclick = () => { collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); };
+    return c;
+  }
+  function makeTab(id, fresh) {
+    const el = $("#tabs"), d = document.createElement("div"); d.className = "tab"; d.dataset.id = id;
+    d.innerHTML = `<span class="tic"></span><span class="tt"></span><span class="tex"></span><span class="x" data-x="${id}" title="Close tab">&#10005;</span>`;
+    if (fresh) { d.dataset.in = 1; d.addEventListener("animationend", () => { delete d.dataset.in; d.classList.remove("in"); }, { once: true }); setTimeout(() => { delete d.dataset.in; d.classList.remove("in"); }, 400); }
+    const drag = (e) => startDrag(e, d, {
+      axis: "x",
+      at: (x, y) => {
+        const t = under(x, y), o = t && t.closest("#tabs .tab");
+        if (o && o !== d) { const l = half(o, x, y, false); return { el: o, cls: l ? "dropL" : "dropR", before: l ? +o.dataset.id : (o.nextElementSibling && o.nextElementSibling.classList.contains("tab") ? +o.nextElementSibling.dataset.id : 0) }; }
+        if (t && t.id === "tabs") return { el: null, before: 0 };
+        return null;
+      },
+      drop: (t) => post({ cmd: "tab_move", id, before: t.before }),
+      away: (gone) => { const ids = dragIds(id), i = d.querySelector("img.fav"); post(gone ? { cmd: "tab_drag", title: (d.querySelector(".tt") || d).textContent, icon: i ? i.src : "", n: ids.length } : { cmd: "tab_drag_end" }); },
+      follow: () => post({ cmd: "tab_drag_move" }),
+      out: () => { post({ cmd: "tab_out", ids: dragIds(id) }); selTabs.clear(); }
+    });
+    d.onpointerdown = (e) => { hideTabTip(); drag(e); };
+    d.onmouseenter = () => showTabTip(d); d.onmouseleave = hideTabTip;
+    d.onclick = (e) => {
+      const at = (k) => e.target.closest(k);
+      if (at("[data-x]")) post({ cmd: "close_tab", id });
+      else if (at("[data-mute]")) post({ cmd: "tab_mute", id });
+      else if (e.ctrlKey || e.metaKey) {
+        // Pick several tabs, to move them together. The one on screen is always part of it.
+        const a = S.tabs.find(t => t.active);
+        if (!selTabs.size && a) selTabs.add(a.id);
+        selTabs.has(id) && !(a && a.id === id) ? selTabs.delete(id) : selTabs.add(id);
+        if (selTabs.size < 2) selTabs.clear();
+        el.querySelectorAll(".tab").forEach(x => x.classList.toggle("sel", selTabs.has(+x.dataset.id)));
+      } else {
+        selTabs.clear(); el.querySelectorAll(".sel").forEach(x => x.classList.remove("sel"));
+        el.querySelectorAll(".tab.active").forEach(x => x.classList.remove("active")); d.classList.add("active"); // at once, the page follows
+        post({ cmd: "activate", id });
       }
+    };
+    // Middle-click closes a tab; right-click opens the tab menu.
+    d.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); post({ cmd: "close_tab", id }); } };
+    d.oncontextmenu = (e) => { e.preventDefault(); tabMenuId = id; openCtx("tabmenu", { t: id }); };
+    return d;
+  }
+  function renderTabs() {
+    const el = $("#tabs"), want = [], seen = new Set(), first = !seenTabs; seenTabs = true;
+    S.tabs.forEach(t => {
+      const g = t.group || 0;
+      if (g && !seen.has(g)) {
+        seen.add(g); let c = chipEls.get(g); if (!c) chipEls.set(g, c = makeChip(g));
+        const h = `${esc(gname(g))} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}`; if (c.dataset.h !== h) { c.dataset.h = h; c.innerHTML = h; }
+        want.push(c);
+      }
+      let d = tabEls.get(t.id); if (!d) tabEls.set(t.id, d = makeTab(t.id, !first));
       if (g && collapsedG.has(g) && !t.active) return;
-      const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
-        : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : "";
-      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" aria-label="${esc(t.title || "Tab")}">` +
-        `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
+      const cls = ["tab", t.active && "active", t.hibernated && "sleep", t.private && "priv", t.pinned && "pinned", S.split === t.id && "split", selTabs.has(t.id) && "sel", d.dataset.in && "in"].filter(Boolean).join(" ");
+      // A tab that is being dragged has marks of its own.
+      const marks = ["dropL", "dropR", "drag", "dragging"].filter(k => d.classList.contains(k)); const all = cls + (marks.length ? " " + marks.join(" ") : "");
+      if (d.className !== all) d.className = all;
+      attr(d, "data-g", String(g || "")); attr(d, "aria-label", t.title || "Tab");
+      part(d, ".tic", t.private ? "&#128374;" : t.loading && se0().tab_spinner !== false ? `<i class="spin"></i>` : favicon(t.url));
+      const tt = d.querySelector(".tt"); if (tt.textContent !== (t.title || "")) tt.textContent = t.title || "";
+      part(d, ".tex", (t.hibernated ? `<span class="zz" title="Sleeping">&#128164;</span>` : "") + (t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : "") +
+        (t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>` : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : ""));
+      want.push(d);
     });
-    el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;
-    el.querySelectorAll(".gchip").forEach(c => c.oncontextmenu = (e) => { e.preventDefault(); const t = S.tabs.find(t => t.group === +c.dataset.gc); if (t) { tabMenuId = t.id; openCtx("tabmenu", { t: t.id }); } });
-    el.querySelectorAll(".gchip").forEach(c => c.onclick = () => { const g = +c.dataset.gc; collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); });
-    el.querySelectorAll(".tab").forEach(d => {
-      d.onpointerdown = (e) => startDrag(e, d, {
-        axis: "x",
-        at: (x, y) => {
-          const t = under(x, y), o = t && t.closest("#tabs .tab");
-          if (o && o !== d) { const l = half(o, x, y, false); return { el: o, cls: l ? "dropL" : "dropR", before: l ? +o.dataset.id : (o.nextElementSibling && o.nextElementSibling.classList.contains("tab") ? +o.nextElementSibling.dataset.id : 0) }; }
-          if (t && t.id === "tabs") return { el: null, before: 0 };
-          return null;
-        },
-        drop: (t) => post({ cmd: "tab_move", id: +d.dataset.id, before: t.before }),
-        away: (gone) => { const ids = dragIds(+d.dataset.id), i = d.querySelector("img.fav"); post(gone ? { cmd: "tab_drag", title: (d.querySelector(".tt") || d).textContent, icon: i && i.style.display !== "none" ? i.src : "", n: ids.length } : { cmd: "tab_drag_end" }); },
-        follow: () => post({ cmd: "tab_drag_move" }),
-        out: () => { post({ cmd: "tab_out", ids: dragIds(+d.dataset.id) }); selTabs.clear(); }
-      });
-      d.onmouseenter = () => showTabTip(d);
-      d.onmouseleave = hideTabTip; d.onpointerdown = ((prev) => (e) => { hideTabTip(); prev(e); })(d.onpointerdown || (() => {}));
-      d.onclick = (e) => {
-        if (e.target.dataset.x) post({ cmd: "close_tab", id: +e.target.dataset.x });
-        else if (e.target.dataset.mute) post({ cmd: "tab_mute", id: +e.target.dataset.mute });
-        else if (e.ctrlKey || e.metaKey) {
-          // Pick several tabs, to move them together. The one on screen is always part of it.
-          const id = +d.dataset.id, a = S.tabs.find(t => t.active);
-          if (!selTabs.size && a) selTabs.add(a.id);
-          selTabs.has(id) && !(a && a.id === id) ? selTabs.delete(id) : selTabs.add(id);
-          if (selTabs.size < 2) selTabs.clear();
-          el.querySelectorAll(".tab").forEach(x => x.classList.toggle("sel", selTabs.has(+x.dataset.id)));
-        } else { selTabs.clear(); el.querySelectorAll(".sel").forEach(x => x.classList.remove("sel")); post({ cmd: "activate", id: +d.dataset.id }); }
-      };
-      // Middle-click closes a tab; right-click opens the tab menu.
-      d.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); post({ cmd: "close_tab", id: +d.dataset.id }); } };
-      d.oncontextmenu = (e) => {
-        e.preventDefault(); tabMenuId = +d.dataset.id;
-        openCtx("tabmenu", { t: tabMenuId });
-      };
-    });
-    $("#plus").onclick = () => post({ cmd: "shortcut", k: "newtab" });
-    const act = el.querySelector(".tab.active");
-    if (act && act.scrollIntoView) act.scrollIntoView({ inline: "nearest", block: "nearest" });
+    let plus = $("#plus");
+    if (!plus) { plus = document.createElement("button"); plus.id = "plus"; plus.title = "New tab"; plus.textContent = "+"; plus.onclick = () => post({ cmd: "shortcut", k: "newtab" }); }
+    want.push(plus);
+    for (const id of [...tabEls.keys()]) if (!S.tabs.some(t => t.id === id)) { tabEls.get(id).remove(); tabEls.delete(id); }
+    const keep = new Set(want); [...el.children].forEach(c => { if (!keep.has(c)) c.remove(); });
+    want.forEach((c, i) => { if (el.children[i] !== c) el.insertBefore(c, el.children[i] || null); });
+    // Only when another tab comes in front: else the bar would jump back while you look through it.
+    const act = S.tabs.find(t => t.active), d = act && tabEls.get(act.id);
+    if (d && shownTab !== act.id) { shownTab = act.id; if (d.scrollIntoView) d.scrollIntoView({ inline: "nearest", block: "nearest" }); }
   }
 
+  // Drawing the same thing again makes the bar flicker.
+  const same = (e, html) => { if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = html; } };
   function renderUrl() {
     const a = S.tabs.find(t => t.active);
     $("#back").disabled = !a || !a.can_back;
     $("#fwd").disabled = !a || !a.can_forward;
     const marked = !!(a && a.url && (S.bookmarks || []).some(b => b.url === a.url));
     $("#star").classList.toggle("on", marked);
-    $("#star").innerHTML = marked ? "&#9733;" : "&#9734;";
+    same($("#star"), marked ? "&#9733;" : "&#9734;");
     const lk = $("#lock");
-    if (a && a.private) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128374;"; lk.title = "Private tab: no history, no saved passwords, cookies are discarded when it closes"; }
-    else if (a && a.bad) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: the certificate of this site is not good. Click to see more."; }
-    else if (a && /^https:/.test(a.url)) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128274;"; lk.title = "Connection is encrypted (HTTPS). Click for privacy settings."; }
-    else if (a && /^http:/.test(a.url)) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: this page uses plain HTTP. Click for privacy settings."; }
+    if (a && a.private) { lk.style.display = "block"; lk.className = ""; same(lk, "&#128374;"); lk.title = "Private tab: no history, no saved passwords, cookies are discarded when it closes"; }
+    else if (a && a.bad) { lk.style.display = "block"; lk.className = "warn2"; same(lk, "&#9888;"); lk.title = "Not secure: the certificate of this site is not good. Click to see more."; }
+    else if (a && /^https:/.test(a.url)) { lk.style.display = "block"; lk.className = ""; same(lk, "&#128274;"); lk.title = "Connection is encrypted (HTTPS). Click for privacy settings."; }
+    else if (a && /^http:/.test(a.url)) { lk.style.display = "block"; lk.className = "warn2"; same(lk, "&#9888;"); lk.title = "Not secure: this page uses plain HTTP. Click for privacy settings."; }
     else lk.style.display = "none";
     if (urlFocused) return;
-    $("#url").value = a ? a.url : "";
+    if ($("#url").value !== (a ? a.url : "")) $("#url").value = a ? a.url : "";
   }
 
   function toggle(on, handler) { return `<div class="switch ${on ? "on" : ""}" data-sw="${handler}"></div>`; }
@@ -1635,6 +1671,8 @@
           <small class="dim">Pictures are shrunk and saved only on this computer. Takes effect when you open a new start page.</small></div>
         <div class="card"><h3>Browsing</h3>
           <div class="row"><span>Ctrl+Tab goes to recent tabs</span>${toggle(se.mru_tabs !== false, "mru_tabs")}</div>
+          <div class="row"><span>Closing a tab goes back to the last one</span>${toggle(se.close_to_last !== false, "close_to_last")}</div>
+          <div class="row"><span>Turning circle while a page loads</span>${toggle(se.tab_spinner !== false, "tab_spinner")}</div>
           <small class="dim">On: Ctrl+Tab jumps to the tab you used before (press again to go further back). Off: it moves left to right. Ctrl+PageDown and Ctrl+PageUp always move left to right.</small>
           <div class="row"><span>Learn my habits (Bumpy Notes)</span>${toggle(!!se.habits, "habits")}</div>
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Bumpy Notes.</small>
@@ -2548,7 +2586,7 @@
 
   const bmIcon = (b) => { const f = favicon(b.url), l = esc((b.title || hostOf(b.url) || "?").trim().charAt(0).toUpperCase());
     return f ? f.replace(/onerror="[^"]*"/, `data-l="${l}" onerror="const i=document.createElement('i');i.className='fl';i.textContent=this.dataset.l;this.replaceWith(i)"`) : `<i class="fl">${l}</i>`; };
-  const favUrl = (url) => { try { return new URL(url).origin + "/favicon.ico"; } catch (e) { return ""; } };
+  const favUrl = iconSrc;
   const bmItem = (b) => { const u = favUrl(b.url);
     return { l: b.title || b.url, u, t: b.url, run: (how) => how === "edit" ? openBmMenu({ type: "bm", url: b.url }) : post(how === "tab" ? { cmd: "new_tab", url: b.url } : { cmd: "navigate", text: b.url }) }; };
   // The list under a folder (or under the >> button), drawn over the page like the Menu.
@@ -2616,7 +2654,7 @@
   function render() {
     applyAppearance();
     { const a = S.tabs.find(t => t.active), zb = $("#zoombadge"), z = a ? Math.round((a.zoom || 1) * 100) : 100;
-      zb.style.display = z !== 100 ? "inline-block" : "none"; zb.textContent = z + "%";
+      zb.style.display = z !== 100 ? "inline-block" : "none"; same(zb, z + "%");
       { const k = $("#pwbtn"), ask = !!S.pending; k.style.display = ask || se0().pw_button !== false ? "" : "none"; k.style.color = ask ? "var(--accent)" : ""; k.title = ask ? "Save this password?" : "Passwords"; k.dataset.panel = ask ? "pwbox" : "passwords"; } $("#gbtn").style.display = se0().google_button === false ? "none" : "";
       if (OV && panel === "pwbox" && !S.pending) post({ cmd: "panel", open: false }); // saved, or not wanted
       const db = $("#dlbtn"), dl = S.downloads || [], run = dl.filter(d => !d.done && !d.cancelled), sum = (k) => run.reduce((n, d) => n + (d[k] || 0), 0), known = run.length > 0 && run.every(d => d.total > 0);
@@ -2632,7 +2670,7 @@
     const sh = $("#shield"), on = !!(S.settings && S.settings.adblock);
     sh.style.display = flag("show_shield") ? "" : "none";
     sh.classList.toggle("off", !on);
-    sh.innerHTML = on ? `&#128737; ${fmtN(S.blocked)}` : `&#128737; off`;
+    same(sh, on ? `&#128737; ${fmtN(S.blocked)}` : `&#128737; off`);
     sh.title = on
       ? `Ad blocker is ON. It has blocked ${fmtN(S.blocked)} ad and tracker requests since Bumpyerion started (all tabs added together). Click for details and the on/off switch.`
       : "Ad blocker is OFF. Click to turn it on.";
@@ -2686,7 +2724,7 @@
       im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
       im.src = d;
     },
-    sugPick, gotWeb, thumb: gotThumb, music: gotMusic,
+    sugPick, gotWeb, icons: gotIcons, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {
@@ -2731,6 +2769,7 @@
   }
   post({ cmd: "tz", min: -new Date().getTimezoneOffset() });
   setInterval(() => post({ cmd: "tz", min: -new Date().getTimezoneOffset() }), 3600000);
+  post({ cmd: "icons" });
   post({ cmd: "ready" });
 </script>
 </body>

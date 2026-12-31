@@ -295,7 +295,7 @@ kbd{background:var(--bg,#0d0d12);border:1px solid var(--line,#2a2a3a);border-rad
         d.onauxclick = function (e) { if (e.button === 1) { e.preventDefault(); send({ k: 'pick', i: i, how: 'tab' }); } };
         d.oncontextmenu = function (e) { e.preventDefault(); send({ k: 'pick', i: i, how: 'edit' }); };
         var fb = function () { var f = document.createElement('i'); f.textContent = it.f || (it.l || '?').charAt(0).toUpperCase(); return f; };
-        if (/^https?:\/\//.test(it.u)) { var im = document.createElement('img'); im.onerror = function () { im.replaceWith(fb()); }; im.src = it.u; d.appendChild(im); } else d.appendChild(fb());
+        if (/^(https?:\/\/|data:image\/png;)/.test(it.u)) { var im = document.createElement('img'); im.onerror = function () { im.replaceWith(fb()); }; im.src = it.u; d.appendChild(im); } else d.appendChild(fb());
       }
       var more = main && /\s*\u203A$/.test(it.l || ''), s = document.createElement('span'); s.textContent = more ? it.l.replace(/\s*\u203A$/, '') : it.l || '';
       ic = svg(it.i); if (ic) s.insertBefore(ic, s.firstChild);
@@ -333,7 +333,7 @@ b{background:var(--accent,#ff2d55);color:#000;border-radius:9px;padding:1px 7px;
 </style></head><body><script>
 var D = __D__, L = D.look || {};
 ['bg3', 'fg', 'accent'].forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test(L[k] || '')) document.documentElement.style.setProperty('--' + k, L[k]); });
-if (/^https?:\/\//.test(D.icon || '')) { var i = document.createElement('img'); i.onerror = function () { i.remove(); }; i.src = D.icon; document.body.appendChild(i); }
+if (/^(https?:\/\/|data:image\/png;)/.test(D.icon || '')) { var i = document.createElement('img'); i.onerror = function () { i.remove(); }; i.src = D.icon; document.body.appendChild(i); }
 var s = document.createElement('span'); s.textContent = D.title || 'Tab'; document.body.appendChild(s);
 if (D.n > 1) { var b = document.createElement('b'); b.textContent = D.n + ' tabs'; document.body.appendChild(b); }
 </script></body></html>"#;
@@ -1020,6 +1020,10 @@ enum UserEvent {
     WebSuggest(String, Vec<Value>),
     /// The spelling and grammar check is done: page, number, what it found.
     Checked(u32, u64, Vec<typing::Mistake>),
+    /// The new page in front has drawn itself (or took too long).
+    PageReady(u32),
+    /// A site's own icon, as a data: address (Linux: where it is).
+    Icon(u32, String),
     /// A tab's title changed.
     Title(u32, String),
     /// A tab started loading a URL.
@@ -1128,7 +1132,7 @@ impl UserEvent {
     fn page(&self) -> Option<u32> {
         use UserEvent::*;
         match self {
-            TabMsg(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | AdPage(id, ..) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
+            TabMsg(id, _) | Icon(id, _) | Title(id, _) | Url(id, _) | InPage(id, _) | FillScreen(id, _) | BadCert(id, _) | BadChoice(id, _) | PageFailed(id, _) | AdPage(id, ..) | Loaded(id, _) | Load(id, _) | OpenUrl(id, _) | DlStart(id, ..) | Pip(id, _) | BoxFailed(id, ..) | NavList(id, _) | Thumb(id, _) | ThumbSoon(id) | CornerFeed(id, ..) | Games(id, _) => Some(*id),
             _ => None,
         }
     }
@@ -1258,6 +1262,8 @@ struct Tab {
     audible: bool,
     /// 0.0 to 1.0, set in the tab's right-click menu.
     vol: f64,
+    /// Since when it loads.
+    busy: Option<Instant>,
     /// Script memory the page reports (MB), only while Bumpy Control is open.
     mem: u64,
     rest: Rest,
@@ -1451,6 +1457,7 @@ struct TabInfo<'a> {
     muted: bool,
     audible: bool,
     keep: bool,
+    loading: bool,
     /// Https, but without a good certificate.
     bad: bool,
     vol: f64,
@@ -1488,7 +1495,6 @@ struct App {
     sub_at: (f64, f64),
     window: Window,
     chrome: WebView,
-    chrome_rest: Rest,
     proxy_port: u16,
     proxy: Arc<ProxyState>,
     events: Events,
@@ -1571,6 +1577,15 @@ struct App {
     slept: HashMap<String, String>,
     /// The colour behind each panel's page.
     backs: HashMap<String, (u8, u8, u8, u8)>,
+    /// Icons the sites gave, by origin.
+    icons: std::collections::BTreeMap<String, String>,
+    icons_new: bool,
+    /// The page you see. The one you picked (`active`) comes in front once it is drawn: `coming`.
+    showing: Option<u32>,
+    coming: bool,
+    page_seq: u32,
+    /// A closed page, still in front until the next one is drawn.
+    gone: Option<WebView>,
     /// Pages that show "Not secure", by tab.
     bad: HashMap<u32, tls::Bad>,
     /// When the version without security of a site was tried.
@@ -1705,7 +1720,10 @@ struct Win {
     /// The page that fills the whole screen (its video), and if the window was full screen before that.
     cinema: Option<(u32, bool)>,
     chrome: WebView,
-    chrome_rest: Rest,
+    showing: Option<u32>,
+    coming: bool,
+    page_seq: u32,
+    gone: Option<WebView>,
     window: Window,
     events: Events,
     active: Option<u32>,
@@ -1897,7 +1915,7 @@ impl App {
             macro_rules! swap {
                 ($($f:ident)*) => { $(std::mem::swap(&mut self.$f, &mut w.$f);)* };
             }
-            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head cinema chrome chrome_rest window events active split mru cyc cycling
+            swap!(wid tabs side leaving kept toast_view menu_view sub_view pops shot_view panel_view head_view low low_head cinema showing coming page_seq gone chrome window events active split mru cyc cycling
                 panel_open panel_name panel_local menu_at toast_act toast_kind status status_ttl focused hold place);
         }
         self.others = others;
@@ -2121,8 +2139,11 @@ impl App {
             low: None,
             low_head: None,
             cinema: None,
+            showing: None,
+            coming: false,
+            page_seq: 0,
+            gone: None,
             chrome,
-            chrome_rest: Rest::default(),
             window,
             events,
             active: None,
@@ -2319,56 +2340,73 @@ impl App {
         }
     }
 
+    /// A page draws itself here first: as big as it will be, but outside the window.
+    fn away_rect(&self) -> Rect {
+        let mut r = self.content_rect();
+        r.position = LogicalPosition::new(-9000.0, 0.0).into();
+        r
+    }
+
     fn relayout(&self) {
-        let _ = self.chrome.set_bounds(self.chrome_rect());
+        put(&self.chrome, self.chrome_rect());
         for t in &self.tabs {
             if let Some(v) = &t.view {
-                let _ = v.set_bounds(self.content_rect());
+                put(v, if self.coming && self.active == Some(t.id) { self.away_rect() } else { self.content_rect() });
             }
         }
         if let Some(sid) = self.split {
             if let Some(v) = self.tabs.iter().find(|t| t.id == sid).and_then(|t| t.view.as_ref()) {
-                let _ = v.set_bounds(self.split_rect());
+                put(v, self.split_rect());
             }
         }
         if let Some(s) = &self.side {
-            let _ = s.view.set_bounds(self.side_place());
+            put(&s.view, self.side_place());
         }
         if let Some(s) = &self.leaving {
-            let _ = s.view.set_bounds(self.side_rect());
+            put(&s.view, self.side_rect());
         }
         if let Some(s) = &self.low {
-            let _ = s.view.set_bounds(self.side_part_rect(!self.flipped));
+            put(&s.view, self.side_part_rect(!self.flipped));
         }
         if let Some(h) = &self.low_head {
-            let _ = h.set_bounds(Self::mk_rect(self.side_w(), self.side_part(!self.flipped).0, self.settings.side_panel_w as f64, SIDE_HEAD_H));
+            put(h, Self::mk_rect(self.side_w(), self.side_part(!self.flipped).0, self.settings.side_panel_w as f64, SIDE_HEAD_H));
         }
         if let Some(h) = &self.head_view {
-            let _ = h.set_bounds(self.head_rect());
+            put(h, self.head_rect());
         }
         if let Some(p) = &self.panel_view {
-            let _ = p.set_bounds(self.panel_rect());
+            put(p, self.panel_rect());
         }
         for p in &self.pops {
             if let Some(v) = &p.view {
-                let _ = v.set_bounds(self.pop_rect(p));
+                put(v, self.pop_rect(p));
             }
         }
         if let Some(m) = &self.sub_view {
-            let _ = m.set_bounds(self.sub_rect());
+            put(m, self.sub_rect());
         }
         if let Some(m) = &self.menu_view {
-            let _ = m.set_bounds(self.menu_rect());
+            put(m, self.menu_rect());
         }
         if let Some(v) = &self.toast_view {
-            let _ = v.set_bounds(self.toast_rect());
+            put(v, self.toast_rect());
         }
         if let Some(v) = &self.shot_view {
             let (x, y, w, h) = self.page_geom();
-            let _ = v.set_bounds(Self::mk_rect(x, y, w, h));
+            put(v, Self::mk_rect(x, y, w, h));
         }
         if let Some(v) = self.cinema_view() {
-            let _ = v.set_bounds(self.chrome_rect());
+            put(v, self.chrome_rect());
+        }
+    }
+
+    /// The web engine has to hear that the window moved. Otherwise it thinks its pages are still where they were, for
+    /// example on the other screen: lists open, and clicks land, beside the mouse.
+    fn tell_moved(&self) {
+        let own = [Some(&self.chrome), self.panel_view.as_ref(), self.menu_view.as_ref(), self.sub_view.as_ref(), self.head_view.as_ref(), self.low_head.as_ref(), self.toast_view.as_ref(), self.shot_view.as_ref(), self.gone.as_ref()];
+        let pages = self.tabs.iter().filter_map(|t| t.view.as_ref()).chain(self.side.iter().chain(&self.low).chain(&self.leaving).chain(self.kept.iter()).map(|s| &s.view));
+        for v in own.into_iter().flatten().chain(pages).chain(self.pops.iter().filter_map(|p| p.view.as_ref())) {
+            notify_moved(v);
         }
     }
 
@@ -2422,6 +2460,10 @@ impl App {
             }
             raise_under(v, front);
             front = Some(v);
+        }
+        // The page you picked, in front of the other pages.
+        if let Some(v) = self.active_view().filter(|v| !self.coming && !full.is_some_and(|f| std::ptr::eq(f, *v))) {
+            raise_under(v, front);
         }
     }
 
@@ -2843,8 +2885,10 @@ impl App {
         if vis && self.locked {
             return;
         }
-        if let Some(v) = self.active_view() {
-            let _ = v.set_visible(vis);
+        for t in self.tabs.iter().filter(|t| Some(t.id) == self.active || self.coming && Some(t.id) == self.showing) {
+            if let Some(v) = &t.view {
+                let _ = v.set_visible(vis);
+            }
         }
         if let Some(sid) = self.split {
             if let Some(v) = self.tabs.iter().find(|t| t.id == sid).and_then(|t| t.view.as_ref()) {
@@ -2974,8 +3018,16 @@ impl App {
         include_str!("spot.js").replace("__WANT__", &want.map_or("null".to_string(), |w| w.to_string()))
     }
 
+    /// The colour this site had last time.
+    fn back_of(&self, url: &str) -> Option<(u8, u8, u8, u8)> {
+        self.backs.get(&store::host_of(url)?).copied()
+    }
+
     fn build_view(&self, id: u32, url: &str, private: bool) -> wry::Result<WebView> {
-        self.make_view(id, url, private, self.content_rect())
+        let v = self.make_view(id, url, private, if cfg!(windows) { self.away_rect() } else { self.content_rect() })?;
+        #[cfg(windows)]
+        let _ = v.set_background_color(if private { self.own_back() } else { self.back_of(url).unwrap_or_else(|| self.own_back()) });
+        Ok(v)
     }
 
     fn make_view(&self, id: u32, url: &str, private: bool, bounds: Rect) -> wry::Result<WebView> {
@@ -3118,6 +3170,7 @@ impl App {
             watch_address(v, id, self.events.clone());
             tls::watch(v, id, self.events.clone(), self.flags.clone(), private);
             watch_fullscreen(v, id, self.events.clone());
+            watch_icon(v, id, self.events.clone());
         }
         #[cfg(target_os = "linux")]
         if let Ok(v) = &built {
@@ -3155,6 +3208,7 @@ impl App {
             muted: false,
             audible: false,
             vol: 1.0,
+            busy: (awake && !url.is_empty()).then(Instant::now),
             mem: 0,
             moved: false,
             spot: (0, 0),
@@ -3168,7 +3222,8 @@ impl App {
     }
 
     fn open_tab(&mut self, url: &str, private: bool) {
-        let title = if private { "Private tab" } else if url.is_empty() { "Bumpy Corner" } else { "Loading..." };
+        let host = store::host_of(url).map_or("Loading...".into(), |h| h.trim_start_matches("www.").to_string());
+        let title = if private { "Private tab" } else if url.is_empty() { "Bumpy Corner" } else { &host };
         let from = self.active;
         self.ad_ok(self.next_id, url);
         let id = self.push_tab(title, url, true, private);
@@ -3188,6 +3243,7 @@ impl App {
         let private = self.tabs[idx].private;
         let view = self.build_view(id, &url, private).ok();
         self.tabs[idx].view = view;
+        self.tabs[idx].busy = (!url.is_empty()).then(Instant::now);
         let z = self.tabs[idx].zoom;
         if z != 1.0 {
             if let Some(v) = &self.tabs[idx].view {
@@ -3228,20 +3284,86 @@ impl App {
             self.mru.truncate(200);
         }
         let split = self.split;
+        // On Windows a page that was hidden (or is new) has no picture yet. The old one stays until it has.
+        let old = self.showing.filter(|o| *o != id && self.tabs.iter().any(|t| t.id == *o && t.view.is_some()));
+        self.coming = cfg!(windows) && !self.locked && split.is_none() && self.cinema.is_none() && (old.is_some() || self.gone.is_some());
+        self.page_seq += 1;
         for t in &self.tabs {
             if let Some(v) = &t.view {
-                let show = !self.locked && (t.id == id || Some(t.id) == split);
+                if t.id == id && self.coming {
+                    put(v, self.away_rect());
+                    let _ = v.set_visible(true);
+                    let _ = v.focus();
+                    if t.busy.is_none() {
+                        self.tell_drawn(v);
+                    }
+                    continue;
+                }
+                let show = !self.locked && (t.id == id || Some(t.id) == split || self.coming && Some(t.id) == old);
+                if t.id == id {
+                    put(v, self.content_rect());
+                } else if Some(t.id) == split {
+                    put(v, self.split_rect());
+                }
                 let _ = v.set_visible(show);
                 if t.id == id {
-                    let _ = v.set_bounds(self.content_rect());
                     let _ = v.focus();
-                } else if Some(t.id) == split {
-                    let _ = v.set_bounds(self.split_rect());
                 }
             }
         }
+        if self.coming {
+            let busy = self.tabs.iter().any(|t| t.id == id && t.busy.is_some());
+            let (ev, seq) = (self.events.clone(), self.page_seq);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(if busy { 450 } else { 200 }));
+                let _ = ev.send_event(UserEvent::PageReady(seq));
+            });
+        } else {
+            self.showing = Some(id);
+            self.gone = None;
+        }
         self.restack();
         self.push_state();
+    }
+
+    /// Ask a page to say when it has drawn itself: two frames and a bit.
+    fn tell_drawn(&self, v: &WebView) {
+        let _ = v.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{window.ipc.postMessage('{{\"k\":\"here\",\"n\":{}}}')}},15)}})}})", self.page_seq));
+    }
+
+    /// The new page is drawn: it moves in front, and only then the old one goes.
+    fn page_ready(&mut self, seq: u32) {
+        if seq != self.page_seq || !std::mem::take(&mut self.coming) {
+            return;
+        }
+        if self.locked {
+            return;
+        }
+        self.showing = self.active;
+        if let Some(v) = self.active_view() {
+            put(v, self.content_rect());
+        }
+        self.restack();
+        for t in &self.tabs {
+            if let Some(v) = t.view.as_ref().filter(|_| Some(t.id) != self.active && Some(t.id) != self.split) {
+                let _ = v.set_visible(false);
+            }
+        }
+        self.gone = None;
+        self.relayout();
+    }
+
+    /// The page in front is about to go: keep its picture until the next one is there.
+    fn keep_front(&mut self, id: u32, view: Option<WebView>) -> Option<WebView> {
+        if !cfg!(windows) || self.showing != Some(id) || self.locked || self.gone.is_some() || view.is_none() {
+            return view;
+        }
+        if let Some(v) = &view {
+            mute_view(v, true);
+        }
+        self.gone = view;
+        self.showing = None;
+        None
     }
 
     /// Pages nobody sees use less memory. Called every second, and when another page is shown.
@@ -3267,9 +3389,6 @@ impl App {
                 save_memory(&k.view, low);
             }
         }
-        if let Some(low) = self.chrome_rest.tick(away) {
-            save_memory(&self.chrome, low);
-        }
     }
 
     /// A page that is closed while it still downloads something lives on, hidden and silent, until that is done.
@@ -3284,21 +3403,27 @@ impl App {
     fn close_tab(&mut self, id: u32) {
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
         let mut t = self.tabs.remove(idx);
-        self.park(id, t.view.take());
+        if self.downloads.iter().any(|d| !d.done && d.tab == id) || self.tabs.is_empty() {
+            self.park(id, t.view.take());
+        } else {
+            t.view = self.keep_front(id, t.view.take());
+        }
         if !t.private && is_real_url(&t.url) {
             self.closed.push(ClosedTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, group: t.group, win: 0 });
             if self.closed.len() > 20 {
                 self.closed.remove(0);
             }
         }
+        self.mru.retain(|m| *m != id);
         if self.split == Some(id) {
             self.split = None;
             self.relayout();
         }
         if self.active == Some(id) {
             self.active = None;
-            if let Some(next) = self.tabs.get(idx.min(self.tabs.len().saturating_sub(1))) {
-                let nid = next.id;
+            // Back to the one you used before it. Off: the one beside it.
+            let last = self.mru.iter().copied().find(|m| self.settings.close_to_last && self.tabs.iter().any(|t| t.id == *m));
+            if let Some(nid) = last.or_else(|| self.tabs.get(idx.min(self.tabs.len().saturating_sub(1))).map(|t| t.id)) {
                 self.activate(nid);
                 return;
             }
@@ -3344,7 +3469,7 @@ impl App {
     }
 
     fn hibernate(&mut self, id: u32) -> bool {
-        if self.active == Some(id) || self.split == Some(id) {
+        if self.active == Some(id) || self.split == Some(id) || self.showing == Some(id) {
             return false;
         }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
@@ -3394,8 +3519,10 @@ impl App {
         self.ad_ok(id, &url);
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
         self.tabs[idx].url = url.clone();
-        self.tabs[idx].title = "Loading...".into();
+        self.tabs[idx].title = store::host_of(&url).map_or("Loading...".into(), |h| h.trim_start_matches("www.").to_string());
         if url.is_empty() {
+            let front = self.tabs[idx].view.take();
+            drop(self.keep_front(id, front));
             // The start page is an HTML string, so rebuild the view for it.
             let private = self.tabs[idx].private;
             let view = self.build_view(id, "", private).ok();
@@ -3403,6 +3530,7 @@ impl App {
             self.activate(id);
             return;
         }
+        self.tabs[idx].busy = Some(Instant::now());
         if let Some(v) = &self.tabs[idx].view {
             let _ = v.load_url(&url);
         }
@@ -4010,6 +4138,26 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// A site gave its icon. Private tabs leave nothing behind.
+    fn got_icon(&mut self, id: u32, src: String) {
+        let url = match self.tabs.iter().find(|t| t.id == id) {
+            Some(t) if t.private => return,
+            Some(t) => t.url.clone(),
+            None => match self.side_by_id(id) {
+                Some(s) => s.url.clone(),
+                None => return,
+            },
+        };
+        let Some(o) = origin_of(&url).filter(|o| self.icons.get(o) != Some(&src)) else { return };
+        if self.icons.len() >= 300 {
+            self.icons.pop_first();
+        }
+        self.icons.insert(o.clone(), src.clone());
+        self.icons_new = true;
+        let js = format!("window.ferrox && window.ferrox.icons({})", serde_json::json!({ o: src }));
+        self.each_window(|a| a.ui_eval(&js));
     }
 
     fn run_in_page(&self, id: u32, js: &str) {
@@ -5328,6 +5476,9 @@ impl App {
             a.shot_view = None;
             a.toast_view = None;
             a.toast_act = None;
+            a.gone = None;
+            a.coming = false;
+            a.showing = None;
             for h in a.head_view.iter().chain(&a.low_head) {
                 let _ = h.set_visible(false);
             }
@@ -5666,6 +5817,8 @@ impl App {
             // an exiting app can't wait for).
             self.history.clear();
             self.history_dirty = true;
+            self.icons.clear();
+            self.icons_new = true;
             store::save_json("session.json", &Session::default());
             self.saved_session = Session::default();
             self.locked = true; // stops the session saver below from writing tabs again
@@ -5677,6 +5830,9 @@ impl App {
         if self.history_dirty {
             store::save_json("history.json", &self.history);
             self.history_dirty = false;
+        }
+        if std::mem::take(&mut self.icons_new) {
+            store::save_json("icons.json", &self.icons);
         }
         self.settings.save();
         problems::closed();
@@ -5703,6 +5859,7 @@ impl App {
                 muted: t.muted,
                 audible: t.audible,
                 keep: self.keeps_awake(&t.url),
+                loading: t.view.is_some() && t.busy.is_some_and(|b| b.elapsed() < Duration::from_secs(40)),
                 bad: self.bad_site(t),
                 vol: t.vol,
                 mem: if t.hibernated() { 0 } else { t.mem },
@@ -5906,6 +6063,27 @@ impl App {
         if k == "shown" {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                 t.shown = true;
+            }
+            return;
+        }
+        if k == "here" {
+            self.page_ready(msg["n"].as_u64().unwrap_or(0) as u32);
+            return;
+        }
+        if k == "icon" {
+            if let Some(u) = msg["u"].as_str().filter(|u| u.starts_with("https://") && u.len() < 600) {
+                self.got_icon(id, u.to_string());
+            }
+            return;
+        }
+        if let (true, Some(i)) = (k == "back", self.tabs.iter().position(|t| t.id == id && !t.private && !t.url.is_empty())) {
+            // The same for a tab.
+            if let (Some(c), Some(h), Some(v)) = (msg["c"].as_str().and_then(solid), store::host_of(&self.tabs[i].url), &self.tabs[i].view) {
+                let _ = v.set_background_color(c);
+                if self.backs.len() > 300 {
+                    self.backs.clear();
+                }
+                self.backs.insert(h, c);
             }
             return;
         }
@@ -6668,6 +6846,7 @@ impl App {
             "side_head_vars" => {
                 if let Some(v) = msg.get("vars").filter(|v| v.is_object()) {
                     self.head_vars = v.clone();
+                    let _ = self.chrome.set_background_color(self.own_back());
                     if self.low_head.is_some() {
                         self.with_low(|a| a.make_head());
                     }
@@ -7061,6 +7240,8 @@ impl App {
                 };
                 if secs == 0 {
                     self.history.clear();
+                    self.icons.clear();
+                    self.icons_new = true;
                 } else {
                     let cut = store::now_secs().saturating_sub(secs);
                     self.history.retain(|h| h.time < cut);
@@ -7217,6 +7398,10 @@ impl App {
                     store::save_json("habits.json", &self.habits);
                 }
                 self.ui_eval(&format!("window.ferrox && window.ferrox.habitsBody({})", self.habits_body()));
+            }
+            "icons" => {
+                let js = format!("window.ferrox && window.ferrox.icons({})", serde_json::json!(self.icons));
+                self.ui_eval(&js);
             }
             "words_clear" => {
                 self.words.mine = typing::Mine::default();
@@ -7507,6 +7692,12 @@ impl App {
                 }
                 if let Some(v) = msg["habits"].as_bool() {
                     s.habits = v;
+                }
+                if let Some(v) = msg["close_to_last"].as_bool() {
+                    s.close_to_last = v;
+                }
+                if let Some(v) = msg["tab_spinner"].as_bool() {
+                    s.tab_spinner = v;
                 }
                 if let Some(v) = msg["mru_tabs"].as_bool() {
                     s.mru_tabs = v;
@@ -8136,6 +8327,9 @@ impl App {
         if self.history_dirty && self.ticks % 5 == 0 {
             store::save_json("history.json", &self.history);
             self.history_dirty = false;
+            if std::mem::take(&mut self.icons_new) {
+                store::save_json("icons.json", &self.icons);
+            }
         }
         self.save_session_if_changed();
 
@@ -8661,6 +8855,77 @@ fn copy_text(t: &str) {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn copy_text(_t: &str) {}
 
+#[cfg(windows)]
+fn notify_moved(v: &WebView) {
+    use wry::WebViewExtWindows;
+    let _ = unsafe { v.controller().NotifyParentWindowPositionChanged() };
+}
+
+#[cfg(not(windows))]
+fn notify_moved(_v: &WebView) {}
+
+/// Put a view at its place, unless it is there already: moving it makes Windows draw it again, and that can flicker.
+fn put(v: &WebView, r: Rect) {
+    #[cfg(windows)]
+    {
+        use wry::WebViewExtWindows;
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetDpiForWindow(h: isize) -> u32;
+        }
+        let mut h = Default::default();
+        if let (true, Ok(now)) = (unsafe { v.controller().ParentWindow(&mut h) }.is_ok(), v.bounds()) {
+            let k = unsafe { GetDpiForWindow(h.0 as isize) }.max(96) as f64 / 96.0;
+            let (p, q) = (r.position.to_physical::<i32>(k), now.position.to_physical::<i32>(k));
+            let (a, b) = (r.size.to_physical::<i32>(k), now.size.to_physical::<i32>(k));
+            if p == q && a == b {
+                return;
+            }
+        }
+    }
+    let _ = v.set_bounds(r);
+}
+
+/// `https://example.com` of an address.
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://").filter(|(s, _)| *s == "https" || *s == "http")?;
+    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next().filter(|h| !h.is_empty() && h.len() < 200)?;
+    Some(format!("{scheme}://{}", host.to_lowercase()))
+}
+
+/// The icon a site shows for itself, also when it changes (unread messages).
+#[cfg(windows)]
+fn watch_icon(v: &WebView, id: u32, ev: Events) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_15, COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG};
+    use webview2_com::{FaviconChangedEventHandler, GetFaviconCompletedHandler};
+    use windows_core::Interface;
+    use wry::WebViewExtWindows;
+    let Ok(w) = v.webview().cast::<ICoreWebView2_15>() else { return };
+    let mut token = Default::default();
+    let h = FaviconChangedEventHandler::create(Box::new(move |w, _| {
+        let Some(w) = w.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) else { return Ok(()) };
+        let ev = ev.clone();
+        let done = GetFaviconCompletedHandler::create(Box::new(move |_, s| {
+            let Some(s) = s else { return Ok(()) };
+            let (mut all, mut buf) = (Vec::new(), [0u8; 8192]);
+            loop {
+                let mut n = 0u32;
+                let ok = unsafe { s.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut n)) }.is_ok();
+                if !ok || n == 0 || all.len() > 60_000 {
+                    break;
+                }
+                all.extend_from_slice(&buf[..n as usize]);
+            }
+            if all.starts_with(&[0x89, b'P', b'N', b'G']) && all.len() <= 60_000 {
+                let _ = ev.send_event(UserEvent::Icon(id, format!("data:image/png;base64,{}", store::b64_encode(&all))));
+            }
+            Ok(())
+        }));
+        unsafe { w.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done) }
+    }));
+    let _ = unsafe { w.add_FaviconChanged(&h, &mut token) };
+}
+
 /// Move a webview in front of the others in the window, without giving it the keyboard.
 #[cfg(windows)]
 fn raise(v: &WebView) {
@@ -8674,6 +8939,7 @@ fn raise_under(v: &WebView, top: Option<&WebView>) {
     #[link(name = "user32")]
     extern "system" {
         fn SetWindowPos(h: isize, after: isize, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
+        fn GetWindow(h: isize, what: u32) -> isize;
     }
     let (mut h, mut after) = (Default::default(), Default::default());
     unsafe {
@@ -8681,6 +8947,9 @@ fn raise_under(v: &WebView, top: Option<&WebView>) {
             let _ = t.controller().ParentWindow(&mut after);
         }
         if v.controller().ParentWindow(&mut h).is_ok() {
+            if GetWindow(h.0 as isize, 3) == after.0 as isize {
+                return; // it is right there already (3: the window in front of this one)
+            }
             // 0 is HWND_TOP; keep size and place, don't activate.
             SetWindowPos(h.0 as isize, after.0 as isize, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
         }
@@ -9165,6 +9434,7 @@ fn build_chrome(window: &Window, ext: bool, proxy_port: u16, events: Events) -> 
     b.with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: WLogicalSize::new(size.width, size.height).into() })
         // Same proxy config as the tabs, so WebView2 can share one browser process.
         .with_proxy_config(ProxyConfig::Http(ProxyEndpoint { host: "127.0.0.1".into(), port: proxy_port.to_string() }))
+        .with_background_color((20, 20, 28, 255))
         .with_html(ui_html())
         .with_ipc_handler(move |req| {
             let _ = events.send_event(UserEvent::Ipc(req.body().to_string()));
@@ -9431,7 +9701,6 @@ fn main() -> wry::Result<()> {
         ext,
         window,
         chrome,
-        chrome_rest: Rest::default(),
         proxy_port,
         proxy: proxy_state,
         events: own,
@@ -9487,6 +9756,12 @@ fn main() -> wry::Result<()> {
         ad_rules: None,
         slept: HashMap::new(),
         backs: HashMap::new(),
+        icons: store::load_json("icons.json"),
+        icons_new: false,
+        showing: None,
+        coming: false,
+        page_seq: 0,
+        gone: None,
         bad: HashMap::new(),
         plain_try: HashMap::new(),
         saved_at: Instant::now(),
@@ -9627,10 +9902,16 @@ fn main() -> wry::Result<()> {
                     }
                 }
             }
+            Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
+                if app.window_by_id(window_id).map_or(false, |w| app.enter(w)) {
+                    app.tell_moved();
+                }
+            }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. }
             | Event::WindowEvent { window_id, event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
                 if app.window_by_id(window_id).map_or(false, |w| app.enter(w)) {
                     app.relayout();
+                    app.tell_moved();
                     if let Some(v) = app.cinema_view() {
                         // Growing the window takes the keyboard away from the page: Esc and space must work.
                         let _ = v.focus();
@@ -9770,6 +10051,8 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::TabMsg(id, raw) => app.on_tab_msg(id, &raw),
+                UserEvent::PageReady(seq) => app.page_ready(seq),
+                UserEvent::Icon(id, src) => app.got_icon(id, src),
                 UserEvent::Checked(id, n, found) => {
                     let list = app.words.sift(found);
                     app.run_in_page(id, &format!("window.__bumpType && window.__bumpType('g', {n}, {list})"));
@@ -9810,7 +10093,7 @@ fn main() -> wry::Result<()> {
                         if drawn { app.side_left() } else { app.side_loaded() }
                     }
                 }
-                UserEvent::Loaded(id, _) if { step("page loaded"); let _ = id; false } => {}
+                UserEvent::Loaded(id, _) if { step("page loaded"); if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) { t.busy = None; } false } => {}
                 UserEvent::Load(id, url) if is_side(id) => {
                     if let Some(sp) = app.side_by_id(id) {
                         let _ = sp.view.load_url(&url);
@@ -9868,6 +10151,21 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Url(id, url) => {
                     app.page_moved(id);
+                    let back = app.back_of(&url);
+                    if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
+                        if is_real_url(&url) {
+                            t.busy.get_or_insert_with(Instant::now);
+                            if let (true, Some(v)) = (cfg!(windows), &t.view) {
+                                // A page without a colour of its own counts on white.
+                                let _ = v.set_background_color(back.unwrap_or((255, 255, 255, 255)));
+                            }
+                        }
+                    }
+                    if app.coming && app.active == Some(id) {
+                        if let Some(v) = app.active_view() {
+                            app.tell_drawn(v);
+                        }
+                    }
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                             if t.url != url {
@@ -9897,6 +10195,12 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Loaded(id, url) => {
+                    if is_real_url(&url) {
+                        let back = BACK_JS.replace("KIND", "back");
+                        app.run_in_page(id, &format!("{back};setTimeout(function(){{{back}}},3000)"));
+                        #[cfg(target_os = "linux")]
+                        app.run_in_page(id, "(function(){var l=document.querySelectorAll('link[rel~=icon]'),e=l[l.length-1];if(e&&e.href)window.ipc.postMessage(JSON.stringify({k:'icon',u:e.href}))})()");
+                    }
                     if app.settings.tab_pics && app.active == Some(id) && !app.thumbs.contains(&id) {
                         let ev = app.events.clone();
                         std::thread::spawn(move || {
