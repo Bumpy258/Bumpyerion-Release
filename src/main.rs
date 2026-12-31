@@ -3123,6 +3123,7 @@ impl App {
             }))
             .with_incognito(private)
             .with_initialization_script_for_main_only(self.tab_script(is_side(id)), true)
+            .with_initialization_script_for_main_only(if is_side(id) { "" } else { include_str!("here.js") }, true)
             .with_initialization_script_for_main_only(if self.settings.block_popups && !is_side(id) { self.junk_script() } else { String::new() }, false)
             .with_initialization_script_for_main_only(self.video_script(), false)
             .with_initialization_script_for_main_only(music::script(self.settings.music && !private), true)
@@ -3363,8 +3364,9 @@ impl App {
                     put(v, self.away_rect());
                     let _ = v.set_visible(true);
                     let _ = v.focus();
-                    if t.busy.is_none() {
-                        self.tell_drawn(v, self.page_seq, true);
+                    // One that was made just now tells by itself (here.js).
+                    if t.busy.is_none_or(|b| b.elapsed() > Duration::from_millis(300)) {
+                        self.tell_drawn(v, self.page_seq);
                     }
                     continue;
                 }
@@ -3395,11 +3397,10 @@ impl App {
         self.push_state();
     }
 
-    /// Ask a page to say when it has drawn itself (two frames and a bit, and its first paint), and in which colour. The engine
-    /// first makes an empty page, that one doesn't count.
-    fn tell_drawn(&self, v: &WebView, n: u32, start: bool) {
+    /// Ask a page that is there already to say when it has drawn itself again (two frames and a bit), and in which colour.
+    fn tell_drawn(&self, v: &WebView, n: u32) {
         let tell = BACK_JS.replace("k:'KIND'", &format!("k:'here',n:{n}"));
-        let _ = v.evaluate_script(&format!("if({start}||location.href!=='about:blank')requestAnimationFrame(function(){{requestAnimationFrame(function(){{var i=0;(function w(){{if(++i<40&&!performance.getEntriesByType('paint').length)return setTimeout(w,16);setTimeout(function(){{{tell}}},15)}})()}})}})"));
+        let _ = v.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{var i=0;(function w(){{if(++i<40&&!performance.getEntriesByType('paint').length)return setTimeout(w,16);setTimeout(function(){{{tell}}},15)}})()}})}})"));
     }
 
     /// The new page is drawn: it moves in front, and only then the old one goes.
@@ -6162,7 +6163,8 @@ impl App {
                 let _ = v.set_background_color(msg["c"].as_str().and_then(solid).unwrap_or((255, 255, 255, 255)));
             }
             if self.active == Some(id) {
-                self.page_ready(msg["n"].as_u64().unwrap_or(0) as u32);
+                // Without a number: a page that was just made.
+                self.page_ready(msg["n"].as_u64().map_or(self.page_seq, |n| n as u32));
             }
             return;
         }
@@ -8406,7 +8408,12 @@ impl App {
         }
         let busy: Vec<u32> = self.downloads.iter().filter(|d| !d.done).map(|d| d.tab).collect();
         self.parked.retain(|(id, _)| busy.contains(id));
-        if self.track_downloads() {
+        let had = self.downloads.iter().filter(|d| d.done).count();
+        let moved = self.track_downloads();
+        if self.downloads.iter().filter(|d| d.done).count() != had {
+            self.save_downloads();
+        }
+        if moved {
             let done: Vec<u32> = self.downloads.iter().filter(|d| d.done && (d.old.is_some() || d.to.is_some())).map(|d| d.id).collect();
             done.into_iter().for_each(|id| self.dl_swap(id));
             self.push_state();
@@ -10413,9 +10420,6 @@ fn main() -> wry::Result<()> {
                             t.busy.get_or_insert_with(Instant::now);
                         }
                     }
-                    if let Some(v) = app.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
-                        app.tell_drawn(v, if app.coming && app.active == Some(id) { app.page_seq } else { 0 }, false);
-                    }
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                             if t.url != url {
@@ -10446,8 +10450,6 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Loaded(id, url) => {
                     if is_real_url(&url) {
-                        let back = BACK_JS.replace("KIND", "back");
-                        app.run_in_page(id, &format!("{back};setTimeout(function(){{{back}}},3000)"));
                         #[cfg(target_os = "linux")]
                         app.run_in_page(id, "(function(){var l=document.querySelectorAll('link[rel~=icon]'),e=l[l.length-1];if(e&&e.href)window.ipc.postMessage(JSON.stringify({k:'icon',u:e.href}))})()");
                     }
