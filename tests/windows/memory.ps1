@@ -1,6 +1,6 @@
 # How much memory Bumpyerion and its web engine use (Task Manager's number: private working set), step by
 # step, with real websites. Then opens and closes many tabs and windows to see if it is given back.
-param([string]$exe = "target\release\ferrox.exe", [string]$name = "this version")
+param([string]$exe = "target\release\bumpyerion.exe", [string]$name = "this version")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null
@@ -14,7 +14,7 @@ function Sizes {
   $ids = @($p.Id); do { $n = $ids.Count; $ids = @($all | Where-Object { $_.ProcessId -in $ids -or $_.ParentProcessId -in $ids } | ForEach-Object { [int]$_.ProcessId }) } while ($ids.Count -ne $n)
   $by = @{}; $tot = 0
   foreach ($q in $all | Where-Object { $_.ProcessId -in $ids }) {
-    $k = if ($q.Name -eq "ferrox.exe") { "ferrox" } elseif ($q.CommandLine -match "--type=([\w-]+)") { if ($q.CommandLine -match "utility-sub-type=\w+\.\w+\.(\w+)") { $Matches[1] } else { $Matches[1] } } else { "engine" }
+    $k = if ($q.Name -match "^(ferrox|bumpyerion).exe$") { "ferrox" } elseif ($q.CommandLine -match "--type=([\w-]+)") { if ($q.CommandLine -match "utility-sub-type=\w+\.\w+\.(\w+)") { $Matches[1] } else { $Matches[1] } } else { "engine" }
     $m = $priv[[int]$q.ProcessId]; $tot += $m; $by[$k] = @($by[$k]) + [int]$m | Where-Object { $_ -ne $null }
   }
   @{ total = [int]$tot; text = (($by.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name) $(@($_.Value | Sort-Object -Descending) -join '+')" }) -join ", ") }

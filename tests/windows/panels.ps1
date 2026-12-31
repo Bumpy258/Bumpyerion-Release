@@ -1,5 +1,5 @@
 # Films whole side panels: the top bar, the site and the page beside it. Nothing may blink, and all of it comes together.
-param([string]$exe = "target\release\ferrox.exe", [string[]]$pins = "false")
+param([string]$exe = "target\release\bumpyerion.exe", [string[]]$pins = "false")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

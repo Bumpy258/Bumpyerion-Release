@@ -17,7 +17,7 @@
   #find .tg { width: auto; padding: 0 7px; font-size: 11px; }
   #find .tg.on { color: var(--accent); border-color: var(--accent); }
   .nbtn.busy { position: relative; }
-  #dlbtn { padding: 0; display: grid; place-items: center; } #dlbtn.fresh { color: var(--accent); }
+  #dlbtn { padding: 0; display: grid; place-items: center; } #dlbtn.fresh { color: var(--accent); } #dlbtn text { display: none; font: 700 10.5px "Segoe UI", system-ui, sans-serif; fill: currentColor; text-anchor: middle; } #dlbtn.pct text { display: block; } #dlbtn.pct path, #dlbtn.ok .arr { display: none; } #dlbtn .tick { display: none; } #dlbtn.ok .tick { display: block; stroke: #35d07f; }
   #dlbtn .dlr { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 0 100; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .5s; }
   .nbtn.busy::after { content: ""; position: absolute; inset: 3px; border: 2px solid transparent; border-top-color: var(--accent); border-radius: 50%; animation: dlspin .8s linear infinite; }
   @keyframes dlspin { to { transform: rotate(360deg); } }
@@ -177,32 +177,23 @@
     background: var(--bg); color: var(--fg); padding: 0 12px; outline: none; user-select: text; }
   #find input:focus { border-color: var(--accent); }
   .fav { width: 14px; height: 14px; margin-right: 7px; flex: none; }
-  .dlc { display: flex; gap: 9px; align-items: center; background: var(--bg3); border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; margin-bottom: 5px; }
-  .dlc.run { border-color: var(--accent); }
-  .dlc.bad { border-color: #c0392b; }
-  .dlc .ic { flex: 0 0 28px; height: 28px; border-radius: 7px; background: var(--bg2); display: grid; place-items: center; font-size: 15px; }
-  .dlc .bd { flex: 1; min-width: 0; }
-  .dlc .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dlc .st { color: var(--dim); font-size: 11px; margin-top: 1px; }
-  .dlc.gone { opacity: .75; } .dlc.gone .nm { text-decoration: line-through; color: var(--dim); }
-  .dlc.bad .st { color: #ff7a6b; }
-  .dlc .bar { height: 5px; border-radius: 3px; background: var(--bg2); margin-top: 8px; overflow: hidden; }
-  .dlc .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .5s; }
-  .dlc .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; }
+  .dr { position: relative; display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 5px 12px; box-sizing: border-box; } .dr:hover { background: var(--bg3); } .dr.go { cursor: pointer; }
+  .dr .ic { flex: 0 0 30px; height: 30px; border-radius: 7px; background: var(--bg3); display: grid; place-items: center; overflow: hidden; } .dr:hover .ic { background: var(--bg2); } .dr .ic svg { width: 17px; height: 17px; fill: none; stroke: var(--dim); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; } .dr .ic img { width: 100%; height: 100%; object-fit: cover; } .dr .ic img.app { width: 24px; height: 24px; object-fit: contain; }
+  .dr .bd { flex: 1; min-width: 0; } .dr .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dr .st { color: var(--dim); font-size: 11.5px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dr .bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 5px; overflow: hidden; } .dr .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .5s; } .dr .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; } .dr .bar.off { visibility: hidden; }
+  .dr.paused .bar i { background: var(--dim); } .dr.gone .nm { text-decoration: line-through; color: var(--dim); } .dr.gone .ic { opacity: .5; } .dr.bad .st { color: #ff7a6b; }
   @keyframes dlslide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
-  .dlc .acts { display: flex; gap: 4px; }
-  .dlc .acts .act { padding: 2px 7px; }
+  .dr .acts { display: flex; gap: 2px; opacity: 0; } .dr:hover .acts, .dr:focus-within .acts, .dr.run .acts, .dr.bad .acts { opacity: 1; }
+  .dib { all: unset; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; color: var(--dim); } .dib:hover { background: var(--line); color: var(--fg); } .dib:focus-visible { outline: 2px solid var(--accent); } .dib svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .dr .same { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11.5px; color: var(--dim); } .dr .same .act { padding: 2px 8px; font-size: 11px; }
+  .dlpage { max-width: 860px; margin: 0 auto; } .dlpage h2 { font-size: 18px; } .dltop { display: flex; gap: 8px; align-items: center; margin: 10px 0 8px; } .dltop input { flex: 1; min-width: 0; margin: 0; } .dltop .act { margin: 0; flex: none; }
+  .dlkind { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; } .dlkind button { all: unset; cursor: pointer; padding: 4px 11px; border-radius: 13px; font-size: 12px; background: var(--bg3); color: var(--dim); } .dlkind button:hover { color: var(--fg); } .dlkind button.on { background: var(--accent); color: #fff; } .dlkind button:focus-visible { outline: 2px solid var(--accent); }
+  .dlday { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); } .dlset { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; } .dlset .dr + .dr { border-top: 1px solid var(--line); }
   .mus { display: flex; align-items: center; gap: 4px; padding: 5px 0; } .mus .cov { flex: 0 0 46px; height: 46px; border-radius: 8px; background: var(--bg3); display: grid; place-items: center; font-size: 20px; overflow: hidden; } .mus .cov img { width: 100%; height: 100%; object-fit: cover; }
   .mus .bd { flex: 1; min-width: 0; padding: 0 6px; } .mus .bd[data-mtab] { cursor: pointer; } .mus b, .mus small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mus b { font-weight: 600; font-size: 13px; } .mus small { color: var(--dim); font-size: 12px; }
   .mus button { all: unset; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; } .mus button:hover { background: var(--bg3); color: var(--accent); } .mus button:focus-visible { outline: 2px solid var(--accent); } .mus button:disabled { opacity: .3; pointer-events: none; }
-  .dlb { display: flex; gap: 10px; align-items: center; padding: 5px 12px; min-height: 40px; } .dlb.go { cursor: pointer; } .dlb:hover { background: var(--bg3); }
-  .dlb .ic { flex: 0 0 28px; height: 28px; border-radius: 7px; background: var(--bg3); display: grid; place-items: center; font-size: 15px; }
-  .dlb .bd { flex: 1; min-width: 0; } .dlb .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dlb .st { color: var(--dim); font-size: 11.5px; margin-top: 2px; }
-  .dlb .bar { height: 4px; border-radius: 3px; background: var(--bg3); margin-top: 6px; overflow: hidden; } .dlb .bar i { display: block; height: 100%; background: var(--accent); transition: width .5s; }
-  .dlb .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; } .dlb.gone .nm { text-decoration: line-through; color: var(--dim); } .dlb .acts { display: flex; gap: 4px; } .dlb .act { padding: 2px 8px; font-size: 11px; }
   #panel.dlbox { padding: 0 !important; border: 1px solid var(--line) !important; border-top: 3px solid var(--accent) !important; } #panel.dlbox h2 { margin: 0; padding: 8px 12px 6px; font-size: 13px; } #panel.dlbox .in { padding: 2px 12px 10px; }
   .dlall { display: flex; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); cursor: pointer; font-weight: 600; font-size: 12.5px; } .dlall:hover { background: var(--bg3); }
-  .dlc .nm[data-open], .dlc .nm[data-show] { cursor: pointer; } .dlc .nm[data-open]:hover, .dlc .nm[data-show]:hover { color: var(--accent); }
   .dlgrp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 8px 0 4px; }
   .item { display: flex; gap: 7px; align-items: center; padding: 4px 7px; border-radius: 7px; cursor: pointer; }
   .item:hover { background: var(--bg3); }
@@ -361,7 +352,7 @@
     <button class="nbtn" id="shield" title="Ad blocker"></button>
     <button class="nbtn" id="gbtn" title="Google" data-panel="google" style="font-weight:700">G</button>
     <button class="nbtn" id="pwbtn" title="Passwords" data-panel="passwords"><svg viewBox="0 0 24 24" width="18" height="18" style="display:block;margin:auto" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12 20 3m-4 4 3 3"/></svg></button>
-    <button class="nbtn" id="dlbtn" title="Downloads" data-panel="dlbox" style="display:none"><svg viewBox="0 0 32 32" width="26" height="26"><circle class="dlr" cx="16" cy="16" r="13"/><path d="M16 9v10m-4.5-4L16 19.5 20.5 15M11 23h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="nbtn" id="dlbtn" title="Downloads" data-panel="dlbox" style="display:none"><svg viewBox="0 0 32 32" width="26" height="26"><circle class="dlr" cx="16" cy="16" r="13"/><text x="16" y="20"></text><path class="tick" d="M10.5 16.5l4 4 7-8" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path class="arr" d="M16 9v10m-4.5-4L16 19.5 20.5 15M11 23h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="tools">
       <button class="nbtn" title="AI assist (optional)" data-panel="ai">&#10024;</button>
       <button class="nbtn" title="Passwords" data-panel="passwords">&#128273;</button>
@@ -1198,7 +1189,7 @@
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
   const FLOATS = ["dlbox", "pwbox", "google", "music"]; // small boxes under the toolbar, can't be pinned
-  const BIG = ["whatsnew", "welcome"]; // cards in the middle of the window
+  const BIG = ["whatsnew", "welcome", "downloads"]; // cards in the middle of the window
   let tour = 0;
 
   function historyItems() {
@@ -1224,17 +1215,59 @@
   const icon = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz)$/.test(e) ? "&#128230;" : /^(exe|msi|msix|bat)$/.test(e) ? "&#9881;" : /^(png|jpe?g|gif|webp|bmp|svg)$/.test(e) ? "&#128444;" : /^(mp4|mkv|mov|avi|webm)$/.test(e) ? "&#127910;" : /^(mp3|wav|flac|ogg|m4a)$/.test(e) ? "&#127925;" : /^(pdf|docx?|xlsx?|pptx?|txt|md)$/.test(e) ? "&#128196;" : "&#128190;"; };
   // How far it is: in words and as a bar.
   function dlState(d) {
-    if (d.done) return { st: d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? [d.size ? fmtB(d.size) : "", "Done"].filter(Boolean).join(" · ") : d.cancelled ? "Cancelled" : "Failed", bar: "" };
-    if (d.cancelled) return { st: "Cancelling...", bar: "" };
+    if (d.done) return { st: d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? (d.size ? fmtB(d.size) : "Done") : d.cancelled ? "Cancelled" : "Failed" };
+    if (d.cancelled) return { st: "Cancelling..." };
     const known = d.total > 0 && d.size > 0, pct = known ? Math.min(99, Math.round(d.size / d.total * 100)) : 0, amount = known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size);
     const eta = known && d.speed > 0 ? fmtT((d.total - d.size) / d.speed) + " left" : "";
-    return { st: d.paused ? "Paused · " + amount : d.size ? [amount, d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...",
-      bar: known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : d.paused ? "" : `<div class="bar ind"><i></i></div>` };
+    const few = known && !d.paused ? [pct + "%", d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" \u00b7 ") : ""; // for the small box
+    return { few, st: d.paused ? "Paused \u00b7 " + amount : d.size ? [amount, d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" \u00b7 ") : "Starting...", pct: known ? pct : null };
   }
+  const DIC = { pause: "M5.5 3.5v9M10.5 3.5v9", play: "M5 3.2l7.5 4.8L5 12.8z", x: "M4 4l8 8M12 4l-8 8", folder: "M2 4.2h4l1.4 1.6H14v7H2z", again: "M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3", more: "M8 3.6v.01M8 8v.01M8 12.4v.01",
+    zip: "M3 2h10v12H3zM8 2v2M8 6v1.5M8 9v3", pic: "M2.5 3h11v10h-11zM2.5 11l3-3.5 2.5 2.5 2-2 3.5 3.5M10.5 6v.01", film: "M2 3.5h12v9H2zM6.5 6l3.5 2-3.5 2z", song: "M6 12V4l7-1.5v8M6 12a1.8 1.8 0 1 1-3.6 0A1.8 1.8 0 0 1 6 12zM13 10.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z", doc: "M4 1.8h5.5L12.5 5v9.2H4zM9.3 2v3.2h3M6 8h4.5M6 10.5h4.5", app: "M2.5 3h11v10h-11zM2.5 5.8h11M4.5 4.4v.01", any: "M4 1.8h5.5L12.5 5v9.200H4zM9.300 2v3.200h3" };
+  const dic = (n) => `<svg viewBox="0 0 16 16"><path d="${DIC[n]}"/></svg>`;
+  const KINDS = [["", "All"], ["pic", "Pictures"], ["film", "Videos"], ["song", "Music"], ["doc", "Documents"], ["app", "Programs"], ["zip", "Archives"]];
+  const kindOf = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz|iso)$/.test(e) ? "zip" : /^(exe|msi|msix|bat|cmd|jar|apk|deb|appimage)$/.test(e) ? "app" : /^(png|jpe?g|gif|webp|bmp|svg|avif)$/.test(e) ? "pic" : /^(mp4|mkv|mov|avi|webm|m4v)$/.test(e) ? "film" : /^(mp3|wav|flac|ogg|m4a|opus)$/.test(e) ? "song" : /^(pdf|docx?|xlsx?|pptx?|txt|md|csv|epub|odt|rtf)$/.test(e) ? "doc" : ""; };
+  let dlQ = "", dlKind = ""; const dlPic = new Map(), dlPicAsked = new Set();
+  const dib = (attr, id, ic, title) => `<button class="dib" ${attr}="${id}" title="${title}" aria-label="${title}">${dic(ic)}</button>`;
+  // One download, the same in the small box and on the page. What moves (amount, speed, bar) is filled in by dlLive.
+  function dlRow(d, big) {
+    const go = dlClick(d), run = !d.done && !d.cancelled, k = kindOf(d.name), pic = d.done && d.ok && !d.gone && dlPic.get(d.id);
+    const acts = (d.pause ? dib("data-dlpause", d.id, d.paused ? "play" : "pause", d.paused ? "Resume" : "Pause") : "") + (run ? dib("data-dlcancel", d.id, "x", "Cancel") : "") +
+      (go ? dib("data-show", d.id, "folder", "Show in its folder") : d.done && d.retry && (!d.ok || d.gone) ? dib("data-retry", d.id, "again", "Download again") : "") + (big && d.done ? dib("data-dlrm", d.id, "x", "Remove from the list") : "");
+    return `<div class="dr ${big ? "dlc" : "dlb"} ${go ? "go" : ""} ${run ? "run" : d.gone ? "gone" : d.done && !d.ok && !d.cancelled ? "bad" : ""} ${d.paused ? "paused" : ""}" data-dl="${d.id}" ${go}><div class="ic">${pic ? `<img class="${k === "pic" ? "" : "app"}" src="${esc(pic)}" alt="">` : dic(k || "any")}</div><div class="bd"><div class="nm">${esc(d.name)}</div><div class="st"></div>${d.done ? "" : `<div class="bar off"><i></i></div>`}` +
+      `${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="same">You already have ${esc(d.same)} <button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
+  }
+  function dlLive(el) {
+    const by = new Map((S.downloads || []).map(d => [d.id, d])), need = [];
+    el.querySelectorAll("[data-dl]").forEach(e => {
+      const d = by.get(+e.dataset.dl); if (!d) return; const s = dlState(d), bar = e.querySelector(".bar");
+      same(e.querySelector(".st"), [e.classList.contains("dlb") && s.few || s.st, d.done && d.from ? esc(d.from) : "", !d.done && d.after ? "opens when done" : ""].filter(Boolean).join(" \u00b7 "));
+      if (bar) { const c = "bar" + (s.pct == null ? d.paused || d.cancelled ? " off" : " ind" : ""), w = s.pct == null ? "" : s.pct + "%"; if (bar.className !== c) bar.className = c; if (bar.firstChild.style.width !== w) bar.firstChild.style.width = w; }
+      if (d.done && d.ok && !d.gone && !dlPicAsked.has(d.id) && need.length < 40) { dlPicAsked.add(d.id); need.push(d.id); }
+    });
+    if (need.length) post({ cmd: "dl_pics", ids: need });
+  }
+  // Small pictures of pictures, and the icons of programs.
+  function gotDlPics(list) {
+    const done = () => { lastHtml = ""; if (panel === "dlbox" || panel === "downloads") renderPanel(); };
+    for (const [id, src] of Object.entries(list)) {
+      if (src.length < 40000) { dlPic.set(+id, src); continue; }
+      const im = new Image(); im.onload = () => { const c = document.createElement("canvas"), k = Math.min(1, 72 / Math.min(im.width, im.height)); c.width = im.width * k; c.height = im.height * k; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); dlPic.set(+id, c.toDataURL("image/png")); done(); }; im.src = src;
+    }
+    done();
+  }
+  const dayOf = (at) => { if (!at) return "Earlier"; const d = new Date(at * 1000), n = new Date(), days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) }); };
+  // The right-click menu of a download.
+  function dlMenu(id, x, y) {
+    const d = (S.downloads || []).find(d => d.id === id); if (!d) return; const c = (cmd, o) => () => post({ cmd, id, ...o }), there = d.done && d.ok && !d.gone, run = !d.done && !d.cancelled;
+    ctxOpen([...(there && !d.risky ? [{ l: "Open", i: "win", run: c("open_download") }] : []), ...(there ? [{ l: "Show in its folder", i: "page", run: c("show_download") }] : []),
+      ...(d.pause ? [{ l: d.paused ? "Resume" : "Pause", i: "clock", run: c("dl_pause", { on: !d.paused }) }] : []), ...(run && !d.risky ? [{ l: "Open when it's done", sw: !!d.after, run: c("dl_after", { on: !d.after }) }] : []), ...(run ? [{ l: "Cancel", i: "exit", run: c("dl_cancel") }] : []),
+      { sep: 1 }, ...(d.retry ? [{ l: "Copy download link", i: "copy", run: c("dl_link") }] : []), ...(d.done && d.retry ? [{ l: "Download again", i: "down", run: c("dl_retry") }] : []),
+      ...(d.done ? [{ l: "Remove from the list", i: "lines", run: c("dl_remove") }] : []), ...(there ? [{ l: S.platform === "windows" ? "Move file to the Recycle Bin" : "Move file to the trash", i: "brush", run: c("dl_trash") }] : [])], x, y);
+  }
+
   // A click opens the file. Programs only show their folder, so a stray click can't run one.
   const dlClick = (d) => d.done && d.ok && !d.gone ? (d.risky ? `data-show="${d.id}" title="Show in its folder"` : `data-open="${d.id}" title="Open"`) : "";
-  const dlRun = (d) => (d.pause ? `<button class="act${d.paused ? " primary" : ""}" data-dlpause="${d.id}">${d.paused ? "Resume" : "Pause"}</button>` : "") +
-    (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "");
 
   function renderPanel() {
     const el = $("#panel");
@@ -1244,7 +1277,7 @@
     if (!panel) { lastHtml = ""; return; }
     const st = S.stats || {}, se = S.settings || {};
     // Don't rebuild a panel while a <select> is open or the user is interacting.
-    if (document.activeElement && el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "INPUT")) return;
+    if (document.activeElement && el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "INPUT" && document.activeElement.id !== "dlq")) return; // (the search of the downloads gets its cursor back)
 
     const ramMax = Math.max(se.ram_limit_mb || 0, 1);
     const ramPct = se.ram_limit_mb ? Math.min(100, (st.mem_mb / ramMax) * 100)
@@ -1631,25 +1664,16 @@
     } else if (panel === "music") {
       html = musicHtml();
     } else if (panel === "dlbox") {
-      html = `<h2>Recent downloads <span id="xp">&#10005;</span></h2><div>` + ((S.downloads || []).slice(0, 5).map(d => {
-        const { st, bar } = dlState(d), go = dlClick(d);
-        return `<div class="dlb ${go ? "go" : ""} ${d.gone ? "gone" : ""}" ${go}><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm">${esc(d.name)}</div><div class="st">${st}</div>${bar}</div><div class="acts">${dlRun(d)}${go && !d.risky ? `<button class="act" data-show="${d.id}" title="Show in its folder">Folder</button>` : d.done && d.retry && (!d.ok || d.gone) ? `<button class="act" data-retry="${d.id}">Again</button>` : ""}</div></div>`;
-      }).join("") || `<p class="dim" style="padding:4px 14px 14px">No downloads yet.</p>`) + `</div><div class="dlall" id="dlall"><span>Full download history</span><span>&#8599;</span></div>`;
+      html = `<h2>Recent downloads <span id="xp">&#10005;</span></h2><div>` + ((S.downloads || []).slice(0, 5).map(d => dlRow(d)).join("") || `<p class="dim" style="padding:4px 14px 14px">No downloads yet.</p>`) + `</div><div class="dlall" id="dlall"><span>All downloads</span><span>&#8599;</span></div>`;
     } else if (panel === "downloads") {
-      const dl = S.downloads || [];
-      const card = (d) => {
-        const { st, bar } = dlState(d);
-        const acts = (d.gone ? (d.retry ? `<button class="act" data-retry="${d.id}">Download again</button>` : "") : d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
-          dlRun(d) +
-          (d.done ? `<button class="act" data-dlrm="${d.id}" title="Remove from the list">&#10005;</button>` : "");
-        return `<div class="dlc ${!d.done ? "run" : d.gone ? "gone" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" ${dlClick(d) || `title="${esc(d.name)}"`}>${esc(d.name)}</div><div class="st">${st}</div>${bar}${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="st">You already have ${esc(d.same)}</div><div class="acts" style="justify-content:flex-start;margin-top:4px"><button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
-      };
-      const run = dl.filter(d => !d.done), fin = dl.filter(d => d.done);
-      html = `<h2>Downloads <span id="xp">&#10005;</span></h2>` + (dl.length
-        ? `<div class="row"><small class="dim">Saved to ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}</small>${fin.length ? `<button class="act" id="dclear">Clear finished</button>` : ""}</div>` +
-          (run.length ? `<div class="dlgrp">In progress</div>` + run.map(card).join("") : "") +
-          (fin.length ? `<div class="dlgrp">Finished</div>` + fin.map(card).join("") : "")
-        : `<p class="dim">No downloads yet.</p>`);
+      const all = S.downloads || [], q = dlQ.trim().toLowerCase(), dl = all.filter(d => (!dlKind || kindOf(d.name) === dlKind) && (!q || (d.name + " " + (d.from || "")).toLowerCase().includes(q)));
+      const run = dl.filter(d => !d.done), days = []; dl.filter(d => d.done).forEach(d => { const n = dayOf(d.at), l = days[days.length - 1]; if (l && l[0] === n) l[1].push(d); else days.push([n, [d]]); });
+      const set = (n, l) => `<div class="dlday">${esc(n)}</div><div class="dlset">${l.map(d => dlRow(d, true)).join("")}</div>`;
+      html = `<div class="dlpage"><h2>Downloads <span id="xp">&#10005;</span></h2>
+        <div class="dltop"><input class="txt" id="dlq" placeholder="Search downloads"><button class="act" id="dlopen">Open folder</button>${all.some(d => d.done) ? `<button class="act" id="dclear">Clear list</button>` : ""}</div>
+        <div class="dlkind">${KINDS.filter(([k]) => !k || all.some(d => kindOf(d.name) === k)).map(([k, l]) => `<button data-dlk="${k}" class="${dlKind === k ? "on" : ""}">${l}</button>`).join("")}</div>` +
+        (run.length ? set("In progress", run) : "") + days.map(([n, l]) => set(n, l)).join("") + (dl.length ? "" : `<p class="dim">${all.length ? "Nothing found." : "No downloads yet."}</p>`) +
+        `<p class="dim" style="margin-top:14px">Saved in ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}. Drag a file out to put it somewhere else. Clearing the list keeps the files.</p></div>`;
     } else {
       const sw = (l, i, on, attr) => `<div class="srow"><span>${lineIcon(i)}${l}</span><div class="switch ${on ? "on" : ""}" ${attr}></div></div>`;
       const quick = { Browsing: sw("Reopen last tabs", "clock", se.restore_tabs, `data-bool="restore_tabs"`), Safety: sw("Block ads and trackers", "shield", se.adblock, `data-bool="adblock"`) };
@@ -1680,6 +1704,7 @@
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
           <div class="row"><span>Save downloads in</span><button class="act" id="dldir">Choose folder...</button></div>
           <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
+          <div class="row"><span>Show the small box when a download starts</span>${toggle(se.dl_popup !== false, "dl_popup")}</div>
           <div class="row"><span>Ask where to save each file</span><div class="switch ${se.download_ask === true ? "on" : ""}" data-bool="download_ask"></div></div>
           <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
           <small class="dim keep">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
@@ -1822,9 +1847,10 @@
           <div class="row"><small>Back / forward</small><small>Alt+Left / Right</small></div></div>`;
     }
 
-    if (html === lastHtml) return;
-    lastHtml = html;
-    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("setp", TIDY.includes(panel)); el.classList.toggle("dlbox", FLOATS.includes(panel));
+    const dls = panel === "downloads" || panel === "dlbox";
+    if (html === lastHtml) { if (dls) dlLive(el); return; }
+    lastHtml = html; const down = panel === "downloads" ? el.scrollTop : 0, typing = dls && document.activeElement && document.activeElement.id === "dlq";
+    el.innerHTML = html; if (dls) { dlLive(el); el.scrollTop = down; } el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("setp", TIDY.includes(panel)); el.classList.toggle("dlbox", FLOATS.includes(panel));
     if (OV && FLOATS.includes(panel)) post({ cmd: "box_h", h: Math.ceil([...el.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0)) + 4 });
     // Pin button: pinned panels dock (the page shrinks) and stay open; unpinned ones float and close when you click elsewhere.
     { const x = el.querySelector("#xp"), pp = (S.settings || {}).panel_pinned === true;
@@ -1854,6 +1880,21 @@
     el.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = () => post({ cmd: "unfollow", id: +b.dataset.unfollow }));
     el.querySelectorAll("[data-alert]").forEach(b => b.onclick = () => post({ cmd: "alert_kind", k: b.dataset.alert, on: !b.classList.contains("on") }));
     el.querySelectorAll("[data-past]").forEach(b => b.onclick = () => post({ cmd: "alert_open", i: +b.dataset.past }));
+    if (q("#dlq")) {
+      const i = q("#dlq"); i.value = dlQ; if (typing) { i.focus(); i.setSelectionRange(dlQ.length, dlQ.length); }
+      i.oninput = () => { dlQ = i.value; renderPanel(); }; q("#dlopen").onclick = () => post({ cmd: "dl_open_dir" });
+      el.querySelectorAll("[data-dlk]").forEach(b => b.onclick = () => { dlKind = b.dataset.dlk; renderPanel(); });
+    }
+    el.querySelectorAll("[data-dl]").forEach(e => {
+      const id = +e.dataset.dl;
+      e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); OV ? post({ cmd: "dl_menu", id, x: ev.clientX, y: ev.clientY }) : dlMenu(id, ev.clientX, ev.clientY); };
+      // Drag a finished file out, to the desktop or into a chat.
+      e.onpointerdown = (ev) => {
+        const d = (S.downloads || []).find(d => d.id === id); if (ev.button !== 0 || !d || !d.done || !d.ok || d.gone || ev.target.closest("button")) return;
+        const move = (m) => { if (Math.abs(m.clientX - ev.clientX) + Math.abs(m.clientY - ev.clientY) < 8) return; stop(); suppressClick = true; setTimeout(() => { suppressClick = false; }, 1500); post({ cmd: "dl_drag", id }); }, stop = () => { document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", stop, true); };
+        document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", stop, true);
+      };
+    });
     if (q("#dlall")) q("#dlall").onclick = () => togglePanel("downloads");
     if (q("#pastclear")) q("#pastclear").onclick = () => post({ cmd: "alerts_clear" });
     if (q("#alerthrs")) q("#alerthrs").onchange = (e) => post({ cmd: "set", alert_hours: +e.target.value });
@@ -1881,7 +1922,7 @@
     if (q("#tourshow")) q("#tourshow").onclick = () => { tour = 0; togglePanel("welcome"); };
     if (q("#whats")) q("#whats").onclick = () => togglePanel("whatsnew");
     if (q("#clean")) q("#clean").onclick = () => post({ cmd: "clean" });
-    el.querySelectorAll("[data-dlpause]").forEach(b => b.onclick = () => post({ cmd: "dl_pause", id: +b.dataset.dlpause, on: b.textContent === "Pause" }));
+    el.querySelectorAll("[data-dlpause]").forEach(b => b.onclick = (e) => { e.stopPropagation(); post({ cmd: "dl_pause", id: +b.dataset.dlpause, on: b.title === "Pause" }); });
     el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
     el.querySelectorAll("[data-same]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.same, replace: true }));
     el.querySelectorAll("[data-both]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.both, replace: false }));
@@ -2649,7 +2690,7 @@
   if (window.matchMedia) { try { window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyAppearance); } catch (e) {} }
   $("#zoombadge").onclick = () => post({ cmd: "shortcut", k: "zoom_reset" });
 
-  let dlSeen = 0;
+  let dlSeen = null;
   const se0 = () => S.settings || {};
   function render() {
     applyAppearance();
@@ -2658,10 +2699,12 @@
       { const k = $("#pwbtn"), ask = !!S.pending; k.style.display = ask || se0().pw_button !== false ? "" : "none"; k.style.color = ask ? "var(--accent)" : ""; k.title = ask ? "Save this password?" : "Passwords"; k.dataset.panel = ask ? "pwbox" : "passwords"; } $("#gbtn").style.display = se0().google_button === false ? "none" : "";
       if (OV && panel === "pwbox" && !S.pending) post({ cmd: "panel", open: false }); // saved, or not wanted
       const db = $("#dlbtn"), dl = S.downloads || [], run = dl.filter(d => !d.done && !d.cancelled), sum = (k) => run.reduce((n, d) => n + (d[k] || 0), 0), known = run.length > 0 && run.every(d => d.total > 0);
-      if (panel === "dlbox") dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id));
+      if (dlSeen === null) dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id)); // from last time
+      if (panel === "downloads" || panel === "dlbox") dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id));
       db.style.display = dl.length || se0().toolbar_icons ? "" : "none";
       db.classList.toggle("busy", run.some(d => !d.paused) && !known); db.classList.toggle("fresh", run.length > 0 || dl.some(d => d.done && d.id > dlSeen));
       db.querySelector(".dlr").style.strokeDasharray = known ? Math.round(sum("size") / sum("total") * 81.7) + " 100" : "0 100";
+      const pct = known ? Math.min(99, Math.round(sum("size") / sum("total") * 100)) : 0; db.classList.toggle("pct", known); db.classList.toggle("ok", !run.length && dl.some(d => d.done && d.ok && d.id > dlSeen)); same(db.querySelector("text"), known ? pct + "%" : "");
       db.title = run.length ? run.length + " download" + (run.length > 1 ? "s" : "") + " in progress" : "Downloads"; }
     document.body.dataset.theme = (S.settings && S.settings.theme) || "crimson";
     document.body.classList.toggle("noicons", !(S.settings && S.settings.toolbar_icons));
@@ -2724,7 +2767,7 @@
       im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
       im.src = d;
     },
-    sugPick, gotWeb, icons: gotIcons, thumb: gotThumb, music: gotMusic,
+    dlMenu, dlPics: gotDlPics, sugPick, gotWeb, icons: gotIcons, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {

@@ -1,5 +1,5 @@
 # Runs the real app with the real filter lists: ads of every kind are gone, the rest of the page works, pages stay quick.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

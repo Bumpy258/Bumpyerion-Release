@@ -88,7 +88,7 @@ const NEWS: &str = include_str!("../news.json");
 /// Small boxes under the toolbar, only as tall as they need to be.
 const SMALL_BOXES: [&str; 4] = ["dlbox", "pwbox", "google", "music"];
 /// Panels that open as a card in the middle of the window.
-const BIG_PANELS: [&str; 2] = ["whatsnew", "welcome"];
+const BIG_PANELS: [&str; 3] = ["whatsnew", "welcome", "downloads"];
 
 fn ui_html() -> String {
     UI_HTML.replace("\"__NEWS__\"", NEWS).replace("\"__IC__\"", ICONS)
@@ -1020,6 +1020,8 @@ enum UserEvent {
     WebSuggest(String, Vec<Value>),
     /// The spelling and grammar check is done: page, number, what it found.
     Checked(u32, u64, Vec<typing::Mistake>),
+    /// Pictures and icons of downloaded files.
+    DlPics(Value),
     /// The new page in front has drawn itself (or took too long).
     PageReady(u32),
     /// A site's own icon, as a data: address (Linux: where it is).
@@ -1301,11 +1303,74 @@ struct Download {
     replace: Option<bool>,
     /// The folder picked for this one while it was still running.
     to: Option<PathBuf>,
+    /// When it began (seconds), and the site it came from.
+    at: u64,
+    from: String,
+    private: bool,
+    /// Open it once it is there.
+    after: bool,
+    /// Looking on the disk for every file each time is slow.
+    missing: std::cell::Cell<Option<(Instant, bool)>>,
+}
+
+/// A download as it is kept in downloads.json.
+#[derive(Serialize, serde::Deserialize, Default, Clone)]
+#[serde(default)]
+struct OldDownload {
+    url: String,
+    name: String,
+    path: PathBuf,
+    ok: bool,
+    cancelled: bool,
+    size: u64,
+    at: u64,
+    from: String,
+}
+
+impl OldDownload {
+    fn back(self, id: u32) -> Download {
+        Download {
+            id,
+            tab: 0,
+            url: self.url,
+            name: self.name,
+            path: self.path,
+            done: true,
+            ok: self.ok,
+            paused: false,
+            size: self.size,
+            total: self.size,
+            speed: 0,
+            last_size: 0,
+            last_at: Instant::now(),
+            idle_since: Instant::now(),
+            snap: Default::default(),
+            cancelled: self.cancelled,
+            cancelled_at: None,
+            old: None,
+            replace: None,
+            to: None,
+            at: self.at,
+            from: self.from,
+            private: false,
+            after: false,
+            missing: Default::default(),
+        }
+    }
 }
 
 impl Download {
     fn gone(&self) -> bool {
-        self.done && self.ok && !self.path.exists()
+        if !self.done || !self.ok {
+            return false;
+        }
+        if let Some((at, gone)) = self.missing.get().filter(|m| m.0.elapsed() < Duration::from_secs(3)) {
+            let _ = at;
+            return gone;
+        }
+        let gone = !self.path.exists();
+        self.missing.set(Some((Instant::now(), gone)));
+        gone
     }
 }
 
@@ -1484,6 +1549,9 @@ struct DownloadInfo<'a> {
     same: Option<String>,
     /// Executable-type files can only be revealed, never launched, from the list.
     risky: bool,
+    at: u64,
+    from: &'a str,
+    after: bool,
 }
 
 struct App {
@@ -3019,6 +3087,7 @@ impl App {
     }
 
     /// The colour this site had last time.
+    #[cfg(windows)]
     fn back_of(&self, url: &str) -> Option<(u8, u8, u8, u8)> {
         self.backs.get(&store::host_of(url)?).copied()
     }
@@ -5698,6 +5767,17 @@ impl App {
 
     // ---- downloads -------------------------------------------------------
 
+    /// The list stays after a restart. Not from private tabs, and never what is still running.
+    fn save_downloads(&self) {
+        let list: Vec<OldDownload> = self
+            .downloads
+            .iter()
+            .filter(|d| d.done && !d.private && d.url.len() < 4000)
+            .map(|d| OldDownload { url: if d.url.starts_with("http") { d.url.clone() } else { String::new() }, name: d.name.clone(), path: d.path.clone(), ok: d.ok, cancelled: d.cancelled, size: d.size, at: d.at, from: d.from.clone() })
+            .collect();
+        store::save_json("downloads.json", &list[list.len().saturating_sub(500)..].to_vec());
+    }
+
     fn download_path(&self, id: u32) -> Option<PathBuf> {
         self.downloads.iter().find(|d| d.id == id && d.done && d.ok).map(|d| d.path.clone())
     }
@@ -5819,6 +5899,8 @@ impl App {
             // an exiting app can't wait for).
             self.history.clear();
             self.history_dirty = true;
+            self.downloads.clear();
+            self.save_downloads();
             self.icons.clear();
             self.icons_new = true;
             store::save_json("session.json", &Session::default());
@@ -5871,7 +5953,7 @@ impl App {
             .downloads
             .iter()
             .rev()
-            .take(30)
+            .take(if self.panel_name == "downloads" { 500 } else { 12 })
             .map(|d| DownloadInfo {
                 id: d.id,
                 name: &d.name,
@@ -5887,6 +5969,9 @@ impl App {
                 gone: d.gone(),
                 same: d.old.as_ref().filter(|_| d.replace.is_none()).and_then(|o| o.file_name()).map(|n| n.to_string_lossy().to_string()),
                 risky: store::is_risky_ext(&d.path),
+                at: d.at,
+                from: &d.from,
+                after: d.after,
             })
             .collect();
         let logins: Vec<Value> = self
@@ -6000,6 +6085,9 @@ impl App {
     fn panel_rect(&self) -> Rect {
         if self.big_panel() {
             let (x, y, w, h) = self.page_geom();
+            if self.panel_name == "downloads" {
+                return Self::mk_rect(x, y, w, h); // a page of its own
+            }
             let tall = if self.panel_name == "welcome" { 420.0_f64 } else { 600.0 };
             let (cw, ch) = (640.0_f64.min(w - 24.0), tall.min(h - 24.0));
             return Self::mk_rect(x + (w - cw) / 2.0, y + (h - ch) / 2.0, cw, ch);
@@ -7248,6 +7336,8 @@ impl App {
                 };
                 if secs == 0 {
                     self.history.clear();
+                    self.downloads.retain(|d| !d.done);
+                    self.save_downloads();
                     self.icons.clear();
                     self.icons_new = true;
                 } else {
@@ -7649,6 +7739,54 @@ impl App {
                 }
                 self.push_state();
             }
+            "dl_after" => {
+                if let Some(d) = id.and_then(|id| self.downloads.iter_mut().find(|d| d.id == id && !store::is_risky_ext(&d.path))) {
+                    d.after = msg["on"] == true;
+                }
+                self.push_state();
+            }
+            "dl_link" => {
+                if let Some(d) = id.and_then(|id| self.downloads.iter().find(|d| d.id == id)) {
+                    copy_text(&d.url);
+                    self.set_status("Link copied");
+                    self.push_state();
+                }
+            }
+            "dl_menu" => {
+                // The menu belongs to the toolbar, the row was in the panel.
+                if let (Some(id), Some(x), Some(y)) = (id, msg["x"].as_f64(), msg["y"].as_f64()) {
+                    let p = self.panel_rect().position.to_logical::<f64>(self.window.scale_factor());
+                    let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.dlMenu({id}, {}, {})", x + p.x, y + p.y));
+                }
+            }
+            "dl_open_dir" => launch_path(&store::download_folder(&self.settings.download_dir)),
+            "dl_trash" => {
+                if let Some(p) = id.and_then(|id| self.download_path(id)) {
+                    let ok = to_trash(&p);
+                    if let Some(d) = self.downloads.iter().find(|d| Some(d.id) == id) {
+                        d.missing.set(None);
+                    }
+                    let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    self.set_status(if ok { format!("{name} is in the trash") } else { format!("Couldn't delete {name}. Is it open?") });
+                    self.push_state();
+                }
+            }
+            "dl_drag" => {
+                if let Some(p) = id.and_then(|id| self.download_path(id)).filter(|p| p.exists()) {
+                    drag_file(&self.window, &p);
+                }
+            }
+            "dl_pics" => {
+                let want: Vec<u32> = msg["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_u64()).map(|i| i as u32).take(40).collect();
+                let files: Vec<(u32, PathBuf)> = self.downloads.iter().filter(|d| want.contains(&d.id) && d.done && d.ok).map(|d| (d.id, d.path.clone())).collect();
+                let ev = self.events.clone();
+                std::thread::spawn(move || {
+                    let list = file_pics(&files);
+                    if !list.is_empty() {
+                        let _ = ev.send_event(UserEvent::DlPics(Value::Object(list)));
+                    }
+                });
+            }
             "dl_folder" => self.pick_folder(None),
             "dl_same" => {
                 if let Some(id) = id {
@@ -7658,11 +7796,13 @@ impl App {
             "dl_remove" => {
                 if let Some(id) = id {
                     self.downloads.retain(|d| !(d.id == id && d.done));
+                    self.save_downloads();
                     self.push_state();
                 }
             }
             "clear_downloads" => {
                 self.downloads.retain(|d| !d.done);
+                self.save_downloads();
                 self.push_state();
             }
             "open_url" => {
@@ -7700,6 +7840,9 @@ impl App {
                 }
                 if let Some(v) = msg["habits"].as_bool() {
                     s.habits = v;
+                }
+                if let Some(v) = msg["dl_popup"].as_bool() {
+                    s.dl_popup = v;
                 }
                 if let Some(v) = msg["close_to_last"].as_bool() {
                     s.close_to_last = v;
@@ -9268,6 +9411,100 @@ fn open_in_default_browser(url: &str) {
 }
 
 /// Open a file with its default app (callers must have vetted the path).
+/// A small picture for each file: the picture itself, or (Windows) the icon Windows shows for it.
+fn file_pics(files: &[(u32, PathBuf)]) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+    let mut rest = Vec::new();
+    for (id, p) in files {
+        let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let kind = match ext.as_str() {
+            "png" => "png",
+            "jpg" | "jpeg" => "jpeg",
+            "gif" => "gif",
+            "webp" => "webp",
+            "bmp" => "bmp",
+            _ => {
+                rest.push((*id, p.clone()));
+                continue;
+            }
+        };
+        if let Some(b) = std::fs::metadata(p).ok().filter(|m| m.len() < 12_000_000).and_then(|_| std::fs::read(p).ok()) {
+            out.insert(id.to_string(), format!("data:image/{kind};base64,{}", store::b64_encode(&b)).into());
+        }
+    }
+    #[cfg(windows)]
+    if !rest.is_empty() {
+        use std::os::windows::process::CommandExt;
+        // Names can hold anything, so they travel as base64.
+        let names: Vec<String> = rest.iter().map(|(id, p)| format!("'{id}|{}'", store::b64_encode(p.to_string_lossy().as_bytes()))).collect();
+        let script = format!(
+            "$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Drawing; foreach ($x in {}) {{ $a = $x.Split('|'); try {{ \
+             $i = [System.Drawing.Icon]::ExtractAssociatedIcon([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($a[1]))); $m = New-Object IO.MemoryStream; \
+             $i.ToBitmap().Save($m, [System.Drawing.Imaging.ImageFormat]::Png); [Console]::Out.WriteLine($a[0] + '|' + [Convert]::ToBase64String($m.ToArray())) }} catch {{ }} }}",
+            names.join(",")
+        );
+        let encoded = store::ps_encoded(&script);
+        if let Ok(o) = std::process::Command::new("powershell").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded.as_str()]).creation_flags(0x0800_0000).output() {
+            for (id, b) in String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().split_once('|')) {
+                if id.parse::<u32>().is_ok() && !b.is_empty() && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c)) {
+                    out.insert(id.to_string(), format!("data:image/png;base64,{b}").into());
+                }
+            }
+        }
+    }
+    let _ = rest;
+    out
+}
+
+/// To the Recycle Bin, so it can come back.
+#[cfg(windows)]
+fn to_trash(path: &std::path::Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    #[repr(C)]
+    struct Op {
+        hwnd: isize,
+        what: u32,
+        from: *const u16,
+        to: *const u16,
+        flags: u16,
+        aborted: i32,
+        map: isize,
+        title: *const u16,
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHFileOperationW(op: *mut Op) -> i32;
+    }
+    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+    // 3: delete. Undo possible, no questions, no windows.
+    let mut op = Op { hwnd: 0, what: 3, from: from.as_ptr(), to: std::ptr::null(), flags: 0x40 | 0x10 | 0x4 | 0x400, aborted: 0, map: 0, title: std::ptr::null() };
+    unsafe { SHFileOperationW(&mut op) == 0 && op.aborted == 0 }
+}
+
+#[cfg(not(windows))]
+fn to_trash(path: &std::path::Path) -> bool {
+    std::process::Command::new("gio").arg("trash").arg("--").arg(path).status().is_ok_and(|s| s.success())
+}
+
+/// Drag a file out of the window, as if from its folder.
+#[cfg(windows)]
+fn drag_file(window: &Window, path: &std::path::Path) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::IDataObject;
+    use windows::Win32::System::Ole::{IDropSource, DROPEFFECT_COPY};
+    use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop};
+    let name = windows_core::HSTRING::from(path.as_os_str());
+    unsafe {
+        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&name, None) else { return };
+        let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return };
+        let _ = SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, None::<&IDropSource>, DROPEFFECT_COPY);
+    }
+}
+
+#[cfg(not(windows))]
+fn drag_file(_window: &Window, _path: &std::path::Path) {}
+
 fn launch_path(path: &std::path::Path) {
     #[cfg(windows)]
     {
@@ -9558,6 +9795,17 @@ fn main() -> wry::Result<()> {
         println!("Ferrox {}", full_version()); // versions before v0.2.0.28 look for this name before they install an update
         return Ok(());
     }
+    // The web engine names its folder after the program. It keeps the old name, or every login would be gone.
+    #[cfg(windows)]
+    if let (None, Ok(exe)) = (std::env::var_os("WEBVIEW2_USER_DATA_FOLDER"), std::env::current_exe()) {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", exe.with_file_name("ferrox.exe.WebView2"));
+    }
+    // The name other programs see.
+    #[cfg(target_os = "linux")]
+    {
+        gtk::glib::set_prgname(Some("bumpyerion"));
+        gtk::glib::set_application_name("Bumpyerion");
+    }
     // Linux: child webviews need X11 (XWayland works on Wayland desktops), and the DMA-BUF renderer
     // is a common cause of blank windows on some graphics drivers.
     #[cfg(target_os = "linux")]
@@ -9728,10 +9976,10 @@ fn main() -> wry::Result<()> {
         history_dirty: false,
         reading: store::load_json("reading.json"),
         focused: String::new(),
-        downloads: Vec::new(),
+        downloads: store::load_json::<Vec<OldDownload>>("downloads.json").into_iter().zip(1..).map(|(d, id)| d.back(id)).collect(),
         dl_gone: Vec::new(),
         parked: Vec::new(),
-        next_download_id: 1,
+        next_download_id: 1000, // the ones of last time come before
         saved_session: session.clone(),
         last_tab_shortcut: Instant::now(),
         bg_opens: Vec::new(),
@@ -10059,6 +10307,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::TabMsg(id, raw) => app.on_tab_msg(id, &raw),
+                UserEvent::DlPics(v) => app.ui_eval(&format!("window.ferrox && window.ferrox.dlPics({v})")),
                 UserEvent::PageReady(seq) => app.page_ready(seq),
                 UserEvent::Icon(id, src) => app.got_icon(id, src),
                 UserEvent::Checked(id, n, found) => {
@@ -10293,6 +10542,8 @@ fn main() -> wry::Result<()> {
                         .and_then(|n| n.to_str())
                         .unwrap_or("download")
                         .to_string();
+                    let page = app.tabs.iter().find(|t| t.id == tab).map(|t| (t.url.clone(), t.private));
+                    let from = page.as_ref().and_then(|p| store::host_of(&p.0)).or_else(|| store::host_of(&url)).unwrap_or_default().trim_start_matches("www.").to_string();
                     let id = app.next_download_id;
                     app.next_download_id += 1;
                     let fetch_url = url.clone();
@@ -10322,6 +10573,11 @@ fn main() -> wry::Result<()> {
                             _ => None,
                         },
                         to: None,
+                        at: store::now_secs(),
+                        from,
+                        private: page.is_some_and(|p| p.1),
+                        after: false,
+                        missing: Default::default(),
                     });
                     if app.settings.download_ask {
                         let folder = app.downloads.last().and_then(|d| d.path.parent()).and_then(|p| p.file_name()).map_or("Downloads".into(), |n| n.to_string_lossy().to_string());
@@ -10348,7 +10604,9 @@ fn main() -> wry::Result<()> {
                     app.leave_empty_tab(tab);
                     app.set_status(format!("Downloading {name}"));
                     app.push_state();
-                    app.chrome_cmd("dlbox");
+                    if app.settings.dl_popup {
+                        app.chrome_cmd("dlbox");
+                    }
                 }
                 UserEvent::DlTotal(id, n) => {
                     if let Some(d) = app.downloads.iter_mut().find(|d| d.id == id) {
@@ -10378,6 +10636,10 @@ fn main() -> wry::Result<()> {
                         let id = d.id;
                         app.set_status(msg);
                         app.dl_swap(id);
+                        if app.downloads.iter().any(|d| d.id == id && d.ok && d.after) {
+                            app.open_download(id);
+                        }
+                        app.save_downloads();
                     }
                     app.push_state();
                 }

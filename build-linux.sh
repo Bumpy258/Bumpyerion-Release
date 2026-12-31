@@ -20,7 +20,7 @@ cargo build --release
 OUT="Ferrox-linux-x86_64"
 rm -rf "$OUT" "$OUT.tar.gz"
 mkdir "$OUT"
-cp target/release/ferrox "$OUT/ferrox"
+cp target/release/bumpyerion "$OUT/ferrox" # the updater looks for this name
 strip "$OUT/ferrox" 2>/dev/null || true
 cp linux/install.sh linux/uninstall.sh linux/ferrox.desktop linux/ferrox-256.png "$OUT/"
 cp linux/README-linux.md "$OUT/README.md"

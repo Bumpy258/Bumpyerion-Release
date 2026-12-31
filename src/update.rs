@@ -265,6 +265,8 @@ pub fn install(current: &str, restart: bool) -> bool {
     if let Ok(b) = serde_json::to_vec(&r) {
         let _ = store::write_atomic(&dir().join("ready.json"), &b);
     }
+    // An older version has only the old name.
+    let exe = if cfg!(windows) && r.back { exe.with_file_name("ferrox.exe") } else { exe };
     run(&r.file, &exe, restart)
 }
 
@@ -319,6 +321,10 @@ pub fn new_name(share: &Path, desktop: Option<&Path>) {
     use std::os::unix::fs::PermissionsExt;
     let renamed = |f: &Path| std::fs::read_to_string(f).ok().filter(|t| t.contains("\nName=Ferrox\n")).map(|t| t.replace("\nName=Ferrox\n", "\nName=Bumpyerion\n"));
     let entry = share.join("applications/ferrox.desktop");
+    // Which window belongs to it.
+    if let Some(t) = std::fs::read_to_string(&entry).ok().filter(|t| t.contains("[Desktop Entry]") && !t.contains("StartupWMClass")) {
+        let _ = store::write_atomic(&entry, format!("{}\nStartupWMClass=bumpyerion\n", t.trim_end()).as_bytes());
+    }
     if let Some(t) = renamed(&entry) {
         let _ = std::fs::write(share.join("icons/hicolor/256x256/apps/ferrox.png"), include_bytes!("../linux/ferrox-256.png"));
         let _ = store::write_atomic(&entry, t.as_bytes());
@@ -368,6 +374,7 @@ mod tests {
         }
         assert!(!desk.join("Ferrox.desktop").exists() && share.join("icons/hicolor/256x256/apps/ferrox.png").exists());
         new_name(&share, None); // nothing left to do
+        assert_eq!(std::fs::read_to_string(share.join("applications/ferrox.desktop")).unwrap().matches("StartupWMClass=bumpyerion").count(), 1);
         new_name(&d.join("nowhere"), Some(&d));
         let _ = std::fs::remove_dir_all(d);
     }

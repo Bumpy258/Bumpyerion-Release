@@ -1,6 +1,6 @@
 # Films a right-click on a word, a picture and an empty place, in a side panel and in a page. The menu comes and goes in one
 # piece, and nothing else moves.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

@@ -322,6 +322,8 @@ pub struct Settings {
     pub same_name: String,
     /// Folder for downloads; empty: the Downloads folder.
     pub download_dir: String,
+    /// The small box opens when a download starts.
+    pub dl_popup: bool,
     /// Ask for a folder at every download.
     pub download_ask: bool,
     /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
@@ -499,6 +501,7 @@ impl Default for Settings {
             set_cat: String::new(),
             same_name: "ask".into(),
             download_dir: String::new(),
+            dl_popup: true,
             download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             google_button: true,

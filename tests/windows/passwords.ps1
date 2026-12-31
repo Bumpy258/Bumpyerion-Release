@@ -1,6 +1,6 @@
 # Runs the real app: a sign-in in two steps with plain buttons is offered for saving, saved with the right
 # name, and filled in later from the list under the box. vault.json is an empty test vault.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

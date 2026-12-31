@@ -1,5 +1,5 @@
 # Runs the real app: messages about the ad blocker go away (one about paying stays), and the list behind Back.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

@@ -1,6 +1,6 @@
 # Films the tabs: going to another one, waking a sleeping one, opening, closing. The page may only go from the old one to
 # the new one, and never through white. And: every click on a tab counts, also while another tab keeps changing its name.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"; $u = "http://127.0.0.1:8098"
 New-Item -ItemType Directory -Force $cfg | Out-Null
