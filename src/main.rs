@@ -3295,7 +3295,7 @@ impl App {
                     let _ = v.set_visible(true);
                     let _ = v.focus();
                     if t.busy.is_none() {
-                        self.tell_drawn(v);
+                        self.tell_drawn(v, self.page_seq, true);
                     }
                     continue;
                 }
@@ -3326,9 +3326,11 @@ impl App {
         self.push_state();
     }
 
-    /// Ask a page to say when it has drawn itself: two frames and a bit.
-    fn tell_drawn(&self, v: &WebView) {
-        let _ = v.evaluate_script(&format!("requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{window.ipc.postMessage('{{\"k\":\"here\",\"n\":{}}}')}},15)}})}})", self.page_seq));
+    /// Ask a page to say when it has drawn itself (two frames and a bit), and in which colour. The engine first makes an
+    /// empty page, that one doesn't count.
+    fn tell_drawn(&self, v: &WebView, n: u32, start: bool) {
+        let tell = BACK_JS.replace("k:'KIND'", &format!("k:'here',n:{n}"));
+        let _ = v.evaluate_script(&format!("if({start}||location.href!=='about:blank')requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{{tell}}},15)}})}})"));
     }
 
     /// The new page is drawn: it moves in front, and only then the old one goes.
@@ -6067,7 +6069,13 @@ impl App {
             return;
         }
         if k == "here" {
-            self.page_ready(msg["n"].as_u64().unwrap_or(0) as u32);
+            if let Some(v) = self.tabs.iter().find(|t| t.id == id && !t.url.is_empty()).and_then(|t| t.view.as_ref()) {
+                // A page without a colour of its own counts on white.
+                let _ = v.set_background_color(msg["c"].as_str().and_then(solid).unwrap_or((255, 255, 255, 255)));
+            }
+            if self.active == Some(id) {
+                self.page_ready(msg["n"].as_u64().unwrap_or(0) as u32);
+            }
             return;
         }
         if k == "icon" {
@@ -10151,20 +10159,13 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Url(id, url) => {
                     app.page_moved(id);
-                    let back = app.back_of(&url);
-                    if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
-                        if is_real_url(&url) {
+                    if is_real_url(&url) {
+                        if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {
                             t.busy.get_or_insert_with(Instant::now);
-                            if let (true, Some(v)) = (cfg!(windows), &t.view) {
-                                // A page without a colour of its own counts on white.
-                                let _ = v.set_background_color(back.unwrap_or((255, 255, 255, 255)));
-                            }
                         }
                     }
-                    if app.coming && app.active == Some(id) {
-                        if let Some(v) = app.active_view() {
-                            app.tell_drawn(v);
-                        }
+                    if let Some(v) = app.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()) {
+                        app.tell_drawn(v, if app.coming && app.active == Some(id) { app.page_seq } else { 0 }, false);
                     }
                     if is_real_url(&url) {
                         if let Some(t) = app.tabs.iter_mut().find(|t| t.id == id) {

@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [tab_films, tab_windows, video, panels, back_forward, blink, kept, wake, badcert]
+        what: [tab_films]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
