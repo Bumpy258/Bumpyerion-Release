@@ -33,7 +33,7 @@ setTimeout(function(){{var h=function(q){{return getComputedStyle(document.query
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
         elif key == "/dot":
             # Draws a red square where it is clicked, and tells where that was.
-            b = b"""<title>Dot</title><body style='margin:0;background:#fff;height:100vh'><div id=d style='position:fixed;width:16px;height:16px;background:red;display:none;pointer-events:none'></div><script>onmousedown=function(e){d.style.display='block';d.style.left=e.clientX-8+'px';d.style.top=e.clientY-8+'px';fetch('/say?'+[e.clientX,e.clientY,e.screenX,e.screenY,innerWidth,innerHeight,devicePixelRatio].join(','))}</script>"""
+            b = b"""<title>Dot</title><body style='margin:0;background:#fff;height:100vh'><select style='position:fixed;left:400px;top:60px;width:200px;font-size:16px'><option>one<option>two<option>three</select><div id=d style='position:fixed;width:16px;height:16px;background:red;display:none;pointer-events:none'></div><script>onmousedown=function(e){d.style.display='block';d.style.left=e.clientX-8+'px';d.style.top=e.clientY-8+'px';fetch('/say?'+[e.clientX,e.clientY,e.screenX,e.screenY,innerWidth,innerHeight,devicePixelRatio].join(','))}</script>"""
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
         elif key in ("/say", "/said"):
             if key == "/say": H.said = s.path.split("?")[1]

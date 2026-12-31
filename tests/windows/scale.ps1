@@ -62,16 +62,39 @@ function Run($max) {
 function End { Stop-Process $script:p -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru; Start-Sleep 3
-[Sc]::Size(1920, 1080); Start-Sleep 2; [Sc]::Scale(100); Start-Sleep 3
-Run "false"; Try-Click "100"; [void][Sc]::MoveWindow($h, 200, 120, 1200, 800, $true); Start-Sleep 2; Try-Click "100 moved"
-[Sc]::Scale(150); Start-Sleep 5; Try-Click "changed to 150 while open"; Shot "scale-1"
-[Sc]::Scale(125); Start-Sleep 5; Try-Click "changed to 125 while open"; End
-foreach ($s in 125, 150) {
-  [Sc]::Scale($s); Start-Sleep 3
-  Run "false"; Try-Click "$s"; Shot "scale-$s"; [void][Sc]::MoveWindow($h, 200, 120, 1500, 850, $true); Start-Sleep 2; Try-Click "$s moved"
-  [void][Sc]::ShowWindow($h, 3); Start-Sleep 2; Try-Click "$s big"; [void][Sc]::ShowWindow($h, 9); Start-Sleep 2; Try-Click "$s back"; End
-  Run "true"; Try-Click "$s starts big"; End
+
+function Pic { $b = New-Object System.Drawing.Bitmap 1920, 1080; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b }
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Runtime.InteropServices, System.Runtime @"
+public class Df { public static string Box(System.Drawing.Bitmap a, System.Drawing.Bitmap b, int fx, int fy) {
+  var r = new System.Drawing.Rectangle(0, 0, a.Width, a.Height); var f = System.Drawing.Imaging.PixelFormat.Format32bppRgb;
+  var x = a.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, f); var y = b.LockBits(r, System.Drawing.Imaging.ImageLockMode.ReadOnly, f);
+  int l = 9999, t = 9999, rr = -1, bb = -1; for (int j = fy; j < a.Height; j++) for (int i = fx; i < a.Width; i++) { int o = j * x.Stride + i * 4;
+    if ((System.Runtime.InteropServices.Marshal.ReadInt32(x.Scan0, o) & 0xF0F0F0) != (System.Runtime.InteropServices.Marshal.ReadInt32(y.Scan0, o) & 0xF0F0F0)) { if (i < l) l = i; if (i > rr) rr = i; if (j < t) t = j; if (j > bb) bb = j; } }
+  a.UnlockBits(x); b.UnlockBits(y); return l + "," + t + "," + rr + "," + bb; } }
+"@
+[Sc]::Size(1920, 1080); Start-Sleep 2
+function Opens($what, $lx, $ly, [bool]$right, $nearX, $nearY) {
+  $o = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$o); $k = [Sc]::GetDpiForWindow($h) / 96; $x = [int]($lx * $k); $y = [int]($ly * $k)
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); [void][W]::SetCursorPos($o.X + $x, $o.Y + $y); Start-Sleep 1; $a = Pic
+  if ($right) { [W]::Right($h, $x, $y) } else { [W]::Click($h, $x, $y) }; Start-Sleep 2; $b = Pic
+  $d = [Df]::Box($a, $b, [int]($o.X + 60 * $k), [int]($o.Y + 95 * $k)).Split(",") | ForEach-Object { [int]$_ }
+  $dx = $d[0] - ($o.X + [int]($nearX * $k)); $dy = $d[1] - ($o.Y + [int]($nearY * $k))
+  "  $what, scale ${k}: opened at $($d -join ','), that is $dx,$dy from where it belongs"
+  if ([math]::Abs($dx) -gt 30 * $k -or [math]::Abs($dy) -gt 30 * $k) { $script:bad += "$what at $k" }
+  [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep 1
 }
-[Sc]::Size(1366, 768); Start-Sleep 2; [Sc]::Scale(125); Start-Sleep 3; Run "false"; Try-Click "small screen"; End; Run "true"; Try-Click "small screen, big window"; End
+Add-Type 'using System;using System.Runtime.InteropServices;public class Kb{[DllImport("user32.dll")]public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);}'
+function Wheel($n) { [Kb]::keybd_event(17, 0, 0, 0); foreach ($i in 1..[math]::Abs($n)) { [W]::mouse_event(0x800, 0, 0, [uint32]([BitConverter]::ToUInt32([BitConverter]::GetBytes([int](120 * [math]::Sign($n))), 0)), 0); Start-Sleep -Milliseconds 150 }; [Kb]::keybd_event(17, 0, 2, 0); Start-Sleep 2 }
+foreach ($s in 100, 150) {
+  [Sc]::Scale($s); Start-Sleep 3; Run "false"
+  Opens "right-click" 300 260 $true 300 260
+  Opens "list in a page" 520 185 $false 446 196
+  [void][Sc]::MoveWindow($h, 260, 90, 1500, 900, $true); Start-Sleep 2
+  Opens "right-click, window moved" 300 260 $true 300 260
+  Opens "list in a page, window moved" 520 185 $false 446 196
+  $o = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$o); [void][W]::SetCursorPos($o.X + 500, $o.Y + 400); Wheel 4; Shot "wheel-$s"
+  Try-Click "zoomed with the wheel"; Opens "right-click, zoomed with the wheel" 300 260 $true 300 260
+  End
+}
 Stop-Process $srv -Force
 if ($bad) { throw "Clicks land somewhere else: $(($bad | Select-Object -Unique) -join '; ')" }
