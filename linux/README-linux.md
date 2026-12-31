@@ -10,7 +10,7 @@ Needs Ubuntu 22.04+/Debian 12+ (x86_64) with these packages (most desktops alrea
 
 Then:
 
-    tar -xzf Ferrox-linux-x86_64.tar.gz
+    tar -xzf Bumpyerion-linux-x86_64.tar.gz
     cd Ferrox-linux-x86_64
     ./install.sh
 

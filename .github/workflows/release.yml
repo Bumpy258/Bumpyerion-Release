@@ -112,7 +112,7 @@ jobs:
           $c = Install .\old.exe
           "old $a`nnew $b`nback $c"
           # And over the newest release.
-          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Ferrox-Setup.exe" -OutFile last.exe
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Bumpyerion-Setup.exe" -OutFile last.exe
           Install .\last.exe | Out-Null; Install .\installer\Ferrox-Setup.exe | Out-Null; $b = (Get-FileHash $new).Hash
           if ($b -ne (Get-FileHash target\release\bumpyerion.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
 
@@ -155,4 +155,5 @@ jobs:
           extra=""
           # Already released: this is only a test build. A pre-release is never offered as an update.
           if gh release view "$v" >/dev/null 2>&1; then v="$v-test"; extra="--prerelease"; fi
-          gh release create "$v" out/Ferrox-Setup.exe out/Ferrox-linux-x86_64.tar.gz --draft $extra --target "$GITHUB_SHA" --title "Bumpyerion $v" --notes-file NOTES.md
+          mv out/Ferrox-Setup.exe out/Bumpyerion-Setup.exe; mv out/Ferrox-linux-x86_64.tar.gz out/Bumpyerion-linux-x86_64.tar.gz
+          gh release create "$v" out/Bumpyerion-Setup.exe out/Bumpyerion-linux-x86_64.tar.gz --draft $extra --target "$GITHUB_SHA" --title "Bumpyerion $v" --notes-file NOTES.md

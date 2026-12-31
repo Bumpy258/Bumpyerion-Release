@@ -2,7 +2,7 @@
 
 **A fast, lightweight gaming browser built with Rust, for Windows and Linux.**
 
-[**Download for Windows**](https://github.com/Bumpy258/Ferrox-Release/releases/latest/download/Ferrox-Setup.exe) · [**Download for Linux**](https://github.com/Bumpy258/Ferrox-Release/releases/latest/download/Ferrox-linux-x86_64.tar.gz) · [All versions](https://github.com/Bumpy258/Ferrox-Release/releases)
+[**Download for Windows**](https://github.com/Bumpy258/Bumpyerion-Release/releases/latest/download/Bumpyerion-Setup.exe) · [**Download for Linux**](https://github.com/Bumpy258/Bumpyerion-Release/releases/latest/download/Bumpyerion-linux-x86_64.tar.gz) · [All versions](https://github.com/Bumpy258/Bumpyerion-Release/releases)
 
 ## Why I made it
 
@@ -35,11 +35,11 @@ It was called Ferrox until December 2026. The new name comes from mine, Bumpy.
 
 ## Install
 
-**Windows 10 or 11:** download and run `Ferrox-Setup.exe`. Windows may show a blue "Windows protected your PC" warning, because the installer isn't signed. If you got it from this page, choose **More info**, then **Run anyway**.
+**Windows 10 or 11:** download and run `Bumpyerion-Setup.exe`. Windows may show a blue "Windows protected your PC" warning, because the installer isn't signed. If you got it from this page, choose **More info**, then **Run anyway**.
 
 **Linux (64-bit, made on Ubuntu 24.04):**
 ```
-tar -xzf Ferrox-linux-x86_64.tar.gz
+tar -xzf Bumpyerion-linux-x86_64.tar.gz
 cd Ferrox-linux-x86_64
 ./install.sh
 ```
@@ -54,7 +54,7 @@ Your bookmarks, history, passwords and notes stay on your computer. Bumpyerion h
 
 ## Found a bug?
 
-In Bumpyerion, open **Settings > Updates > Make a problem report**, read the file, and add it to a [new issue](https://github.com/Bumpy258/Ferrox-Release/issues).
+In Bumpyerion, open **Settings > Updates > Make a problem report**, read the file, and add it to a [new issue](https://github.com/Bumpy258/Bumpyerion-Release/issues).
 
 ## For developers
 

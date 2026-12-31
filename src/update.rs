@@ -400,6 +400,11 @@ mod tests {
         let f = p("v0.2.0.13", good, true).unwrap().unwrap();
         assert_eq!((f.version.as_str(), f.size, f.sha256.as_str()), ("0.2.0.13", 5, "ab"));
         assert_eq!(p("v0.2.0.13", good, false).unwrap().unwrap().size, 9);
+        // The files are called Bumpyerion since v0.2.0.49.
+        for (name, linux) in [("Bumpyerion-Setup.exe", false), ("Bumpyerion-linux-x86_64.tar.gz", true)] {
+            let r = release("v0.2.0.13", good).replace("Ferrox-Setup.exe", "Bumpyerion-Setup.exe").replace("Ferrox-linux", "Bumpyerion-linux");
+            assert!(r.contains(name) && pick(&r, "Bumpy258/Ferrox-Release", SITE, "0.2.0.12", linux).unwrap().is_some());
+        }
         let new = good.replace("Ferrox", "Bumpyerion");
         assert!(p("v0.2.0.13", &new, false).is_ok(), "our repo under its new name");
         assert!(pick(&release("v0.2.0.13", &new), "a/b", SITE, "0.2.0.12", false).is_err(), "not for other repos");

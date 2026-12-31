@@ -549,3 +549,4 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - Left, right and general politics have lists of political words (parties, movements, laws), as many for one side as for the other. A side is only named when it clearly outweighs the other.
 - The lists hold no words for who people are (religion, race, origin, sex). `tests/ui/warn.js` checks that, and that everyday stories about people get no note.
 - "Not on this site" needs the key of this run and a real click, so a page can't turn it off.
+- The files of a release are `Bumpyerion-Setup.exe` and `Bumpyerion-linux-x86_64.tar.gz` (since v0.2.0.49). The updater takes any `*setup*.exe` and `*linux*x86_64*.tar.gz`; the folder inside the archive keeps its old name.
