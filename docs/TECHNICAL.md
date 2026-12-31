@@ -529,7 +529,7 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - `downloads.json` keeps the last 500 finished downloads, not from private tabs. It goes with the history.
 - `dlRow` draws a row for the small box and the page; `dlLive` fills in what moves, so the list isn't drawn again every second.
 - Small pictures: image files directly, else the icon Windows shows (`file_pics`). Programs are never started from the list.
-- Dragging out is a normal Windows file drag (`SHDoDragDrop`). Deleting goes to the Recycle Bin.
+- Deleting goes to the Recycle Bin. Dragging a file out is not there yet: `SHDoDragDrop` did nothing in the test (branch `try/drag`).
 
 ## The program's name (v0.2.0.49)
 

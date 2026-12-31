@@ -2,7 +2,7 @@
   { "v": "0.2.0.49", "date": "December 31, 2026", "items": [
     ["fixed", "🗂️", "Tabs don't glitch", "The tab bar only draws what changed, so icons don't flicker and no click gets lost."],
     ["fixed", "⚡", "No flash between websites", "The old page stays until the new one is drawn, also when a sleeping tab wakes up or a tab closes."],
-    ["new", "📥", "New downloads page", "Search, days, kinds of files and pictures. The list stays after a restart. Right-click a file for more, or drag it out."],
+    ["new", "📥", "New downloads page", "Search, days, kinds of files and pictures. The list stays after a restart. Right-click a file for more."],
     ["better", "⬇️", "Neater download box", "One clean line per file, and the percent on the download button.", "settings:Browsing"],
     ["better", "🏷️", "The name is Bumpyerion everywhere", "Other apps no longer see Ferrox. Your logins and settings stay."],
     ["better", "🖼️", "Real icons on tabs", "The site's own icon, or its first letter. A small circle turns while it loads.", "settings:Browsing"],

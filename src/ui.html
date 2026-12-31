@@ -1673,7 +1673,7 @@
         <div class="dltop"><input class="txt" id="dlq" placeholder="Search downloads"><button class="act" id="dlopen">Open folder</button>${all.some(d => d.done) ? `<button class="act" id="dclear">Clear list</button>` : ""}</div>
         <div class="dlkind">${KINDS.filter(([k]) => !k || all.some(d => kindOf(d.name) === k)).map(([k, l]) => `<button data-dlk="${k}" class="${dlKind === k ? "on" : ""}">${l}</button>`).join("")}</div>` +
         (run.length ? set("In progress", run) : "") + days.map(([n, l]) => set(n, l)).join("") + (dl.length ? "" : `<p class="dim">${all.length ? "Nothing found." : "No downloads yet."}</p>`) +
-        `<p class="dim" style="margin-top:14px">Saved in ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}. Drag a file out to put it somewhere else. Clearing the list keeps the files.</p></div>`;
+        `<p class="dim" style="margin-top:14px">Saved in ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}. Clearing the list keeps the files.</p></div>`;
     } else {
       const sw = (l, i, on, attr) => `<div class="srow"><span>${lineIcon(i)}${l}</span><div class="switch ${on ? "on" : ""}" ${attr}></div></div>`;
       const quick = { Browsing: sw("Reopen last tabs", "clock", se.restore_tabs, `data-bool="restore_tabs"`), Safety: sw("Block ads and trackers", "shield", se.adblock, `data-bool="adblock"`) };
@@ -1888,12 +1888,6 @@
     el.querySelectorAll("[data-dl]").forEach(e => {
       const id = +e.dataset.dl;
       e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); OV ? post({ cmd: "dl_menu", id, x: ev.clientX, y: ev.clientY }) : dlMenu(id, ev.clientX, ev.clientY); };
-      // Drag a finished file out, to the desktop or into a chat.
-      e.onpointerdown = (ev) => {
-        const d = (S.downloads || []).find(d => d.id === id); if (ev.button !== 0 || !d || !d.done || !d.ok || d.gone || ev.target.closest("button")) return;
-        const move = (m) => { if (Math.abs(m.clientX - ev.clientX) + Math.abs(m.clientY - ev.clientY) < 8) return; stop(); suppressClick = true; setTimeout(() => { suppressClick = false; }, 1500); post({ cmd: "dl_drag", id }); }, stop = () => { document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", stop, true); };
-        document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", stop, true);
-      };
     });
     if (q("#dlall")) q("#dlall").onclick = () => togglePanel("downloads");
     if (q("#pastclear")) q("#pastclear").onclick = () => post({ cmd: "alerts_clear" });

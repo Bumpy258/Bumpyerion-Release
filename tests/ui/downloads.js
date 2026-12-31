@@ -55,6 +55,5 @@ d.querySelector("[data-dlcancel='1']").click();ok(sent.some(m=>m.cmd==="dl_cance
   ok(!p.querySelector('[data-dlk="film"]'),"no button for a kind there is none of");
   ok(sent.some(m=>m.cmd==="dl_pics"&&m.ids.includes(89)),"asks for pictures once");w.ferrox.dlPics({88:"data:image/png;base64,AAAA"});ok(p.querySelector('[data-dl="88"] img.app'),"a program shows its icon");
   p.querySelector('[data-dl="89"]').dispatchEvent(new w.MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:5,clientY:6}));ok(n().cmd==="dl_menu"&&n().id===89&&n().x===5,"right-click");
-  const pt=(t,x)=>{const e=new w.MouseEvent(t,{bubbles:true,button:0,clientX:x,clientY:10});return e;};p.querySelector('[data-dl="89"] .nm').dispatchEvent(pt("pointerdown",10));d.dispatchEvent(pt("pointermove",12));ok(n().cmd!=="dl_drag","a small move is no drag");d.dispatchEvent(pt("pointermove",40));ok(n().cmd==="dl_drag"&&n().id===89,"drag a file out");
 }
 process.exit(0);

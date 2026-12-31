@@ -7773,11 +7773,6 @@ impl App {
                     self.push_state();
                 }
             }
-            "dl_drag" => {
-                if let Some(p) = id.and_then(|id| self.download_path(id)).filter(|p| p.exists()) {
-                    drag_file(&self.window, &p);
-                }
-            }
             "dl_pics" => {
                 let want: Vec<u32> = msg["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_u64()).map(|i| i as u32).take(40).collect();
                 let files: Vec<(u32, PathBuf)> = self.downloads.iter().filter(|d| want.contains(&d.id) && d.done && d.ok).map(|d| (d.id, d.path.clone())).collect();
@@ -9492,25 +9487,6 @@ fn to_trash(path: &std::path::Path) -> bool {
 fn to_trash(path: &std::path::Path) -> bool {
     std::process::Command::new("gio").arg("trash").arg("--").arg(path).status().is_ok_and(|s| s.success())
 }
-
-/// Drag a file out of the window, as if from its folder.
-#[cfg(windows)]
-fn drag_file(window: &Window, path: &std::path::Path) {
-    use tao::platform::windows::WindowExtWindows;
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::IDataObject;
-    use windows::Win32::System::Ole::{IDropSource, DROPEFFECT_COPY};
-    use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop};
-    let name = windows_core::HSTRING::from(path.as_os_str());
-    unsafe {
-        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&name, None) else { return };
-        let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return };
-        let _ = SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, None::<&IDropSource>, DROPEFFECT_COPY);
-    }
-}
-
-#[cfg(not(windows))]
-fn drag_file(_window: &Window, _path: &std::path::Path) {}
 
 fn launch_path(path: &std::path::Path) {
     #[cfg(windows)]
