@@ -9,4 +9,4 @@ jobs:
         run: |
           Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Ferrox-Setup.exe" -OutFile s.exe
           Start-Process .\s.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait; Get-Process ferrox -ErrorAction SilentlyContinue | Stop-Process -Force
-          ./tests/windows/scale.ps1 "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe"
+          $e = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter ferrox.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName; "Program: $e"; ./tests/windows/scale.ps1 $e
