@@ -1,4 +1,8 @@
 [
+  { "v": "0.2.0.51", "date": "December 31, 2026", "items": [
+    ["new", "🏷️", "Warnings on websites", "A small note on articles: left or right political topic, politics, heavy news, opinion or clickbait. All off until you turn them on.", "settings:Browsing"],
+    ["new", "📝", "Your own words", "Get a note for words or sites you pick, like spoilers. It stays on this computer.", "settings:Browsing"]
+  ] },
   { "v": "0.2.0.50", "date": "December 31, 2026", "items": [
     ["new", "🎨", "Themes with your own picture", "Pick a photo or a GIF. It can be behind the top bar, sidebar and panels too. Menu, Themes."],
     ["new", "🪄", "Colours from your picture", "One click picks colours that go with it."],
