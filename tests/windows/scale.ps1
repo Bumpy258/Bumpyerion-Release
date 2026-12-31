@@ -54,9 +54,9 @@ function Dot($x, $y) {
   $c = $b.GetPixel(0, 4); if ($c.R -gt 200 -and $c.G -lt 60) { "yes" } else { "no ($($c.R),$($c.G),$($c.B))" }
 }
 function Shot($n) { $s = [Sc]::Size; $b = New-Object System.Drawing.Bitmap 1920, 1080; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\$n.png") }
-function Run($max) {
+function Run($max, $page = "dot") {
   Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[],"tab_pics":false}'
-  Set-Content "$cfg\session.json" "{`"tabs`":[{`"url`":`"$u/dot`",`"title`":`"dot`"}],`"active`":0,`"place`":{`"x`":40,`"y`":30,`"w`":1200,`"h`":800,`"max`":$max}}"
+  Set-Content "$cfg\session.json" "{`"tabs`":[{`"url`":`"$u/$page`",`"title`":`"dot`"}],`"active`":0,`"place`":{`"x`":40,`"y`":30,`"w`":1200,`"h`":800,`"max`":$max}}"
   $script:p = Start-Process $exe -PassThru; Start-Sleep 16; $script:h = [W]::Windows($p.Id)[0]
 }
 function End { Stop-Process $script:p -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
@@ -86,14 +86,15 @@ function Opens($what, $lx, $ly, [bool]$right, $nearX, $nearY) {
 Add-Type 'using System;using System.Runtime.InteropServices;public class Kb{[DllImport("user32.dll")]public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);}'
 function Wheel($n) { [Kb]::keybd_event(17, 0, 0, 0); foreach ($i in 1..[math]::Abs($n)) { [W]::mouse_event(0x800, 0, 0, [uint32]([BitConverter]::ToUInt32([BitConverter]::GetBytes([int](120 * [math]::Sign($n))), 0)), 0); Start-Sleep -Milliseconds 150 }; [Kb]::keybd_event(17, 0, 2, 0); Start-Sleep 2 }
 foreach ($s in 100, 150) {
-  [Sc]::Scale($s); Start-Sleep 3; Run "false"
+  [Sc]::Scale($s); Start-Sleep 3; Run "false" "list"
   Opens "right-click" 300 260 $true 300 260
   Opens "list in a page" 520 185 $false 446 196
   [void][Sc]::MoveWindow($h, 260, 90, 1500, 900, $true); Start-Sleep 2
   Opens "right-click, window moved" 300 260 $true 300 260
   Opens "list in a page, window moved" 520 185 $false 446 196
-  $o = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$o); [void][W]::SetCursorPos($o.X + 500, $o.Y + 400); Wheel 4; Shot "wheel-$s"
-  Try-Click "zoomed with the wheel"; Opens "right-click, zoomed with the wheel" 300 260 $true 300 260
+  Shot "moved-$s"; [W]::Click($h, 400, 300); [void][Sc]::ShowWindow($h, 3); Start-Sleep 2
+  Opens "right-click, big window" 300 260 $true 300 260
+  Opens "list in a page, big window" 520 185 $false 446 196
   End
 }
 Stop-Process $srv -Force
