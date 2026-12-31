@@ -39,6 +39,8 @@ pub struct SitePref {
     pub dark: bool,
     /// No typing help on this site.
     pub type_off: bool,
+    /// No warnings on this site.
+    pub warn_off: bool,
     /// "Continue anyway" on the "Not secure" page: which certificate, or "http".
     pub cert_ok: String,
 }
@@ -140,6 +142,9 @@ pub struct Look {
     /// Round corners in pixels, plus 1. 0: Bumpyerion's own.
     pub round: u8,
 }
+
+/// The notes on articles (warn.js). All off until you turn them on.
+pub const WARNINGS: &[&str] = &["left", "right", "politics", "heavy", "opinion", "bait"];
 
 /// Fonts a theme can ask for (the names are in ui.html).
 pub const FONTS: &[&str] = &["", "bahnschrift", "verdana", "trebuchet", "georgia", "consolas", "comic", "impact"];
@@ -294,7 +299,7 @@ pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> 
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || p.type_off || !p.cert_ok.is_empty())
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || p.type_off || p.warn_off || !p.cert_ok.is_empty())
                 && crate::tls::clean(&p.cert_ok)
         })
         .take(500)
@@ -459,6 +464,9 @@ pub struct Settings {
     /// The next word in grey while you type on websites, and the spelling and grammar check.
     pub predict: bool,
     pub grammar: bool,
+    /// Which notes to show on articles (see WARNINGS), and your own words and sites.
+    pub warn: Vec<String>,
+    pub warn_words: Vec<String>,
     /// Music controls in the sidebar; apps that count as music, and that don't.
     pub music: bool,
     /// Pause music while a website plays with sound.
@@ -591,6 +599,8 @@ impl Default for Settings {
             hide_nags: true,
             predict: true,
             grammar: false,
+            warn: Vec::new(),
+            warn_words: Vec::new(),
             music: true,
             music_pause: true,
             music_fade: true,

@@ -1492,7 +1492,7 @@
           <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Bumpy Cleaner (it also signs you out).</small>
           <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
         <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
-          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.type_off ? "no typing help" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.warn_off ? "no warnings" : "", p.type_off ? "no typing help" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
         <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
           ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Bumpy Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
           <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
@@ -1564,6 +1564,7 @@
           <div class="row"><span>Videos may start by themselves</span><div class="switch ${sp.play_ok ? "on" : ""}" data-sp="play_ok"></div></div>
           <div class="row"><span>Show PiP button here</span><div class="switch ${sp.pip_ok ? "on" : ""}" data-sp="pip_ok"></div></div>
           <div class="row"><span>Let this site open new tabs</span><div class="switch ${sp.tabs_ok ? "on" : ""}" data-sp="tabs_ok"></div></div>
+          <div class="row"><span>No warnings here</span><div class="switch ${sp.warn_off ? "on" : ""}" data-sp="warn_off"></div></div>
           <div class="row"><span>No typing help here</span><div class="switch ${sp.type_off ? "on" : ""}" data-sp="type_off"></div></div>
           <div class="row"><span>Dark look (Alt+D)</span><div class="switch ${sp.dark ? "on" : ""}" data-sp="dark"></div></div></div>`;
       const bsw = (k) => `<div class="switch ${se[k] ? "on" : ""}" data-bool="${k}"></div>`;
@@ -1753,6 +1754,10 @@
           <div class="row"><span>Ask where to save each file</span><div class="switch ${se.download_ask === true ? "on" : ""}" data-bool="download_ask"></div></div>
           <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
           <small class="dim keep">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
+        <div class="card"><h3>Warnings on websites</h3>
+          ${[["left", "Left political topics"], ["right", "Right political topics"], ["politics", "Politics in general"], ["heavy", "Heavy news (war, crime, disasters)"], ["opinion", "Opinion, not news"], ["bait", "Clickbait headlines"]].map(([k, l]) => `<div class="row"><span>${l}</span><div class="switch ${(se.warn || []).includes(k) ? "on" : ""}" data-warn="${k}"></div></div>`).join("")}
+          <div class="row"><span>My own words or sites</span></div><textarea class="txt" id="warnw" rows="2" spellcheck="false" placeholder="spoiler, some-site.com" style="width:100%">${esc((se.warn_words || []).join(", "))}</textarea>
+          <small class="dim">A small note on top of the page. Nothing is blocked. It goes by the words on the page, so it can be wrong. All on this computer. For pages you open from now on.</small></div>
         <div class="card"><h3>Typing on websites</h3>
           <div class="row"><span>Finish my words</span>${toggle(se.predict !== false, "predict")}</div>
           <small class="dim">Shows the rest of the word, or the next one, in grey. Tab takes it, Esc hides it. It learns the words you use often.</small>
@@ -2203,6 +2208,8 @@
         sitesSet(cur().concat([{ name: n, url: u, mode: "" }]));
       };
     }
+    el.querySelectorAll("[data-warn]").forEach(s => s.onclick = () => post({ cmd: "set", warn: s.dataset.warn }));
+    if (q("#warnw")) q("#warnw").onchange = (e) => post({ cmd: "set", warn_words: e.target.value });
     el.querySelectorAll("[data-wordsclr]").forEach(s => s.onclick = () => post({ cmd: "words_clear" }));
     el.querySelectorAll("[data-certask]").forEach(s => s.onclick = () => post({ cmd: "site_pref", cert_ok: false }));
     el.querySelectorAll("[data-flag]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.flag]: !flag(s.dataset.flag) }));
@@ -2436,7 +2443,7 @@
       ["Steam", "pad", () => "", ["Steam"]],
       ["Shortcuts", "keys", () => "", ["Custom shortcuts", "Shortcuts"]]]],
     ["Browsing", [
-      ["Browsing", "globe", () => "", ["Browsing", "Typing on websites", "Startup", "Default browser"]],
+      ["Browsing", "globe", () => "", ["Browsing", "Warnings on websites", "Typing on websites", "Startup", "Default browser"]],
       ["Address bar", "find", () => "", ["Address bar suggestions", "Address bar shortcuts"]],
       ["Sidebar and video", "play", () => "", ["Sidebar and video"]]]],
     ["Safety", [

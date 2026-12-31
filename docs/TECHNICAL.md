@@ -542,3 +542,10 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - `Look` has `pic` (the first 16 letters of the picture's SHA-256), `wide`, `blur`, `dark`, `glass`, `font`, `round`, `tab`. `Look::clean` limits all of them, because themes come from friends.
 - The picture is a data: address in `themes/<pic>.txt`. It goes to our pages once (`themePic`, `__pic`), not with every update. Pictures no theme uses are deleted when Bumpyerion closes. A backup doesn't hold them, a shared theme file does.
 - `coloursOf` in ui.html picks colours from a 48x48 copy.
+
+## Warnings on websites (v0.2.0.51)
+
+- `warn.js` counts words in the title and the text of an article (not on front pages, chats or shops) and shows a small note. Off by default, everything happens on the computer.
+- Left, right and general politics have lists of political words (parties, movements, laws), as many for one side as for the other. A side is only named when it clearly outweighs the other.
+- The lists hold no words for who people are (religion, race, origin, sex). `tests/ui/warn.js` checks that, and that everyday stories about people get no note.
+- "Not on this site" needs the key of this run and a real click, so a page can't turn it off.

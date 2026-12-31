@@ -3132,6 +3132,7 @@ impl App {
             // On Linux the engine hides them itself.
             .with_initialization_script_for_main_only(if cfg!(windows) && self.settings.adblock { include_str!("hide.js") } else { "" }, true)
             .with_initialization_script_for_main_only(if private { String::new() } else { include_str!("type.js").replace("__CFG__", &self.type_cfg()).replace("__KEY__", &self.type_key) }, true)
+            .with_initialization_script_for_main_only(if is_side(id) { String::new() } else { self.warn_script() }, true)
             .with_initialization_script_for_main_only(if private || is_side(id) { String::new() } else { self.spot_script(id) }, true)
             // HTTPS-only mode and tracking-parameter stripping: refuse the navigation
             // and load the cleaned-up address instead.
@@ -4171,6 +4172,18 @@ impl App {
 
     fn page_view(&self, id: u32) -> Option<&WebView> {
         self.tabs.iter().find(|t| t.id == id).and_then(|t| t.view.as_ref()).or_else(|| self.side_by_id(id).map(|s| &s.view))
+    }
+
+    /// The notes on articles. Nothing at all when they are off.
+    fn warn_script(&self) -> String {
+        let s = &self.settings;
+        if s.warn.is_empty() && s.warn_words.is_empty() {
+            return String::new();
+        }
+        let off: Vec<&String> = s.site_prefs.iter().filter(|(_, p)| p.warn_off).map(|(h, _)| h).collect();
+        let cfg = serde_json::json!({ "on": s.warn, "words": s.warn_words });
+        let js = include_str!("warn.js").replace("__WARN__", &cfg.to_string()).replace("__KEY__", &self.type_key);
+        format!("if({}.indexOf(location.hostname.replace(/^www\\./,''))<0&&{}.indexOf(location.hostname)<0){{{js}}}", serde_json::json!(off), serde_json::json!(off))
     }
 
     fn type_cfg(&self) -> String {
@@ -6317,6 +6330,16 @@ impl App {
             }
             return;
         }
+        if k == "warn_off" {
+            let host = self.tabs.iter().find(|t| t.id == id).and_then(|t| store::host_of(&t.url));
+            if let Some(h) = host.filter(|_| msg["t"].as_str() == Some(self.type_key.as_str())) {
+                self.settings.site_prefs.entry(h.clone()).or_default().warn_off = true;
+                self.save_prefs();
+                self.set_status(format!("No more warnings on {h}. The shield can turn them back on"));
+                self.push_state();
+            }
+            return;
+        }
         if k == "type" {
             // Any page can send this message; only our own script knows the key.
             if msg["t"].as_str() == Some(self.type_key.as_str()) {
@@ -6800,6 +6823,9 @@ impl App {
                     }
                     if let Some(b) = msg["tabs_ok"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().tabs_ok = b;
+                    }
+                    if let Some(b) = msg["warn_off"].as_bool() {
+                        self.settings.site_prefs.entry(host.clone()).or_default().warn_off = b;
                     }
                     if let Some(b) = msg["type_off"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().type_off = b;
@@ -7911,6 +7937,21 @@ impl App {
                 }
                 if let Some(v) = msg["tab_pics"].as_bool() {
                     s.tab_pics = v;
+                }
+                if let Some(k) = msg["warn"].as_str().filter(|k| control::WARNINGS.contains(k)) {
+                    if s.warn.iter().any(|x| x == k) {
+                        s.warn.retain(|x| x != k);
+                    } else {
+                        s.warn.push(k.to_string());
+                    }
+                }
+                if let Some(v) = msg["warn_words"].as_str() {
+                    s.warn_words.clear();
+                    for w in v.split([',', '\n']).map(|w| w.trim().to_lowercase()).filter(|w| (2..=40).contains(&w.chars().count())).take(100) {
+                        if !s.warn_words.contains(&w) {
+                            s.warn_words.push(w);
+                        }
+                    }
                 }
                 if let Some(v) = msg["predict"].as_bool() {
                     s.predict = v;
