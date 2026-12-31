@@ -85,17 +85,20 @@ function Opens($what, $lx, $ly, [bool]$right, $nearX, $nearY) {
 }
 Add-Type 'using System;using System.Runtime.InteropServices;public class Kb{[DllImport("user32.dll")]public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);}'
 function Wheel($n) { [Kb]::keybd_event(17, 0, 0, 0); foreach ($i in 1..[math]::Abs($n)) { [W]::mouse_event(0x800, 0, 0, [uint32]([BitConverter]::ToUInt32([BitConverter]::GetBytes([int](120 * [math]::Sign($n))), 0)), 0); Start-Sleep -Milliseconds 150 }; [Kb]::keybd_event(17, 0, 2, 0); Start-Sleep 2 }
-foreach ($s in 100, 150) {
-  [Sc]::Scale($s); Start-Sleep 3; Run "false" "list"
-  Opens "right-click" 300 260 $true 300 260
-  Opens "list in a page" 520 185 $false 446 196
-  [void][Sc]::MoveWindow($h, 260, 90, 1500, 900, $true); Start-Sleep 2
-  Opens "right-click, window moved" 300 260 $true 300 260
-  Opens "list in a page, window moved" 520 185 $false 446 196
-  Shot "moved-$s"; [W]::Click($h, 400, 300); [void][Sc]::ShowWindow($h, 3); Start-Sleep 2
-  Opens "right-click, big window" 300 260 $true 300 260
-  Opens "list in a page, big window" 520 185 $false 446 196
+
+# Tabs that were hidden (or a window that was small) while the scale changed.
+function Fresh { Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[],"tab_pics":false,"bookmarks_bar":false}'
+  Set-Content "$cfg\session.json" "{`"tabs`":[{`"url`":`"$u/dot`",`"title`":`"one`"},{`"url`":`"$u/dot?2`",`"title`":`"two`"}],`"active`":0,`"place`":{`"x`":40,`"y`":30,`"w`":1200,`"h`":800,`"max`":false}}"
+  $script:p = Start-Process $exe -PassThru; Start-Sleep 16; $script:h = [W]::Windows($p.Id)[0] }
+function Tab($n) { $k = [Sc]::GetDpiForWindow($h) / 96; [W]::Click($h, [int]((150, 370)[$n] * $k), [int](18 * $k)); Start-Sleep 3 }
+foreach ($way in "hidden", "minimised") { foreach ($pair in (100, 150), (150, 100), (125, 175)) {
+  [Sc]::Scale($pair[0]); Start-Sleep 3; Fresh; Tab 1; Tab 0
+  if ($way -eq "minimised") { [void][Sc]::ShowWindow($h, 6); Start-Sleep 2 }
+  [Sc]::Scale($pair[1]); Start-Sleep 4
+  if ($way -eq "minimised") { [void][Sc]::ShowWindow($h, 9); Start-Sleep 3 }
+  Try-Click "$way $($pair -join ' to '), first tab"; Tab 1; Try-Click "$way $($pair -join ' to '), other tab"; Shot "$way-$($pair[1])"
+  [void][Sc]::MoveWindow($h, 200, 60, 1400, 900, $true); Start-Sleep 2; Try-Click "$way $($pair -join ' to '), other tab, moved"
   End
-}
+} }
 Stop-Process $srv -Force
 if ($bad) { throw "Clicks land somewhere else: $(($bad | Select-Object -Unique) -join '; ')" }
