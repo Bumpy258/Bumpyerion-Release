@@ -23,17 +23,17 @@ Check ($list[-1].name -eq "a.zip" -and $list[-1].ok -and $list[-1].size -eq 6000
 Run; [W]::Click($h, 300, 300); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3; Shot "dlpage-1"
 $row = Find "a.zip"; "Row: $row"; Check ($null -ne $row -and $null -ne (Find "Today")) "the page shows it after a restart"
 if ($row) {
-  Start-Process explorer "C:\drop"; Start-Sleep 6
-  $w = Get-Process explorer | ForEach-Object { [W]::Windows($_.Id) } | Where-Object { $b = New-Object System.Text.StringBuilder 200; [System.Windows.Automation.AutomationElement]::FromHandle($_).Current.Name -match "drop" } | Select-Object -First 1
-  if ($w) {
-    [void][W]::SetWindowPos($w, [IntPtr]::Zero, 630, 60, 380, 560, 0x0040); Start-Sleep 2; [void][W]::SetForegroundWindow($h); Start-Sleep 1
-    $x = [int]($row.X + 20); $y = [int]($row.Y + $row.Height / 2); [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
-    [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
-    foreach ($i in 1..40) { [W]::MoveTo([int]($x + (880 - $x) * $i / 40), [int]($y + (420 - $y) * $i / 40)); Start-Sleep -Milliseconds 40 }
-    Shot "dlpage-2"; Start-Sleep 1; [W]::LetGo(); Start-Sleep 4; Shot "dlpage-3"
-    Check (Test-Path "C:\drop\a.zip") "dragged out into a folder"
-    Check (Test-Path "$dl\a.zip") "and the first one is still there"
-  } else { "No window for the folder on this computer: the drag was not tried" }
+  # A small window that takes files.
+  Set-Content drop.ps1 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "drophere"; $f.StartPosition = "Manual"; $f.SetBounds(680, 150, 300, 400); $f.TopMost = $true; $f.AllowDrop = $true; $f.Add_DragEnter({ $_.Effect = "Copy" }); $f.Add_DragDrop({ Set-Content C:\drop\got.txt ($_.Data.GetData("FileDrop") -join "|") }); [Windows.Forms.Application]::Run($f)'
+  Remove-Item C:\drop\got.txt -ErrorAction SilentlyContinue; $d = Start-Process powershell -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$PWD\drop.ps1" -WindowStyle Hidden -PassThru; Start-Sleep 6
+  [void][W]::SetForegroundWindow($h); Start-Sleep 1
+  $x = [int]($row.X + 20); $y = [int]($row.Y + $row.Height / 2); [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
+  [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
+  foreach ($i in 1..40) { [W]::MoveTo([int]($x + (830 - $x) * $i / 40), [int]($y + (350 - $y) * $i / 40)); Start-Sleep -Milliseconds 40 }
+  Shot "dlpage-2"; Start-Sleep 1; [W]::LetGo(); Start-Sleep 3
+  $got = if (Test-Path C:\drop\got.txt) { Get-Content C:\drop\got.txt } else { "nothing" }; "Dropped: $got"
+  Check ($got -match "a\.zip$") "dragged out into another window"; Check (Test-Path "$dl\a.zip") "and the file is still there"
+  Stop-Process $d -Force -ErrorAction SilentlyContinue
   [void][W]::SetForegroundWindow($h); [W]::Click($h, 300, 20); Start-Sleep 1
 }
 $alive = -not $p.HasExited; Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
