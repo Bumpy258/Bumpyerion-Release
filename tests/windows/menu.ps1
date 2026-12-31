@@ -1,5 +1,5 @@
 # Runs the real app: the menu opens a list beside it, and its Cut and Paste work in pages.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

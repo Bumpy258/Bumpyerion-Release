@@ -1,5 +1,5 @@
 # Runs the real app: a page tries three ways to open an ad in a new tab, and has one real link.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

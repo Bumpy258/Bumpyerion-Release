@@ -2,7 +2,7 @@
 # "Always replace" the new file takes the old one's place. Uses the profile of this computer,
 # so it is meant for the build machines on GitHub only.
 $ErrorActionPreference = "Stop"
-$cfg = "$env:APPDATA\ferrox"; $dl = "$env:USERPROFILE\Downloads"; $exe = "target\release\ferrox.exe"
+$cfg = "$env:APPDATA\ferrox"; $dl = "$env:USERPROFILE\Downloads"; $exe = "target\release\bumpyerion.exe"
 New-Item -ItemType Directory -Force $cfg, $dl | Out-Null
 Set-Content "$dl\a.zip" "OLD"
 Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","adblock":false,"free_alerts":[],"same_name":"replace","restore_tabs":true}'

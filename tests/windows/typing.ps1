@@ -1,5 +1,5 @@
 # Runs the real app: typing in the address bar shows the list over the page, and the mouse and keys work in it.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

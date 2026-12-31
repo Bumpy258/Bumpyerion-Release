@@ -322,6 +322,8 @@ pub struct Settings {
     pub same_name: String,
     /// Folder for downloads; empty: the Downloads folder.
     pub download_dir: String,
+    /// The small box opens when a download starts.
+    pub dl_popup: bool,
     /// Ask for a folder at every download.
     pub download_ask: bool,
     /// Stores to tell about when a game there is free to keep (`alerts::STORES`).
@@ -418,6 +420,10 @@ pub struct Settings {
     pub corner_bg: String,
     /// Ctrl+Tab goes to the most recently used tab (off: left to right).
     pub mru_tabs: bool,
+    /// Closing a tab goes back to the one you used before it.
+    pub close_to_last: bool,
+    /// A turning circle on a tab that loads.
+    pub tab_spinner: bool,
     /// Hide cookie consent banners on pages.
     pub cookie_banners: bool,
     /// Close messages that complain about the ad blocker.
@@ -495,6 +501,7 @@ impl Default for Settings {
             set_cat: String::new(),
             same_name: "ask".into(),
             download_dir: String::new(),
+            dl_popup: true,
             download_ask: false,
             free_alerts: vec!["steam".into(), "epic".into(), "gog".into()],
             google_button: true,
@@ -550,6 +557,8 @@ impl Default for Settings {
             appearance: "dark".into(),
             corner_bg: String::new(),
             mru_tabs: true,
+            close_to_last: true,
+            tab_spinner: true,
             cookie_banners: true,
             hide_nags: true,
             predict: true,

@@ -1,5 +1,5 @@
 # Runs the real app: a song in another app (Edge) and one in a tab show up and can be paused; a tab has a picture.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

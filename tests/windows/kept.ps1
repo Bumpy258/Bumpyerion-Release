@@ -1,5 +1,5 @@
 # Films side panels that stay loaded (the brain icon): going away and coming back they must not blink.
-param([string]$exe = "target\release\ferrox.exe", [string[]]$pins = "false")
+param([string]$exe = "target\release\bumpyerion.exe", [string[]]$pins = "false")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

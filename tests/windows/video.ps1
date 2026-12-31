@@ -1,5 +1,5 @@
 # Runs the real app: a video can be clicked although the page put an ad layer on top. Three clicks each, no ad may open.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

@@ -17,7 +17,7 @@
   #find .tg { width: auto; padding: 0 7px; font-size: 11px; }
   #find .tg.on { color: var(--accent); border-color: var(--accent); }
   .nbtn.busy { position: relative; }
-  #dlbtn { padding: 0; display: grid; place-items: center; } #dlbtn.fresh { color: var(--accent); }
+  #dlbtn { padding: 0; display: grid; place-items: center; } #dlbtn.fresh { color: var(--accent); } #dlbtn text { display: none; font: 700 10.5px "Segoe UI", system-ui, sans-serif; fill: currentColor; text-anchor: middle; } #dlbtn.pct text { display: block; } #dlbtn.pct path, #dlbtn.ok .arr { display: none; } #dlbtn .tick { display: none; } #dlbtn.ok .tick { display: block; stroke: #35d07f; }
   #dlbtn .dlr { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 0 100; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .5s; }
   .nbtn.busy::after { content: ""; position: absolute; inset: 3px; border: 2px solid transparent; border-top-color: var(--accent); border-radius: 50%; animation: dlspin .8s linear infinite; }
   @keyframes dlspin { to { transform: rotate(360deg); } }
@@ -139,7 +139,10 @@
   .tab .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .tab:hover { color: var(--fg); }
   .tab.active { background: var(--bg3); color: var(--fg); box-shadow: inset 0 2px 0 var(--accent); }
-  .tab.sleep { opacity: .55; font-style: italic; }
+  .tab.sleep { opacity: .6; } .tab.sleep .tt { font-style: italic; } .tab .zz { font-size: 10px; margin-left: 4px; }
+  .tab .tic { display: flex; flex: none; } .tab .tic:not(:empty) { margin-right: 7px; } .tab .tic .fav { margin-right: 0; } .tab .tex { display: flex; flex: none; align-items: center; } .tab.pinned .tex .zz, .tab.pinned .tex .kp { display: none; }
+  .fav.fl { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--line); color: var(--fg); font: 600 9px/1 "Segoe UI", system-ui, sans-serif; }
+  .spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
   .tab .x { position: absolute; right: 5px; top: var(--tabX, 5px); width: 18px; height: 18px; border-radius: 5px;
     text-align: center; line-height: 18px; color: var(--dim); display: none; background: inherit; }
   .tab:hover .x, .tab.active .x { display: block; }
@@ -174,32 +177,23 @@
     background: var(--bg); color: var(--fg); padding: 0 12px; outline: none; user-select: text; }
   #find input:focus { border-color: var(--accent); }
   .fav { width: 14px; height: 14px; margin-right: 7px; flex: none; }
-  .dlc { display: flex; gap: 9px; align-items: center; background: var(--bg3); border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; margin-bottom: 5px; }
-  .dlc.run { border-color: var(--accent); }
-  .dlc.bad { border-color: #c0392b; }
-  .dlc .ic { flex: 0 0 28px; height: 28px; border-radius: 7px; background: var(--bg2); display: grid; place-items: center; font-size: 15px; }
-  .dlc .bd { flex: 1; min-width: 0; }
-  .dlc .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dlc .st { color: var(--dim); font-size: 11px; margin-top: 1px; }
-  .dlc.gone { opacity: .75; } .dlc.gone .nm { text-decoration: line-through; color: var(--dim); }
-  .dlc.bad .st { color: #ff7a6b; }
-  .dlc .bar { height: 5px; border-radius: 3px; background: var(--bg2); margin-top: 8px; overflow: hidden; }
-  .dlc .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .5s; }
-  .dlc .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; }
+  .dr { position: relative; display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 5px 12px; box-sizing: border-box; } .dr:hover { background: var(--bg3); } .dr.go { cursor: pointer; }
+  .dr .ic { flex: 0 0 30px; height: 30px; border-radius: 7px; background: var(--bg3); display: grid; place-items: center; overflow: hidden; } .dr:hover .ic { background: var(--bg2); } .dr .ic svg { width: 17px; height: 17px; fill: none; stroke: var(--dim); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; } .dr .ic img { width: 100%; height: 100%; object-fit: cover; } .dr .ic img.app { width: 24px; height: 24px; object-fit: contain; }
+  .dr .bd { flex: 1; min-width: 0; } .dr .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dr .st { color: var(--dim); font-size: 11.5px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dr .bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 5px; overflow: hidden; } .dr .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width .5s; } .dr .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; } .dr .bar.off { visibility: hidden; }
+  .dr.paused .bar i { background: var(--dim); } .dr.gone .nm { text-decoration: line-through; color: var(--dim); } .dr.gone .ic { opacity: .5; } .dr.bad .st { color: #ff7a6b; }
   @keyframes dlslide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
-  .dlc .acts { display: flex; gap: 4px; }
-  .dlc .acts .act { padding: 2px 7px; }
+  .dr .acts { display: flex; gap: 2px; opacity: 0; } .dr:hover .acts, .dr:focus-within .acts, .dr.run .acts, .dr.bad .acts { opacity: 1; }
+  .dib { all: unset; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; color: var(--dim); } .dib:hover { background: var(--line); color: var(--fg); } .dib:focus-visible { outline: 2px solid var(--accent); } .dib svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .dr .same { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 11.5px; color: var(--dim); } .dr .same .act { padding: 2px 8px; font-size: 11px; }
+  .dlpage { max-width: 860px; margin: 0 auto; } .dlpage h2 { font-size: 18px; } .dltop { display: flex; gap: 8px; align-items: center; margin: 10px 0 8px; } .dltop input { flex: 1; min-width: 0; margin: 0; } .dltop .act { margin: 0; flex: none; }
+  .dlkind { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; } .dlkind button { all: unset; cursor: pointer; padding: 4px 11px; border-radius: 13px; font-size: 12px; background: var(--bg3); color: var(--dim); } .dlkind button:hover { color: var(--fg); } .dlkind button.on { background: var(--accent); color: #fff; } .dlkind button:focus-visible { outline: 2px solid var(--accent); }
+  .dlday { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); } .dlset { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; } .dlset .dr + .dr { border-top: 1px solid var(--line); }
   .mus { display: flex; align-items: center; gap: 4px; padding: 5px 0; } .mus .cov { flex: 0 0 46px; height: 46px; border-radius: 8px; background: var(--bg3); display: grid; place-items: center; font-size: 20px; overflow: hidden; } .mus .cov img { width: 100%; height: 100%; object-fit: cover; }
   .mus .bd { flex: 1; min-width: 0; padding: 0 6px; } .mus .bd[data-mtab] { cursor: pointer; } .mus b, .mus small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mus b { font-weight: 600; font-size: 13px; } .mus small { color: var(--dim); font-size: 12px; }
   .mus button { all: unset; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; } .mus button:hover { background: var(--bg3); color: var(--accent); } .mus button:focus-visible { outline: 2px solid var(--accent); } .mus button:disabled { opacity: .3; pointer-events: none; }
-  .dlb { display: flex; gap: 10px; align-items: center; padding: 5px 12px; min-height: 40px; } .dlb.go { cursor: pointer; } .dlb:hover { background: var(--bg3); }
-  .dlb .ic { flex: 0 0 28px; height: 28px; border-radius: 7px; background: var(--bg3); display: grid; place-items: center; font-size: 15px; }
-  .dlb .bd { flex: 1; min-width: 0; } .dlb .nm { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dlb .st { color: var(--dim); font-size: 11.5px; margin-top: 2px; }
-  .dlb .bar { height: 4px; border-radius: 3px; background: var(--bg3); margin-top: 6px; overflow: hidden; } .dlb .bar i { display: block; height: 100%; background: var(--accent); transition: width .5s; }
-  .dlb .bar.ind i { width: 35%; animation: dlslide 1.2s ease-in-out infinite; } .dlb.gone .nm { text-decoration: line-through; color: var(--dim); } .dlb .acts { display: flex; gap: 4px; } .dlb .act { padding: 2px 8px; font-size: 11px; }
   #panel.dlbox { padding: 0 !important; border: 1px solid var(--line) !important; border-top: 3px solid var(--accent) !important; } #panel.dlbox h2 { margin: 0; padding: 8px 12px 6px; font-size: 13px; } #panel.dlbox .in { padding: 2px 12px 10px; }
   .dlall { display: flex; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); cursor: pointer; font-weight: 600; font-size: 12.5px; } .dlall:hover { background: var(--bg3); }
-  .dlc .nm[data-open], .dlc .nm[data-show] { cursor: pointer; } .dlc .nm[data-open]:hover, .dlc .nm[data-show]:hover { color: var(--accent); }
   .dlgrp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 8px 0 4px; }
   .item { display: flex; gap: 7px; align-items: center; padding: 4px 7px; border-radius: 7px; cursor: pointer; }
   .item:hover { background: var(--bg3); }
@@ -358,7 +352,7 @@
     <button class="nbtn" id="shield" title="Ad blocker"></button>
     <button class="nbtn" id="gbtn" title="Google" data-panel="google" style="font-weight:700">G</button>
     <button class="nbtn" id="pwbtn" title="Passwords" data-panel="passwords"><svg viewBox="0 0 24 24" width="18" height="18" style="display:block;margin:auto" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12 20 3m-4 4 3 3"/></svg></button>
-    <button class="nbtn" id="dlbtn" title="Downloads" data-panel="dlbox" style="display:none"><svg viewBox="0 0 32 32" width="26" height="26"><circle class="dlr" cx="16" cy="16" r="13"/><path d="M16 9v10m-4.5-4L16 19.5 20.5 15M11 23h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="nbtn" id="dlbtn" title="Downloads" data-panel="dlbox" style="display:none"><svg viewBox="0 0 32 32" width="26" height="26"><circle class="dlr" cx="16" cy="16" r="13"/><text x="16" y="20"></text><path class="tick" d="M10.5 16.5l4 4 7-8" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path class="arr" d="M16 9v10m-4.5-4L16 19.5 20.5 15M11 23h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="tools">
       <button class="nbtn" title="AI assist (optional)" data-panel="ai">&#10024;</button>
       <button class="nbtn" title="Passwords" data-panel="passwords">&#128273;</button>
@@ -481,7 +475,7 @@
     try {
       const img = new Image(); img.className = "sico"; img.alt = "";
       img.onload = () => { btn.textContent = ""; btn.appendChild(img); };
-      img.src = new URL(site.url).origin + "/favicon.ico";
+      img.src = iconSrc(site.url);
     } catch (e) {}
   }
   // Video sites open in the tab (so they get the full window) unless you choose otherwise.
@@ -926,12 +920,19 @@
   $("#fclose").onclick = hideFind;
 
   // ---- rendering ----
+  // The site's own icon if it gave one, else the usual place. If there is none: its first letter.
+  const icons = new Map();
+  function iconSrc(url) {
+    try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? icons.get(u.origin) || u.origin + "/favicon.ico" : ""; } catch (e) { return ""; }
+  }
+  const letterOf = (url, title) => ((hostOf(url) || title || "?").trim().charAt(0) || "?").toUpperCase();
   function favicon(url) {
-    try {
-      const u = new URL(url);
-      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-      return `<img class="fav" src="${esc(u.origin)}/favicon.ico" onerror="this.style.display='none'">`;
-    } catch (e) { return ""; }
+    const src = iconSrc(url); if (!src) return "";
+    return `<img class="fav" src="${esc(src)}" alt="" data-l="${esc(letterOf(url))}" onerror="const i=document.createElement('i');i.className='fav fl';i.textContent=this.dataset.l;this.replaceWith(i)">`;
+  }
+  function gotIcons(list) {
+    let n = 0; for (const [o, src] of Object.entries(list || {})) if (icons.get(o) !== src) { icons.set(o, src); n++; }
+    if (n) { lastSites = null; lastBm = ""; if (S.tabs) render(); }
   }
 
   const GCOL = ["", "#ff5c5c", "#ffb020", "#22e06b", "#38bdf8", "#a855f7", "#ff7ab6"];
@@ -990,83 +991,109 @@
       (no.length ? `<div class="gsep"></div><small class="dim">Also playing</small>` + no.map(x => `<div class="row"><span class="n" title="${esc(x.title)}">${esc(x.name)}: ${esc(x.title)}</span><button class="act" data-mapp="${esc(x.src)}" data-on="1">This is music</button></div>`).join("") : "") +
       `<div class="gsep"></div><div class="row"><span>Pause for videos on websites</span>${flagSw("music_pause")}</div>${flag("music_pause") ? `<div class="row"><span>Fade music</span>${flagSw("music_fade")}</div>` : ""}` + (yes.some(x => x.src.startsWith("app:")) ? `<div class="gsep"></div>` + yes.filter(x => x.src.startsWith("app:")).map(x => `<div class="glink" data-mapp="${esc(x.src)}"><span>Don't show ${esc(x.name)} here</span></div>`).join("") : "") + `</div>`;
   }
-  function renderTabs() {
-    const el = $("#tabs");
-    const seen = new Set();
-    let out = "";
-    // Only tabs that just appeared slide in; the delay keeps that going when the bar is redrawn meanwhile.
-    const now = Date.now(), first = !seenTabs; if (first) seenTabs = new Map();
-    S.tabs.forEach(t => { if (!seenTabs.has(t.id)) seenTabs.set(t.id, first ? 0 : now); });
-    S.tabs.forEach(t => {
-      const g = t.group || 0, age = now - seenTabs.get(t.id);
-      if (g && !seen.has(g)) {
-        seen.add(g);
-        out += `<div class="gchip" data-gc="${g}" style="background:${GCOL[g]}" title="Click to fold or unfold. Right-click to change it">${esc(gname(g))} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}</div>`;
+  // Every tab keeps its own element: only what changed is drawn again. So icons don't flicker, and a click can't fall in
+  // between two drawings.
+  const tabEls = new Map(), chipEls = new Map();
+  let shownTab = 0;
+  function part(d, k, html) { const e = d.querySelector(k); if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = html; } }
+  function attr(d, k, v) { if (d.getAttribute(k) !== v) d.setAttribute(k, v); }
+  function makeChip(g) {
+    const c = document.createElement("div"); c.className = "gchip"; c.dataset.gc = g; c.style.background = GCOL[g]; c.title = "Click to fold or unfold. Right-click to change it";
+    c.oncontextmenu = (e) => { e.preventDefault(); const t = S.tabs.find(t => t.group === g); if (t) { tabMenuId = t.id; openCtx("tabmenu", { t: t.id }); } };
+    c.onclick = () => { collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); };
+    return c;
+  }
+  function makeTab(id, fresh) {
+    const el = $("#tabs"), d = document.createElement("div"); d.className = "tab"; d.dataset.id = id;
+    d.innerHTML = `<span class="tic"></span><span class="tt"></span><span class="tex"></span><span class="x" data-x="${id}" title="Close tab">&#10005;</span>`;
+    if (fresh) { d.dataset.in = 1; d.addEventListener("animationend", () => { delete d.dataset.in; d.classList.remove("in"); }, { once: true }); setTimeout(() => { delete d.dataset.in; d.classList.remove("in"); }, 400); }
+    const drag = (e) => startDrag(e, d, {
+      axis: "x",
+      at: (x, y) => {
+        const t = under(x, y), o = t && t.closest("#tabs .tab");
+        if (o && o !== d) { const l = half(o, x, y, false); return { el: o, cls: l ? "dropL" : "dropR", before: l ? +o.dataset.id : (o.nextElementSibling && o.nextElementSibling.classList.contains("tab") ? +o.nextElementSibling.dataset.id : 0) }; }
+        if (t && t.id === "tabs") return { el: null, before: 0 };
+        return null;
+      },
+      drop: (t) => post({ cmd: "tab_move", id, before: t.before }),
+      away: (gone) => { const ids = dragIds(id), i = d.querySelector("img.fav"); post(gone ? { cmd: "tab_drag", title: (d.querySelector(".tt") || d).textContent, icon: i ? i.src : "", n: ids.length } : { cmd: "tab_drag_end" }); },
+      follow: () => post({ cmd: "tab_drag_move" }),
+      out: () => { post({ cmd: "tab_out", ids: dragIds(id) }); selTabs.clear(); }
+    });
+    d.onpointerdown = (e) => { hideTabTip(); drag(e); };
+    d.onmouseenter = () => showTabTip(d); d.onmouseleave = hideTabTip;
+    d.onclick = (e) => {
+      const at = (k) => e.target.closest(k);
+      if (at("[data-x]")) post({ cmd: "close_tab", id });
+      else if (at("[data-mute]")) post({ cmd: "tab_mute", id });
+      else if (e.ctrlKey || e.metaKey) {
+        // Pick several tabs, to move them together. The one on screen is always part of it.
+        const a = S.tabs.find(t => t.active);
+        if (!selTabs.size && a) selTabs.add(a.id);
+        selTabs.has(id) && !(a && a.id === id) ? selTabs.delete(id) : selTabs.add(id);
+        if (selTabs.size < 2) selTabs.clear();
+        el.querySelectorAll(".tab").forEach(x => x.classList.toggle("sel", selTabs.has(+x.dataset.id)));
+      } else {
+        selTabs.clear(); el.querySelectorAll(".sel").forEach(x => x.classList.remove("sel"));
+        el.querySelectorAll(".tab.active").forEach(x => x.classList.remove("active")); d.classList.add("active"); // at once, the page follows
+        post({ cmd: "activate", id });
       }
+    };
+    // Middle-click closes a tab; right-click opens the tab menu.
+    d.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); post({ cmd: "close_tab", id }); } };
+    d.oncontextmenu = (e) => { e.preventDefault(); tabMenuId = id; openCtx("tabmenu", { t: id }); };
+    return d;
+  }
+  function renderTabs() {
+    const el = $("#tabs"), want = [], seen = new Set(), first = !seenTabs; seenTabs = true;
+    S.tabs.forEach(t => {
+      const g = t.group || 0;
+      if (g && !seen.has(g)) {
+        seen.add(g); let c = chipEls.get(g); if (!c) chipEls.set(g, c = makeChip(g));
+        const h = `${esc(gname(g))} ${collapsedG.has(g) ? "&#9656;" : "&#9662;"}`; if (c.dataset.h !== h) { c.dataset.h = h; c.innerHTML = h; }
+        want.push(c);
+      }
+      let d = tabEls.get(t.id); if (!d) tabEls.set(t.id, d = makeTab(t.id, !first));
       if (g && collapsedG.has(g) && !t.active) return;
-      const aud = t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>`
-        : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : "";
-      out += `<div class="tab ${t.active ? "active" : ""} ${t.hibernated ? "sleep" : ""} ${t.private ? "priv" : ""} ${t.pinned ? "pinned" : ""} ${S.split === t.id ? "split" : ""} ${selTabs.has(t.id) ? "sel" : ""} ${age < 220 ? "in" : ""}" ${age < 220 ? `style="animation-delay:-${age}ms"` : ""} data-id="${t.id}" data-g="${g || ""}" aria-label="${esc(t.title || "Tab")}">` +
-        `${t.private ? "&#128374; " : t.hibernated ? "&#128164; " : favicon(t.url)}<span class="tt">${esc(t.title)}</span>${t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : ""}${aud}<span class="x" data-x="${t.id}" title="Close tab">&#10005;</span></div>`;
+      const cls = ["tab", t.active && "active", t.hibernated && "sleep", t.private && "priv", t.pinned && "pinned", S.split === t.id && "split", selTabs.has(t.id) && "sel", d.dataset.in && "in"].filter(Boolean).join(" ");
+      // A tab that is being dragged has marks of its own.
+      const marks = ["dropL", "dropR", "drag", "dragging"].filter(k => d.classList.contains(k)); const all = cls + (marks.length ? " " + marks.join(" ") : "");
+      if (d.className !== all) d.className = all;
+      attr(d, "data-g", String(g || "")); attr(d, "aria-label", t.title || "Tab");
+      part(d, ".tic", t.private ? "&#128374;" : t.loading && se0().tab_spinner !== false ? `<i class="spin"></i>` : favicon(t.url));
+      const tt = d.querySelector(".tt"); if (tt.textContent !== (t.title || "")) tt.textContent = t.title || "";
+      part(d, ".tex", (t.hibernated ? `<span class="zz" title="Sleeping">&#128164;</span>` : "") + (t.keep ? `<span class="kp" title="This site never sleeps">&#128276;</span>` : "") +
+        (t.muted ? `<span class="aud" data-mute="${t.id}" title="Muted. Click to unmute">&#128263;</span>` : t.audible ? `<span class="aud" data-mute="${t.id}" title="Playing sound. Click to mute">&#128266;</span>` : ""));
+      want.push(d);
     });
-    el.innerHTML = out + `<button id="plus" title="New tab">+</button>`;
-    el.querySelectorAll(".gchip").forEach(c => c.oncontextmenu = (e) => { e.preventDefault(); const t = S.tabs.find(t => t.group === +c.dataset.gc); if (t) { tabMenuId = t.id; openCtx("tabmenu", { t: t.id }); } });
-    el.querySelectorAll(".gchip").forEach(c => c.onclick = () => { const g = +c.dataset.gc; collapsedG.has(g) ? collapsedG.delete(g) : collapsedG.add(g); renderTabs(); });
-    el.querySelectorAll(".tab").forEach(d => {
-      d.onpointerdown = (e) => startDrag(e, d, {
-        axis: "x",
-        at: (x, y) => {
-          const t = under(x, y), o = t && t.closest("#tabs .tab");
-          if (o && o !== d) { const l = half(o, x, y, false); return { el: o, cls: l ? "dropL" : "dropR", before: l ? +o.dataset.id : (o.nextElementSibling && o.nextElementSibling.classList.contains("tab") ? +o.nextElementSibling.dataset.id : 0) }; }
-          if (t && t.id === "tabs") return { el: null, before: 0 };
-          return null;
-        },
-        drop: (t) => post({ cmd: "tab_move", id: +d.dataset.id, before: t.before }),
-        away: (gone) => { const ids = dragIds(+d.dataset.id), i = d.querySelector("img.fav"); post(gone ? { cmd: "tab_drag", title: (d.querySelector(".tt") || d).textContent, icon: i && i.style.display !== "none" ? i.src : "", n: ids.length } : { cmd: "tab_drag_end" }); },
-        follow: () => post({ cmd: "tab_drag_move" }),
-        out: () => { post({ cmd: "tab_out", ids: dragIds(+d.dataset.id) }); selTabs.clear(); }
-      });
-      d.onmouseenter = () => showTabTip(d);
-      d.onmouseleave = hideTabTip; d.onpointerdown = ((prev) => (e) => { hideTabTip(); prev(e); })(d.onpointerdown || (() => {}));
-      d.onclick = (e) => {
-        if (e.target.dataset.x) post({ cmd: "close_tab", id: +e.target.dataset.x });
-        else if (e.target.dataset.mute) post({ cmd: "tab_mute", id: +e.target.dataset.mute });
-        else if (e.ctrlKey || e.metaKey) {
-          // Pick several tabs, to move them together. The one on screen is always part of it.
-          const id = +d.dataset.id, a = S.tabs.find(t => t.active);
-          if (!selTabs.size && a) selTabs.add(a.id);
-          selTabs.has(id) && !(a && a.id === id) ? selTabs.delete(id) : selTabs.add(id);
-          if (selTabs.size < 2) selTabs.clear();
-          el.querySelectorAll(".tab").forEach(x => x.classList.toggle("sel", selTabs.has(+x.dataset.id)));
-        } else { selTabs.clear(); el.querySelectorAll(".sel").forEach(x => x.classList.remove("sel")); post({ cmd: "activate", id: +d.dataset.id }); }
-      };
-      // Middle-click closes a tab; right-click opens the tab menu.
-      d.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); post({ cmd: "close_tab", id: +d.dataset.id }); } };
-      d.oncontextmenu = (e) => {
-        e.preventDefault(); tabMenuId = +d.dataset.id;
-        openCtx("tabmenu", { t: tabMenuId });
-      };
-    });
-    $("#plus").onclick = () => post({ cmd: "shortcut", k: "newtab" });
-    const act = el.querySelector(".tab.active");
-    if (act && act.scrollIntoView) act.scrollIntoView({ inline: "nearest", block: "nearest" });
+    let plus = $("#plus");
+    if (!plus) { plus = document.createElement("button"); plus.id = "plus"; plus.title = "New tab"; plus.textContent = "+"; plus.onclick = () => post({ cmd: "shortcut", k: "newtab" }); }
+    want.push(plus);
+    for (const id of [...tabEls.keys()]) if (!S.tabs.some(t => t.id === id)) { tabEls.get(id).remove(); tabEls.delete(id); }
+    const keep = new Set(want); [...el.children].forEach(c => { if (!keep.has(c)) c.remove(); });
+    want.forEach((c, i) => { if (el.children[i] !== c) el.insertBefore(c, el.children[i] || null); });
+    // Only when another tab comes in front: else the bar would jump back while you look through it.
+    const act = S.tabs.find(t => t.active), d = act && tabEls.get(act.id);
+    if (d && shownTab !== act.id) { shownTab = act.id; if (d.scrollIntoView) d.scrollIntoView({ inline: "nearest", block: "nearest" }); }
   }
 
+  // Drawing the same thing again makes the bar flicker.
+  const same = (e, html) => { if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = html; } };
   function renderUrl() {
     const a = S.tabs.find(t => t.active);
     $("#back").disabled = !a || !a.can_back;
     $("#fwd").disabled = !a || !a.can_forward;
     const marked = !!(a && a.url && (S.bookmarks || []).some(b => b.url === a.url));
     $("#star").classList.toggle("on", marked);
-    $("#star").innerHTML = marked ? "&#9733;" : "&#9734;";
+    same($("#star"), marked ? "&#9733;" : "&#9734;");
     const lk = $("#lock");
-    if (a && a.private) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128374;"; lk.title = "Private tab: no history, no saved passwords, cookies are discarded when it closes"; }
-    else if (a && a.bad) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: the certificate of this site is not good. Click to see more."; }
-    else if (a && /^https:/.test(a.url)) { lk.style.display = "block"; lk.className = ""; lk.innerHTML = "&#128274;"; lk.title = "Connection is encrypted (HTTPS). Click for privacy settings."; }
-    else if (a && /^http:/.test(a.url)) { lk.style.display = "block"; lk.className = "warn2"; lk.innerHTML = "&#9888;"; lk.title = "Not secure: this page uses plain HTTP. Click for privacy settings."; }
+    if (a && a.private) { lk.style.display = "block"; lk.className = ""; same(lk, "&#128374;"); lk.title = "Private tab: no history, no saved passwords, cookies are discarded when it closes"; }
+    else if (a && a.bad) { lk.style.display = "block"; lk.className = "warn2"; same(lk, "&#9888;"); lk.title = "Not secure: the certificate of this site is not good. Click to see more."; }
+    else if (a && /^https:/.test(a.url)) { lk.style.display = "block"; lk.className = ""; same(lk, "&#128274;"); lk.title = "Connection is encrypted (HTTPS). Click for privacy settings."; }
+    else if (a && /^http:/.test(a.url)) { lk.style.display = "block"; lk.className = "warn2"; same(lk, "&#9888;"); lk.title = "Not secure: this page uses plain HTTP. Click for privacy settings."; }
     else lk.style.display = "none";
     if (urlFocused) return;
-    $("#url").value = a ? a.url : "";
+    if ($("#url").value !== (a ? a.url : "")) $("#url").value = a ? a.url : "";
   }
 
   function toggle(on, handler) { return `<div class="switch ${on ? "on" : ""}" data-sw="${handler}"></div>`; }
@@ -1162,7 +1189,7 @@
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
   const FLOATS = ["dlbox", "pwbox", "google", "music"]; // small boxes under the toolbar, can't be pinned
-  const BIG = ["whatsnew", "welcome"]; // cards in the middle of the window
+  const BIG = ["whatsnew", "welcome", "downloads"]; // cards in the middle of the window
   let tour = 0;
 
   function historyItems() {
@@ -1188,17 +1215,59 @@
   const icon = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz)$/.test(e) ? "&#128230;" : /^(exe|msi|msix|bat)$/.test(e) ? "&#9881;" : /^(png|jpe?g|gif|webp|bmp|svg)$/.test(e) ? "&#128444;" : /^(mp4|mkv|mov|avi|webm)$/.test(e) ? "&#127910;" : /^(mp3|wav|flac|ogg|m4a)$/.test(e) ? "&#127925;" : /^(pdf|docx?|xlsx?|pptx?|txt|md)$/.test(e) ? "&#128196;" : "&#128190;"; };
   // How far it is: in words and as a bar.
   function dlState(d) {
-    if (d.done) return { st: d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? [d.size ? fmtB(d.size) : "", "Done"].filter(Boolean).join(" · ") : d.cancelled ? "Cancelled" : "Failed", bar: "" };
-    if (d.cancelled) return { st: "Cancelling...", bar: "" };
+    if (d.done) return { st: d.gone ? `<span title="Deleted, moved or renamed">Deleted</span>` : d.ok ? (d.size ? fmtB(d.size) : "Done") : d.cancelled ? "Cancelled" : "Failed" };
+    if (d.cancelled) return { st: "Cancelling..." };
     const known = d.total > 0 && d.size > 0, pct = known ? Math.min(99, Math.round(d.size / d.total * 100)) : 0, amount = known ? `${fmtB(d.size)} of ${fmtB(d.total)} (${pct}%)` : fmtB(d.size);
     const eta = known && d.speed > 0 ? fmtT((d.total - d.size) / d.speed) + " left" : "";
-    return { st: d.paused ? "Paused · " + amount : d.size ? [amount, d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" · ") : "Starting...",
-      bar: known ? `<div class="bar"><i style="width:${pct}%"></i></div>` : d.paused ? "" : `<div class="bar ind"><i></i></div>` };
+    const few = known && !d.paused ? [pct + "%", d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" \u00b7 ") : ""; // for the small box
+    return { few, st: d.paused ? "Paused \u00b7 " + amount : d.size ? [amount, d.speed > 0 ? fmtB(d.speed) + "/s" : "", eta].filter(Boolean).join(" \u00b7 ") : "Starting...", pct: known ? pct : null };
   }
+  const DIC = { pause: "M5.5 3.5v9M10.5 3.5v9", play: "M5 3.2l7.5 4.8L5 12.8z", x: "M4 4l8 8M12 4l-8 8", folder: "M2 4.2h4l1.4 1.6H14v7H2z", again: "M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3", more: "M8 3.6v.01M8 8v.01M8 12.4v.01",
+    zip: "M3 2h10v12H3zM8 2v2M8 6v1.5M8 9v3", pic: "M2.5 3h11v10h-11zM2.5 11l3-3.5 2.5 2.5 2-2 3.5 3.5M10.5 6v.01", film: "M2 3.5h12v9H2zM6.5 6l3.5 2-3.5 2z", song: "M6 12V4l7-1.5v8M6 12a1.8 1.8 0 1 1-3.6 0A1.8 1.8 0 0 1 6 12zM13 10.5a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z", doc: "M4 1.8h5.5L12.5 5v9.2H4zM9.3 2v3.2h3M6 8h4.5M6 10.5h4.5", app: "M2.5 3h11v10h-11zM2.5 5.8h11M4.5 4.4v.01", any: "M4 1.8h5.5L12.5 5v9.200H4zM9.300 2v3.200h3" };
+  const dic = (n) => `<svg viewBox="0 0 16 16"><path d="${DIC[n]}"/></svg>`;
+  const KINDS = [["", "All"], ["pic", "Pictures"], ["film", "Videos"], ["song", "Music"], ["doc", "Documents"], ["app", "Programs"], ["zip", "Archives"]];
+  const kindOf = (n) => { const e = (n.split(".").pop() || "").toLowerCase(); return /^(zip|rar|7z|tar|gz|iso)$/.test(e) ? "zip" : /^(exe|msi|msix|bat|cmd|jar|apk|deb|appimage)$/.test(e) ? "app" : /^(png|jpe?g|gif|webp|bmp|svg|avif)$/.test(e) ? "pic" : /^(mp4|mkv|mov|avi|webm|m4v)$/.test(e) ? "film" : /^(mp3|wav|flac|ogg|m4a|opus)$/.test(e) ? "song" : /^(pdf|docx?|xlsx?|pptx?|txt|md|csv|epub|odt|rtf)$/.test(e) ? "doc" : ""; };
+  let dlQ = "", dlKind = ""; const dlPic = new Map(), dlPicAsked = new Set();
+  const dib = (attr, id, ic, title) => `<button class="dib" ${attr}="${id}" title="${title}" aria-label="${title}">${dic(ic)}</button>`;
+  // One download, the same in the small box and on the page. What moves (amount, speed, bar) is filled in by dlLive.
+  function dlRow(d, big) {
+    const go = dlClick(d), run = !d.done && !d.cancelled, k = kindOf(d.name), pic = d.done && d.ok && !d.gone && dlPic.get(d.id);
+    const acts = (d.pause ? dib("data-dlpause", d.id, d.paused ? "play" : "pause", d.paused ? "Resume" : "Pause") : "") + (run ? dib("data-dlcancel", d.id, "x", "Cancel") : "") +
+      (go ? dib("data-show", d.id, "folder", "Show in its folder") : d.done && d.retry && (!d.ok || d.gone) ? dib("data-retry", d.id, "again", "Download again") : "") + (big && d.done ? dib("data-dlrm", d.id, "x", "Remove from the list") : "");
+    return `<div class="dr ${big ? "dlc" : "dlb"} ${go ? "go" : ""} ${run ? "run" : d.gone ? "gone" : d.done && !d.ok && !d.cancelled ? "bad" : ""} ${d.paused ? "paused" : ""}" data-dl="${d.id}" ${go}><div class="ic">${pic ? `<img class="${k === "pic" ? "" : "app"}" src="${esc(pic)}" alt="">` : dic(k || "any")}</div><div class="bd"><div class="nm">${esc(d.name)}</div><div class="st"></div>${d.done ? "" : `<div class="bar off"><i></i></div>`}` +
+      `${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="same">You already have ${esc(d.same)} <button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
+  }
+  function dlLive(el) {
+    const by = new Map((S.downloads || []).map(d => [d.id, d])), need = [];
+    el.querySelectorAll("[data-dl]").forEach(e => {
+      const d = by.get(+e.dataset.dl); if (!d) return; const s = dlState(d), bar = e.querySelector(".bar");
+      same(e.querySelector(".st"), [e.classList.contains("dlb") && s.few || s.st, d.done && d.from ? esc(d.from) : "", !d.done && d.after ? "opens when done" : ""].filter(Boolean).join(" \u00b7 "));
+      if (bar) { const c = "bar" + (s.pct == null ? d.paused || d.cancelled ? " off" : " ind" : ""), w = s.pct == null ? "" : s.pct + "%"; if (bar.className !== c) bar.className = c; if (bar.firstChild.style.width !== w) bar.firstChild.style.width = w; }
+      if (d.done && d.ok && !d.gone && !dlPicAsked.has(d.id) && need.length < 40) { dlPicAsked.add(d.id); need.push(d.id); }
+    });
+    if (need.length) post({ cmd: "dl_pics", ids: need });
+  }
+  // Small pictures of pictures, and the icons of programs.
+  function gotDlPics(list) {
+    const done = () => { lastHtml = ""; if (panel === "dlbox" || panel === "downloads") renderPanel(); };
+    for (const [id, src] of Object.entries(list)) {
+      if (src.length < 40000) { dlPic.set(+id, src); continue; }
+      const im = new Image(); im.onload = () => { const c = document.createElement("canvas"), k = Math.min(1, 72 / Math.min(im.width, im.height)); c.width = im.width * k; c.height = im.height * k; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); dlPic.set(+id, c.toDataURL("image/png")); done(); }; im.src = src;
+    }
+    done();
+  }
+  const dayOf = (at) => { if (!at) return "Earlier"; const d = new Date(at * 1000), n = new Date(), days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) }); };
+  // The right-click menu of a download.
+  function dlMenu(id, x, y) {
+    const d = (S.downloads || []).find(d => d.id === id); if (!d) return; const c = (cmd, o) => () => post({ cmd, id, ...o }), there = d.done && d.ok && !d.gone, run = !d.done && !d.cancelled;
+    ctxOpen([...(there && !d.risky ? [{ l: "Open", i: "win", run: c("open_download") }] : []), ...(there ? [{ l: "Show in its folder", i: "page", run: c("show_download") }] : []),
+      ...(d.pause ? [{ l: d.paused ? "Resume" : "Pause", i: "clock", run: c("dl_pause", { on: !d.paused }) }] : []), ...(run && !d.risky ? [{ l: "Open when it's done", sw: !!d.after, run: c("dl_after", { on: !d.after }) }] : []), ...(run ? [{ l: "Cancel", i: "exit", run: c("dl_cancel") }] : []),
+      { sep: 1 }, ...(d.retry ? [{ l: "Copy download link", i: "copy", run: c("dl_link") }] : []), ...(d.done && d.retry ? [{ l: "Download again", i: "down", run: c("dl_retry") }] : []),
+      ...(d.done ? [{ l: "Remove from the list", i: "lines", run: c("dl_remove") }] : []), ...(there ? [{ l: S.platform === "windows" ? "Move file to the Recycle Bin" : "Move file to the trash", i: "brush", run: c("dl_trash") }] : [])], x, y);
+  }
+
   // A click opens the file. Programs only show their folder, so a stray click can't run one.
   const dlClick = (d) => d.done && d.ok && !d.gone ? (d.risky ? `data-show="${d.id}" title="Show in its folder"` : `data-open="${d.id}" title="Open"`) : "";
-  const dlRun = (d) => (d.pause ? `<button class="act${d.paused ? " primary" : ""}" data-dlpause="${d.id}">${d.paused ? "Resume" : "Pause"}</button>` : "") +
-    (!d.done && !d.cancelled ? `<button class="act" data-dlcancel="${d.id}" title="Stop this download and delete the partial file">Cancel</button>` : "");
 
   function renderPanel() {
     const el = $("#panel");
@@ -1208,7 +1277,7 @@
     if (!panel) { lastHtml = ""; return; }
     const st = S.stats || {}, se = S.settings || {};
     // Don't rebuild a panel while a <select> is open or the user is interacting.
-    if (document.activeElement && el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "INPUT")) return;
+    if (document.activeElement && el.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "INPUT" && document.activeElement.id !== "dlq")) return; // (the search of the downloads gets its cursor back)
 
     const ramMax = Math.max(se.ram_limit_mb || 0, 1);
     const ramPct = se.ram_limit_mb ? Math.min(100, (st.mem_mb / ramMax) * 100)
@@ -1595,25 +1664,16 @@
     } else if (panel === "music") {
       html = musicHtml();
     } else if (panel === "dlbox") {
-      html = `<h2>Recent downloads <span id="xp">&#10005;</span></h2><div>` + ((S.downloads || []).slice(0, 5).map(d => {
-        const { st, bar } = dlState(d), go = dlClick(d);
-        return `<div class="dlb ${go ? "go" : ""} ${d.gone ? "gone" : ""}" ${go}><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm">${esc(d.name)}</div><div class="st">${st}</div>${bar}</div><div class="acts">${dlRun(d)}${go && !d.risky ? `<button class="act" data-show="${d.id}" title="Show in its folder">Folder</button>` : d.done && d.retry && (!d.ok || d.gone) ? `<button class="act" data-retry="${d.id}">Again</button>` : ""}</div></div>`;
-      }).join("") || `<p class="dim" style="padding:4px 14px 14px">No downloads yet.</p>`) + `</div><div class="dlall" id="dlall"><span>Full download history</span><span>&#8599;</span></div>`;
+      html = `<h2>Recent downloads <span id="xp">&#10005;</span></h2><div>` + ((S.downloads || []).slice(0, 5).map(d => dlRow(d)).join("") || `<p class="dim" style="padding:4px 14px 14px">No downloads yet.</p>`) + `</div><div class="dlall" id="dlall"><span>All downloads</span><span>&#8599;</span></div>`;
     } else if (panel === "downloads") {
-      const dl = S.downloads || [];
-      const card = (d) => {
-        const { st, bar } = dlState(d);
-        const acts = (d.gone ? (d.retry ? `<button class="act" data-retry="${d.id}">Download again</button>` : "") : d.done && d.ok ? (d.risky ? "" : `<button class="act" data-open="${d.id}">Open</button>`) + `<button class="act" data-show="${d.id}">Folder</button>` : d.done && d.retry ? `<button class="act" data-retry="${d.id}">Retry</button>` : "") +
-          dlRun(d) +
-          (d.done ? `<button class="act" data-dlrm="${d.id}" title="Remove from the list">&#10005;</button>` : "");
-        return `<div class="dlc ${!d.done ? "run" : d.gone ? "gone" : d.ok ? "" : d.cancelled ? "" : "bad"}"><div class="ic">${icon(d.name)}</div><div class="bd"><div class="nm" ${dlClick(d) || `title="${esc(d.name)}"`}>${esc(d.name)}</div><div class="st">${st}</div>${bar}${d.same && !d.gone && !(d.done && !d.ok) ? `<div class="st">You already have ${esc(d.same)}</div><div class="acts" style="justify-content:flex-start;margin-top:4px"><button class="act primary" data-same="${d.id}">Replace</button><button class="act" data-both="${d.id}">Keep both</button></div>` : ""}</div><div class="acts">${acts}</div></div>`;
-      };
-      const run = dl.filter(d => !d.done), fin = dl.filter(d => d.done);
-      html = `<h2>Downloads <span id="xp">&#10005;</span></h2>` + (dl.length
-        ? `<div class="row"><small class="dim">Saved to ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}</small>${fin.length ? `<button class="act" id="dclear">Clear finished</button>` : ""}</div>` +
-          (run.length ? `<div class="dlgrp">In progress</div>` + run.map(card).join("") : "") +
-          (fin.length ? `<div class="dlgrp">Finished</div>` + fin.map(card).join("") : "")
-        : `<p class="dim">No downloads yet.</p>`);
+      const all = S.downloads || [], q = dlQ.trim().toLowerCase(), dl = all.filter(d => (!dlKind || kindOf(d.name) === dlKind) && (!q || (d.name + " " + (d.from || "")).toLowerCase().includes(q)));
+      const run = dl.filter(d => !d.done), days = []; dl.filter(d => d.done).forEach(d => { const n = dayOf(d.at), l = days[days.length - 1]; if (l && l[0] === n) l[1].push(d); else days.push([n, [d]]); });
+      const set = (n, l) => `<div class="dlday">${esc(n)}</div><div class="dlset">${l.map(d => dlRow(d, true)).join("")}</div>`;
+      html = `<div class="dlpage"><h2>Downloads <span id="xp">&#10005;</span></h2>
+        <div class="dltop"><input class="txt" id="dlq" placeholder="Search downloads"><button class="act" id="dlopen">Open folder</button>${all.some(d => d.done) ? `<button class="act" id="dclear">Clear list</button>` : ""}</div>
+        <div class="dlkind">${KINDS.filter(([k]) => !k || all.some(d => kindOf(d.name) === k)).map(([k, l]) => `<button data-dlk="${k}" class="${dlKind === k ? "on" : ""}">${l}</button>`).join("")}</div>` +
+        (run.length ? set("In progress", run) : "") + days.map(([n, l]) => set(n, l)).join("") + (dl.length ? "" : `<p class="dim">${all.length ? "Nothing found." : "No downloads yet."}</p>`) +
+        `<p class="dim" style="margin-top:14px">Saved in ${esc((se.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "your Downloads folder")}. Drag a file out to put it somewhere else. Clearing the list keeps the files.</p></div>`;
     } else {
       const sw = (l, i, on, attr) => `<div class="srow"><span>${lineIcon(i)}${l}</span><div class="switch ${on ? "on" : ""}" ${attr}></div></div>`;
       const quick = { Browsing: sw("Reopen last tabs", "clock", se.restore_tabs, `data-bool="restore_tabs"`), Safety: sw("Block ads and trackers", "shield", se.adblock, `data-bool="adblock"`) };
@@ -1635,6 +1695,8 @@
           <small class="dim">Pictures are shrunk and saved only on this computer. Takes effect when you open a new start page.</small></div>
         <div class="card"><h3>Browsing</h3>
           <div class="row"><span>Ctrl+Tab goes to recent tabs</span>${toggle(se.mru_tabs !== false, "mru_tabs")}</div>
+          <div class="row"><span>Closing a tab goes back to the last one</span>${toggle(se.close_to_last !== false, "close_to_last")}</div>
+          <div class="row"><span>Turning circle while a page loads</span>${toggle(se.tab_spinner !== false, "tab_spinner")}</div>
           <small class="dim">On: Ctrl+Tab jumps to the tab you used before (press again to go further back). Off: it moves left to right. Ctrl+PageDown and Ctrl+PageUp always move left to right.</small>
           <div class="row"><span>Learn my habits (Bumpy Notes)</span>${toggle(!!se.habits, "habits")}</div>
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Bumpy Notes.</small>
@@ -1642,6 +1704,7 @@
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
           <div class="row"><span>Save downloads in</span><button class="act" id="dldir">Choose folder...</button></div>
           <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
+          <div class="row"><span>Show the small box when a download starts</span>${toggle(se.dl_popup !== false, "dl_popup")}</div>
           <div class="row"><span>Ask where to save each file</span><div class="switch ${se.download_ask === true ? "on" : ""}" data-bool="download_ask"></div></div>
           <div class="row"><span>Download has the same file name</span><select id="samename">${[["ask", "Ask me"], ["replace", "Always replace"], ["keep", "Always keep both"]].map(([v, l]) => opt(v, se.same_name || "ask", l)).join("")}</select></div>
           <small class="dim keep">The old file is only replaced once the new one is complete. With "Always replace", any website can overwrite a file in Downloads by using its name.</small></div>
@@ -1784,9 +1847,10 @@
           <div class="row"><small>Back / forward</small><small>Alt+Left / Right</small></div></div>`;
     }
 
-    if (html === lastHtml) return;
-    lastHtml = html;
-    el.innerHTML = html; el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("setp", TIDY.includes(panel)); el.classList.toggle("dlbox", FLOATS.includes(panel));
+    const dls = panel === "downloads" || panel === "dlbox";
+    if (html === lastHtml) { if (dls) dlLive(el); return; }
+    lastHtml = html; const down = panel === "downloads" ? el.scrollTop : 0, typing = dls && document.activeElement && document.activeElement.id === "dlq";
+    el.innerHTML = html; if (dls) { dlLive(el); el.scrollTop = down; } el.classList.toggle("bigp", BIG.includes(panel)); el.classList.toggle("setp", TIDY.includes(panel)); el.classList.toggle("dlbox", FLOATS.includes(panel));
     if (OV && FLOATS.includes(panel)) post({ cmd: "box_h", h: Math.ceil([...el.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0)) + 4 });
     // Pin button: pinned panels dock (the page shrinks) and stay open; unpinned ones float and close when you click elsewhere.
     { const x = el.querySelector("#xp"), pp = (S.settings || {}).panel_pinned === true;
@@ -1816,6 +1880,21 @@
     el.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = () => post({ cmd: "unfollow", id: +b.dataset.unfollow }));
     el.querySelectorAll("[data-alert]").forEach(b => b.onclick = () => post({ cmd: "alert_kind", k: b.dataset.alert, on: !b.classList.contains("on") }));
     el.querySelectorAll("[data-past]").forEach(b => b.onclick = () => post({ cmd: "alert_open", i: +b.dataset.past }));
+    if (q("#dlq")) {
+      const i = q("#dlq"); i.value = dlQ; if (typing) { i.focus(); i.setSelectionRange(dlQ.length, dlQ.length); }
+      i.oninput = () => { dlQ = i.value; renderPanel(); }; q("#dlopen").onclick = () => post({ cmd: "dl_open_dir" });
+      el.querySelectorAll("[data-dlk]").forEach(b => b.onclick = () => { dlKind = b.dataset.dlk; renderPanel(); });
+    }
+    el.querySelectorAll("[data-dl]").forEach(e => {
+      const id = +e.dataset.dl;
+      e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); OV ? post({ cmd: "dl_menu", id, x: ev.clientX, y: ev.clientY }) : dlMenu(id, ev.clientX, ev.clientY); };
+      // Drag a finished file out, to the desktop or into a chat.
+      e.onpointerdown = (ev) => {
+        const d = (S.downloads || []).find(d => d.id === id); if (ev.button !== 0 || !d || !d.done || !d.ok || d.gone || ev.target.closest("button")) return;
+        const move = (m) => { if (Math.abs(m.clientX - ev.clientX) + Math.abs(m.clientY - ev.clientY) < 8) return; stop(); suppressClick = true; setTimeout(() => { suppressClick = false; }, 1500); post({ cmd: "dl_drag", id }); }, stop = () => { document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", stop, true); };
+        document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", stop, true);
+      };
+    });
     if (q("#dlall")) q("#dlall").onclick = () => togglePanel("downloads");
     if (q("#pastclear")) q("#pastclear").onclick = () => post({ cmd: "alerts_clear" });
     if (q("#alerthrs")) q("#alerthrs").onchange = (e) => post({ cmd: "set", alert_hours: +e.target.value });
@@ -1843,7 +1922,7 @@
     if (q("#tourshow")) q("#tourshow").onclick = () => { tour = 0; togglePanel("welcome"); };
     if (q("#whats")) q("#whats").onclick = () => togglePanel("whatsnew");
     if (q("#clean")) q("#clean").onclick = () => post({ cmd: "clean" });
-    el.querySelectorAll("[data-dlpause]").forEach(b => b.onclick = () => post({ cmd: "dl_pause", id: +b.dataset.dlpause, on: b.textContent === "Pause" }));
+    el.querySelectorAll("[data-dlpause]").forEach(b => b.onclick = (e) => { e.stopPropagation(); post({ cmd: "dl_pause", id: +b.dataset.dlpause, on: b.title === "Pause" }); });
     el.querySelectorAll("[data-dlcancel]").forEach(b => b.onclick = () => post({ cmd: "dl_cancel", id: +b.dataset.dlcancel }));
     el.querySelectorAll("[data-same]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.same, replace: true }));
     el.querySelectorAll("[data-both]").forEach(b => b.onclick = () => post({ cmd: "dl_same", id: +b.dataset.both, replace: false }));
@@ -2548,7 +2627,7 @@
 
   const bmIcon = (b) => { const f = favicon(b.url), l = esc((b.title || hostOf(b.url) || "?").trim().charAt(0).toUpperCase());
     return f ? f.replace(/onerror="[^"]*"/, `data-l="${l}" onerror="const i=document.createElement('i');i.className='fl';i.textContent=this.dataset.l;this.replaceWith(i)"`) : `<i class="fl">${l}</i>`; };
-  const favUrl = (url) => { try { return new URL(url).origin + "/favicon.ico"; } catch (e) { return ""; } };
+  const favUrl = iconSrc;
   const bmItem = (b) => { const u = favUrl(b.url);
     return { l: b.title || b.url, u, t: b.url, run: (how) => how === "edit" ? openBmMenu({ type: "bm", url: b.url }) : post(how === "tab" ? { cmd: "new_tab", url: b.url } : { cmd: "navigate", text: b.url }) }; };
   // The list under a folder (or under the >> button), drawn over the page like the Menu.
@@ -2611,19 +2690,21 @@
   if (window.matchMedia) { try { window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyAppearance); } catch (e) {} }
   $("#zoombadge").onclick = () => post({ cmd: "shortcut", k: "zoom_reset" });
 
-  let dlSeen = 0;
+  let dlSeen = null;
   const se0 = () => S.settings || {};
   function render() {
     applyAppearance();
     { const a = S.tabs.find(t => t.active), zb = $("#zoombadge"), z = a ? Math.round((a.zoom || 1) * 100) : 100;
-      zb.style.display = z !== 100 ? "inline-block" : "none"; zb.textContent = z + "%";
+      zb.style.display = z !== 100 ? "inline-block" : "none"; same(zb, z + "%");
       { const k = $("#pwbtn"), ask = !!S.pending; k.style.display = ask || se0().pw_button !== false ? "" : "none"; k.style.color = ask ? "var(--accent)" : ""; k.title = ask ? "Save this password?" : "Passwords"; k.dataset.panel = ask ? "pwbox" : "passwords"; } $("#gbtn").style.display = se0().google_button === false ? "none" : "";
       if (OV && panel === "pwbox" && !S.pending) post({ cmd: "panel", open: false }); // saved, or not wanted
       const db = $("#dlbtn"), dl = S.downloads || [], run = dl.filter(d => !d.done && !d.cancelled), sum = (k) => run.reduce((n, d) => n + (d[k] || 0), 0), known = run.length > 0 && run.every(d => d.total > 0);
-      if (panel === "dlbox") dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id));
+      if (dlSeen === null) dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id)); // from last time
+      if (panel === "downloads" || panel === "dlbox") dlSeen = Math.max(0, ...dl.filter(d => d.done).map(d => d.id));
       db.style.display = dl.length || se0().toolbar_icons ? "" : "none";
       db.classList.toggle("busy", run.some(d => !d.paused) && !known); db.classList.toggle("fresh", run.length > 0 || dl.some(d => d.done && d.id > dlSeen));
       db.querySelector(".dlr").style.strokeDasharray = known ? Math.round(sum("size") / sum("total") * 81.7) + " 100" : "0 100";
+      const pct = known ? Math.min(99, Math.round(sum("size") / sum("total") * 100)) : 0; db.classList.toggle("pct", known); db.classList.toggle("ok", !run.length && dl.some(d => d.done && d.ok && d.id > dlSeen)); same(db.querySelector("text"), known ? pct + "%" : "");
       db.title = run.length ? run.length + " download" + (run.length > 1 ? "s" : "") + " in progress" : "Downloads"; }
     document.body.dataset.theme = (S.settings && S.settings.theme) || "crimson";
     document.body.classList.toggle("noicons", !(S.settings && S.settings.toolbar_icons));
@@ -2632,7 +2713,7 @@
     const sh = $("#shield"), on = !!(S.settings && S.settings.adblock);
     sh.style.display = flag("show_shield") ? "" : "none";
     sh.classList.toggle("off", !on);
-    sh.innerHTML = on ? `&#128737; ${fmtN(S.blocked)}` : `&#128737; off`;
+    same(sh, on ? `&#128737; ${fmtN(S.blocked)}` : `&#128737; off`);
     sh.title = on
       ? `Ad blocker is ON. It has blocked ${fmtN(S.blocked)} ad and tracker requests since Bumpyerion started (all tabs added together). Click for details and the on/off switch.`
       : "Ad blocker is OFF. Click to turn it on.";
@@ -2686,7 +2767,7 @@
       im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth || 512; c.height = im.naturalHeight || 512; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); post({ cmd: "pic_png", d: c.toDataURL("image/png") }); } catch (e) { no(); } };
       im.src = d;
     },
-    sugPick, gotWeb, thumb: gotThumb, music: gotMusic,
+    dlMenu, dlPics: gotDlPics, sugPick, gotWeb, icons: gotIcons, thumb: gotThumb, music: gotMusic,
     ctxMenu, navMenu,
     menuSub: (i, y) => { const it = i >= 0 && menu.open && (menu.items || [])[i]; if (it && it.sub) openSub(it.sub, y); },
     subPick: (i, how) => {
@@ -2731,6 +2812,7 @@
   }
   post({ cmd: "tz", min: -new Date().getTimezoneOffset() });
   setInterval(() => post({ cmd: "tz", min: -new Date().getTimezoneOffset() }), 3600000);
+  post({ cmd: "icons" });
   post({ cmd: "ready" });
 </script>
 </body>

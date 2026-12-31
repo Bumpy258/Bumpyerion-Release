@@ -1,7 +1,7 @@
 # Runs the real Bumpyerion: Back and Forward must work across two different sites, and a download must
 # land in the chosen folder under its own name. For the build machines on GitHub.
 $ErrorActionPreference = "Stop"
-$cfg = "$env:APPDATA\ferrox"; $exe = "target\release\ferrox.exe"
+$cfg = "$env:APPDATA\ferrox"; $exe = "target\release\bumpyerion.exe"
 $dl = "$env:USERPROFILE\Downloads"; $dir = "$env:RUNNER_TEMP\My games"
 New-Item -ItemType Directory -Force $cfg, $dl, $dir | Out-Null
 Remove-Item "$cfg\session.json" -ErrorAction SilentlyContinue

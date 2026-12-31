@@ -1,7 +1,7 @@
 # Runs the real Bumpyerion: drag a tab out into its own window and back again with the mouse. The page
 # must keep running the whole time (it is loaded exactly once). For the build machines on GitHub.
 $ErrorActionPreference = "Stop"
-$cfg = "$env:APPDATA\ferrox"; $exe = "target\release\ferrox.exe"
+$cfg = "$env:APPDATA\ferrox"; $exe = "target\release\bumpyerion.exe"
 New-Item -ItemType Directory -Force $cfg | Out-Null
 Remove-Item "$cfg\session.json" -ErrorAction SilentlyContinue
 Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","adblock":false,"free_alerts":[]}'

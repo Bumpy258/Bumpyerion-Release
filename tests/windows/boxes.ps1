@@ -1,5 +1,5 @@
 # Runs the real app: boxes inside a page that are blocked or refused get a dark box with buttons, a normal one just works.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

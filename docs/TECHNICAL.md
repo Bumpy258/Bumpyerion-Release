@@ -514,3 +514,25 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - The check is `harper-core` (Apache 2.0). It loads when the first text is checked and takes about 150 MB. Style and capitals are left out: people chat in small letters.
 - Text goes in with a `beforeinput` event first (Discord's kind of box listens to that), then `execCommand`.
 - `tests/windows/words.ps1` types with real keys.
+
+## Tabs and page swaps (v0.2.0.49)
+
+- `renderTabs` keeps one element per tab and only changes what is different. Before, every state update threw the whole bar away: icons loaded again, and a click between press and release was lost.
+- Windows: a page that was hidden, or is new, has no picture yet. `activate` puts it outside the window (`away_rect`, `coming`), the page tells when it has painted (`tell_drawn` -> `here`, waits for a paint entry), then `page_ready` moves it in front and hides the old one (`showing`, or `gone` when its tab was closed). At most 0.2 seconds for a loaded page, 0.65 for one that loads.
+- `put` doesn't move a view that is already in its place, and `raise_under` leaves views alone that are in the right order.
+- Icons come from the engine (`FaviconChanged`), per origin in `icons.json`. They go with the history, and private tabs add none.
+- `tell_moved`: child views must be told when the window moves (`NotifyParentWindowPositionChanged`). wry only does that for views that fill a window.
+- `tests/windows/tab_films.ps1` films it all and counts lost clicks.
+
+## Downloads (v0.2.0.49)
+
+- `downloads.json` keeps the last 500 finished downloads, not from private tabs. It goes with the history.
+- `dlRow` draws a row for the small box and the page; `dlLive` fills in what moves, so the list isn't drawn again every second.
+- Small pictures: image files directly, else the icon Windows shows (`file_pics`). Programs are never started from the list.
+- Dragging out is a normal Windows file drag (`SHDoDragDrop`). Deleting goes to the Recycle Bin.
+
+## The program's name (v0.2.0.49)
+
+- The program is `bumpyerion.exe`. A tiny `ferrox.exe` (`old_name.rs`) stays and opens it: updaters of older versions start that name.
+- `WEBVIEW2_USER_DATA_FOLDER` points to the old `ferrox.exe.WebView2`, where the logins are.
+- The settings folder, registry keys, installer file and Linux program file keep the old name.

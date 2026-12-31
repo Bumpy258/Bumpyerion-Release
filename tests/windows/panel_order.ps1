@@ -1,6 +1,6 @@
 # Runs the real Bumpyerion: a side panel that stays loaded (brain button) must come back in front of a
 # page that was opened in the meantime, together with its header. For the build machines on GitHub.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

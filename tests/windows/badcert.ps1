@@ -1,6 +1,6 @@
 # Runs the real app: a site with an unknown certificate asks first, "Continue anyway" is remembered for that certificate
 # only, and a site without any secure connection can be tried the old way. And: a video and a page come back where they were.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

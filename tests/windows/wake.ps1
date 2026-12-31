@@ -1,5 +1,5 @@
 # Runs the real Bumpyerion: hidden pages save memory, but must keep running and come back fast.
-param([string]$exe = "target\release\ferrox.exe", [string]$name = "this version", [string]$a = "http://127.0.0.1:8098/live", [string]$b = "http://127.0.0.1:8098/chat3")
+param([string]$exe = "target\release\bumpyerion.exe", [string]$name = "this version", [string]$a = "http://127.0.0.1:8098/live", [string]$b = "http://127.0.0.1:8098/chat3")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"
 New-Item -ItemType Directory -Force $cfg | Out-Null

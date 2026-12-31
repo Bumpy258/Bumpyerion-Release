@@ -25,7 +25,7 @@ html,body{margin:0;height:100%;background:var(--bg3,#1c1c27);color:var(--fg,#e8e
     }
     (D.items || []).forEach(function (it, i) {
       var r = el('div', 'r' + (i === D.sel ? ' on' : ''), w), say = function (how) { return function (e) { if (e.button > 1) return; e.preventDefault(); e.stopPropagation(); window.ipc.postMessage(JSON.stringify({ i: i, v: V, how: e.button === 1 && !how ? 'tab' : how })); }; };
-      if (/^https?:\/\//.test(it.u || '')) { var im = el('img', '', r); im.onerror = function () { im.replaceWith(svg(it.i)); }; im.src = it.u; if (it.big) im.className = 'big'; } else r.appendChild(svg(it.i));
+      if (/^(https?:\/\/|data:image\/png;)/.test(it.u || '')) { var im = el('img', '', r); im.onerror = function () { im.replaceWith(svg(it.i)); }; im.src = it.u; if (it.big) im.className = 'big'; } else r.appendChild(svg(it.i));
       var t = el('span', 't', r); (it.p || []).forEach(function (p) { el(p[1] ? 'b' : 'span', '', t).textContent = p[0]; });
       el('span', 's', r).textContent = it.s || '';
       if (it.x) { var x = el('span', 'b', r); x.title = 'Remove'; x.appendChild(svg('x')); x.onmousedown = say('x'); }

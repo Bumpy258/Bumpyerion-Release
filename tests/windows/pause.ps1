@@ -1,5 +1,5 @@
 # Runs the real Bumpyerion: a download can be paused and goes on later, also when its tab was closed.
-param([string]$exe = "target\release\ferrox.exe")
+param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"; $dl = "$env:USERPROFILE\Downloads"
 New-Item -ItemType Directory -Force $cfg, $dl | Out-Null
