@@ -82,7 +82,8 @@ jobs:
       - name: Install over the last release, and back
         shell: pwsh
         run: |
-          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Ferrox-Setup.exe" -OutFile old.exe
+          # v0.2.0.48 is the last one that was called ferrox.exe.
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v0.2.0.48/Ferrox-Setup.exe" -OutFile old.exe
           $app = "$env:LOCALAPPDATA\Programs\Ferrox\ferrox.exe"
           function Install($f) { Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS' -Wait; (Get-FileHash $app).Hash }
           function Links { (Get-ChildItem ([Environment]::GetFolderPath("Desktop")), ([Environment]::GetFolderPath("Programs")) -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Ferrox|Bumpyerion" } | ForEach-Object Name) -join ", " }
@@ -110,6 +111,9 @@ jobs:
           $run | Stop-Process -Force; Start-Sleep 3
           $c = Install .\old.exe
           "old $a`nnew $b`nback $c"
+          # And over the newest release.
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/latest/download/Ferrox-Setup.exe" -OutFile last.exe
+          Install .\last.exe | Out-Null; Install .\installer\Ferrox-Setup.exe | Out-Null; $b = (Get-FileHash $new).Hash
           if ($b -ne (Get-FileHash target\release\bumpyerion.exe).Hash -or $a -ne $c) { throw "The installer did not replace the program" }
 
   linux:
