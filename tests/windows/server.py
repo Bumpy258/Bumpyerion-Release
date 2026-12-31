@@ -35,7 +35,7 @@ setTimeout(function(){{var h=function(q){{return getComputedStyle(document.query
             # One colour. "slow": the page takes a moment. "busy": its title never stops changing. Its icon is not at the usual place.
             c = key[6:12]
             if "slow" in key: time.sleep(.7)
-            b = ("<title>" + key[6:] + "</title><link rel=icon href=/my-icon.png><body style='margin:0;background:#" + c + "'>" + ("<script>n=0;setInterval(function(){document.title='busy '+n++},60)</script>" if "busy" in key else "")).encode()
+            b = ("<title>" + key[6:] + "</title><link rel=icon href=/my-icon.png><body style='margin:0;background:#" + c + "'>page" + ("<script>n=0;setInterval(function(){document.title='busy '+n++},60)</script>" if "busy" in key else "")).encode()
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
         elif key == "/type":
             # A text box that tells what is in it, and a button for "where does Tab go".

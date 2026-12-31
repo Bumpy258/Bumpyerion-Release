@@ -3315,7 +3315,7 @@ impl App {
             let busy = self.tabs.iter().any(|t| t.id == id && t.busy.is_some());
             let (ev, seq) = (self.events.clone(), self.page_seq);
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(if busy { 450 } else { 200 }));
+                std::thread::sleep(Duration::from_millis(if busy { 650 } else { 200 }));
                 let _ = ev.send_event(UserEvent::PageReady(seq));
             });
         } else {
@@ -3326,11 +3326,11 @@ impl App {
         self.push_state();
     }
 
-    /// Ask a page to say when it has drawn itself (two frames and a bit), and in which colour. The engine first makes an
-    /// empty page, that one doesn't count.
+    /// Ask a page to say when it has drawn itself (two frames and a bit, and its first paint), and in which colour. The engine
+    /// first makes an empty page, that one doesn't count.
     fn tell_drawn(&self, v: &WebView, n: u32, start: bool) {
         let tell = BACK_JS.replace("k:'KIND'", &format!("k:'here',n:{n}"));
-        let _ = v.evaluate_script(&format!("if({start}||location.href!=='about:blank')requestAnimationFrame(function(){{requestAnimationFrame(function(){{setTimeout(function(){{{tell}}},15)}})}})"));
+        let _ = v.evaluate_script(&format!("if({start}||location.href!=='about:blank')requestAnimationFrame(function(){{requestAnimationFrame(function(){{var i=0;(function w(){{if(++i<40&&!performance.getEntriesByType('paint').length)return setTimeout(w,16);setTimeout(function(){{{tell}}},15)}})()}})}})"));
     }
 
     /// The new page is drawn: it moves in front, and only then the old one goes.

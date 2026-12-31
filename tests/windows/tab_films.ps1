@@ -38,7 +38,7 @@ foreach ($n in 1..16) {
 "Lost clicks: $lost of 16"
 # Closing the tab in front shows the next one at once.
 Film "go to 5" $at[4] $false
-$r = [Swap]::Film($h, ($at[4] + 57), 18, 1500, 980, 700, [int[]](70, 130, 890, 550), [string[]](, "page")); "  close: $r"; if ($r -match "ODD") { $odd += "close" }; if ($r -notmatch "0:old [^\n]*new") { $dead += "close" }
+$r = [Swap]::Film($h, ($at[4] + 89), 18, 1500, 980, 700, [int[]](70, 130, 890, 550), [string[]](, "page")); "  close: $r"; if ($r -match "ODD") { $odd += "close" }; if ($r -notmatch "0:old [^\n]*new") { $dead += "close" }
 $hits = Invoke-RestMethod "$u/hits"; "Icon asked for: $([int]$hits.'/my-icon.png')"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
