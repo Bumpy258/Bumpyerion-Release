@@ -2,7 +2,7 @@
 param([string]$exe = "target\release\bumpyerion.exe")
 $ErrorActionPreference = "Stop"
 $cfg = "$env:APPDATA\ferrox"; $dl = "$env:USERPROFILE\Downloads"; $u = "http://127.0.0.1:8098"
-New-Item -ItemType Directory -Force $cfg, $dl, "C:\drop" | Out-Null; Remove-Item "$dl\page.zip" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $cfg, $dl, "C:\drop" | Out-Null; Remove-Item "$dl\a.zip" -ErrorAction SilentlyContinue
 Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","adblock":false,"free_alerts":[],"same_name":"replace"}'
 Set-Content "$cfg\session.json" "{`"tabs`":[{`"url`":`"$u/chat`",`"title`":`"chat`"}],`"active`":0,`"place`":{`"x`":0,`"y`":0,`"w`":620,`"h`":700,`"max`":false}}"
 . "$PSScriptRoot\window.ps1"
@@ -16,12 +16,12 @@ function Find($name) {
 }
 function Run { $script:p = Start-Process $exe -PassThru; Start-Sleep 15; $script:h = [W]::Windows($p.Id)[0] }
 $srv = Start-Process python -ArgumentList "tests\windows\server.py" -PassThru; Start-Sleep 3
-Run; Start-Process $exe -ArgumentList "$u/f/page.zip" -Wait; Start-Sleep 28
+Run; Start-Process $exe -ArgumentList "$u/f/a.zip" -Wait; Start-Sleep 28
 $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(15000)) { throw "Bumpyerion did not close" }
 $list = Get-Content "$cfg\downloads.json" -Raw | ConvertFrom-Json; "Saved: $($list | ConvertTo-Json -Compress)"
-Check ($list[-1].name -eq "page.zip" -and $list[-1].ok -and $list[-1].size -eq 600000 -and $list[-1].at -gt 1e9) "the download is remembered"
+Check ($list[-1].name -eq "a.zip" -and $list[-1].ok -and $list[-1].size -eq 600000 -and $list[-1].at -gt 1e9) "the download is remembered"
 Run; [W]::Click($h, 300, 300); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3; Shot "dlpage-1"
-$row = Find "page.zip"; "Row: $row"; Check ($null -ne $row -and $null -ne (Find "Today")) "the page shows it after a restart"
+$row = Find "a.zip"; "Row: $row"; Check ($null -ne $row -and $null -ne (Find "Today")) "the page shows it after a restart"
 if ($row) {
   Start-Process explorer "C:\drop"; Start-Sleep 6
   $w = Get-Process explorer | ForEach-Object { [W]::Windows($_.Id) } | Where-Object { $b = New-Object System.Text.StringBuilder 200; [System.Windows.Automation.AutomationElement]::FromHandle($_).Current.Name -match "drop" } | Select-Object -First 1
@@ -31,8 +31,8 @@ if ($row) {
     [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
     foreach ($i in 1..40) { [W]::MoveTo([int]($x + (880 - $x) * $i / 40), [int]($y + (420 - $y) * $i / 40)); Start-Sleep -Milliseconds 40 }
     Shot "dlpage-2"; Start-Sleep 1; [W]::LetGo(); Start-Sleep 4; Shot "dlpage-3"
-    Check (Test-Path "C:\drop\page.zip") "dragged out into a folder"
-    Check (Test-Path "$dl\page.zip") "and the first one is still there"
+    Check (Test-Path "C:\drop\a.zip") "dragged out into a folder"
+    Check (Test-Path "$dl\a.zip") "and the first one is still there"
   } else { "No window for the folder on this computer: the drag was not tried" }
   [void][W]::SetForegroundWindow($h); [W]::Click($h, 300, 20); Start-Sleep 1
 }
