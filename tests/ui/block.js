@@ -13,12 +13,12 @@ const PAGE = `<main><h1>Story</h1><div><a id=ad href="https://casino.example/"><
 <div id=lab><b>Advertisement</b><img size=500x200></div><div><a id=count href="/out?x"><img size=300x250></a></div><div><a id=film href="https://casino.example/"><video size=300x250 src=x></video></a></div>
 <div id=stick style="position:fixed"><a href="https://bet.example/"><img size=200x220></a></div>
 <a id=own href="/next"><img size=728x90></a><img id=photo size=300x250><a id=friend href="https://friend.example/"><img size=301x200></a><a id=shop href="https://shop.example/"><img size=300x250>A very nice thing to buy for $30 today</a>
-<div id=chat style="position:fixed"><a href="https://discord.gg/x"><img size=40x40></a></div><header style="position:fixed"><a id=logo href="https://group.example/"><img size=200x60></a></header></main>`;
+<a id=plain target=_blank size=200x50 style="position:fixed;background:#8f8" href="https://other.example/">Real link</a><div id=chat style="position:fixed"><a href="https://discord.gg/x"><img size=40x40></a></div><header style="position:fixed"><a id=logo href="https://group.example/"><img size=200x60></a></header></main>`;
 (async () => {
   const p = open(PAGE); ok(p.sent.length === 1 && p.sent[0].k === "boxes", "asks what to hide"); await wait(300); ok(!p.gone("#ad"), "nothing before the app says so");
   p.w.__bumpBoxes([], true); await wait(300);
   for (const [s, m] of [["#ad", "a banner"], ["#big", "a sharp one (twice the size)"], ["#lab", "marked Advertisement"], ["#count", "by a counting page"], ["#film", "a video"], ["#stick", "stuck to the screen"]]) ok(p.gone(s), "gone: " + m);
-  for (const [s, m] of [["#own", "the site's own picture"], ["#photo", "a picture without a link"], ["#friend", "a picture link of a normal size"], ["#shop", "a product with a text"], ["#chat", "a small button"], ["#logo", "a logo in the header"], ["h1", "the story"]]) ok(!p.gone(s), "stays: " + m);
+  for (const [s, m] of [["#own", "the site's own picture"], ["#photo", "a picture without a link"], ["#friend", "a picture link of a normal size"], ["#shop", "a product with a text"], ["#chat", "a small button"], ["#logo", "a logo in the header"], ["h1", "the story"], ["#plain", "a link with a colour"]]) ok(!p.gone(s), "stays: " + m);
   ok(!p.d.querySelector("video").hasAttribute("src"), "the video ad stops"); const late = p.d.createElement("div"); late.innerHTML = '<a id=late href="https://casino.example/"><img size=160x600></a>'; p.d.querySelector("main").append(late); await wait(300); ok(p.gone("#late"), "also one that comes later");
   const g = open(PAGE, "https://www.google.com/search"); g.w.__bumpBoxes([], true); await wait(300); ok(!g.gone("#ad"), "picture search results stay");
   const b = open('<main><div class="promo box">x</div><div class="a7f3 k9"><i>y</i></div></main>'), rules = () => [...b.d.adoptedStyleSheets].flatMap((s) => [...s.cssRules]).map((r) => r.selectorText);

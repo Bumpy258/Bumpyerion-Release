@@ -55,6 +55,7 @@
   var isAd = function (m) {
     var a = m.closest('a[href]'), out = a && leaves(a), r = m.getBoundingClientRect();
     if (r.width < 100 || r.height < 30) return null;
+    if (m === a && !/url\(/.test(getComputedStyle(a).backgroundImage)) return null; // a plain link with a colour
     // Marked as one: nothing else in its box but that word.
     for (var i = 0, p = (a || m).parentElement; i < 3 && p && p !== document.body; i++, p = p.parentElement) {
       var t = words(p); if (t.length > 30) break;
