@@ -166,10 +166,10 @@ fn turn(pid: u32, from: windows::Win32::System::Threading::PROCESS_CREATION_FLAG
 #[cfg(windows)]
 fn family() -> Vec<u32> {
     use windows::Win32::{Foundation::CloseHandle, System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}};
-    let mut list = Vec::new();
+    let mut list: Vec<(u32, u32)> = Vec::new();
     // SAFETY: dwSize tells how big the entry is, and the handle is closed again.
     unsafe {
-        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return list };
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![std::process::id()] };
         let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut more = Process32FirstW(s, &mut e).is_ok();
         while more {
