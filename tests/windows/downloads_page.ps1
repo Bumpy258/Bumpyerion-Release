@@ -30,7 +30,8 @@ foreach ($way in "plain", "shared", "own") {
   New-Item -ItemType Directory -Force C:\drop | Out-Null; Remove-Item C:\drop\got.txt -ErrorAction SilentlyContinue
   Set-Content drop.ps1 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "drophere"; $f.StartPosition = "Manual"; $f.SetBounds(680, 150, 300, 400); $f.TopMost = $true; $f.AllowDrop = $true; $f.Add_DragEnter({ $_.Effect = "Copy" }); $f.Add_DragDrop({ Set-Content C:\drop\got.txt ($_.Data.GetData("FileDrop") -join "|") }); [Windows.Forms.Application]::Run($f)'
   $d = Start-Process powershell -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "$PWD\drop.ps1" -WindowStyle Hidden -PassThru; Start-Sleep 6
-  [void][W]::SetForegroundWindow($h); Start-Sleep 1
+  # That took the page away: open it again.
+  [void][W]::SetForegroundWindow($h); [W]::Click($h, 300, 300); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3; $row = Find "a.zip"; "Row: $row"
   $x = [int]($row.X + 20); $y = [int]($row.Y + $row.Height / 2); [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
   [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
   foreach ($i in 1..40) { [W]::MoveTo([int]($x + (830 - $x) * $i / 40), [int]($y + (350 - $y) * $i / 40)); Start-Sleep -Milliseconds 40 }
