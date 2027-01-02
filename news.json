@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.1.3", "date": "January 2, 2027", "items": [
+    ["new", "🌍", "Translate a page", "Right-click a page, Translate this page. Google Translate does it, so it asks you the first time.", "settings:Browsing"],
+    ["new", "🔎", "Password leak check", "See if one of your passwords was in a data leak. The passwords themselves are never sent.", "passwords"],
+    ["new", "🖼️", "Picture themes", "Eight ready-made ones: city, mountains, northern lights, blossom, sea, moons, forest and blocks. One click.", "themes"],
+    ["new", "🎁", "Themes from friends", "Get them with one click from our GitHub page.", "themes"]
+  ] },
   { "v": "0.2.1.2", "date": "January 2, 2027", "items": [
     ["new", "📸", "Picture of the whole page", "Also the part below the screen. Right-click the page, or Menu, Screenshot."],
     ["new", "📱", "Send to phone", "Right-click a page or a link and point your phone's camera at the code. Nothing is sent over the internet."],

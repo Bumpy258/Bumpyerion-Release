@@ -353,7 +353,48 @@ pub fn weakness(pw: &str, username: &str) -> Option<String> {
     None
 }
 
+/// One login whose password is in a known leak.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Leak {
+    pub id: u64,
+    pub origin: String,
+    pub username: String,
+    /// How often it was seen.
+    pub n: u64,
+    #[serde(skip)]
+    hash: String,
+}
+
+/// Which of these are leaked? `ask` gets the first 5 of the 40 letters of a fingerprint and gives every leaked rest with
+/// that start, so nobody learns which password it was about. None: no answer, so we don't know.
+pub fn leaked(list: Vec<Leak>, mut ask: impl FnMut(&str) -> String) -> Option<Vec<Leak>> {
+    let mut known: std::collections::HashMap<String, String> = Default::default();
+    let mut out = Vec::new();
+    for mut l in list {
+        let (start, rest) = l.hash.split_at(5);
+        if !known.contains_key(start) {
+            let text = ask(start);
+            if !text.lines().next().is_some_and(|t| t.len() > 36 && t.as_bytes()[35] == b':') {
+                return None;
+            }
+            known.insert(start.to_string(), text);
+        }
+        l.n = known[start].lines().find_map(|t| t.trim().strip_prefix(rest)?.strip_prefix(':')?.parse().ok()).unwrap_or(0);
+        if l.n > 0 {
+            out.push(l);
+        }
+    }
+    Some(out)
+}
+
 impl Vault {
+    /// What the leak check needs: fingerprints (SHA-1), never the passwords.
+    pub fn for_leaks(&self) -> Vec<Leak> {
+        use sha1::{Digest, Sha1};
+        let hex = |p: &str| Sha1::digest(p.as_bytes()).iter().map(|b| format!("{b:02X}")).collect::<String>();
+        self.entries().iter().map(|e| Leak { id: e.id, origin: e.origin.clone(), username: e.username.clone(), n: 0, hash: hex(&e.password) }).collect()
+    }
+
     /// Reused and weak passwords across all saved logins.
     pub fn health(&self) -> Vec<Health> {
         let es = self.entries();
@@ -448,6 +489,27 @@ mod tests {
         assert_eq!(v.entries().len(), 1);
         assert_eq!(v.find("https://a.com", "bob").unwrap().password, "one");
         assert_eq!(v.upsert("https://a.com", "eve", "two"), Ok(Upsert::Added));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn leaks_by_the_start_only() {
+        let dir = std::env::temp_dir().join(format!("ferrox-leak-{}", std::process::id()));
+        let mut v = super::Vault::open(dir.join("v.json"));
+        v.create("a long master password").unwrap();
+        v.upsert("https://a.com", "bob", "password").unwrap(); // 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8
+        v.upsert("https://b.com", "bob", "password").unwrap();
+        v.upsert("https://c.com", "bob", "c0rrect-Horse-battery!").unwrap();
+        let mut asked = Vec::new();
+        let none = "0000000000000000000000000000000000A:0\r\n";
+        let l = super::leaked(v.for_leaks(), |s| {
+            asked.push(s.to_string());
+            if s == "5BAA6" { format!("{none}1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\r\n") } else { none.into() }
+        }).unwrap();
+        assert_eq!(l.iter().map(|l| (l.origin.as_str(), l.n)).collect::<Vec<_>>(), [("https://a.com", 9_545_824), ("https://b.com", 9_545_824)]);
+        assert!(asked.len() == 2 && asked.iter().all(|a| a.len() == 5), "{asked:?}");
+        assert!(!serde_json::to_string(&l).unwrap().contains("E4C9B"));
+        assert!(super::leaked(v.for_leaks(), |_| String::new()).is_none() && super::leaked(v.for_leaks(), |_| "<html>".into()).is_none(), "no answer is not good news");
         let _ = std::fs::remove_dir_all(dir);
     }
 

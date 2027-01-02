@@ -30,6 +30,26 @@ const TRACKING_PARAMS: &[&str] = &[
     "oly_anon_id", "__s", "s_cid",
 ];
 
+/// The address of a page translated by Google. Not for pages only this computer or network can see.
+pub fn translated(url: &str, to: &str) -> Option<String> {
+    let host = crate::store::host_of(url)?;
+    let inside = host == "localhost" || host.starts_with('[') || !host.contains('.') || host.ends_with(".local") || host.parse::<std::net::Ipv4Addr>().is_ok_and(|i| i.is_private() || i.is_loopback() || i.is_link_local());
+    let good = (2..=8).contains(&to.len()) && to.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    (!inside && good && url.len() < 4000 && original(url).is_none()).then(|| format!("https://translate.google.com/translate?sl=auto&tl={to}&u={}", crate::percent_encode(url)))
+}
+
+/// The page behind a translated one: "https://my--site-example-com.translate.goog/a?_x_tr_sl=auto" is https://my-site.example.com/a.
+pub fn original(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    let (host, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let host = host.strip_suffix(".translate.goog")?.replace("--", "\0").replace('-', ".").replace('\0', "-");
+    let (path, hash) = path.split_at(path.find('#').unwrap_or(path.len()));
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let plain = query.split('&').any(|q| q == "_x_tr_sch=http");
+    let keep: Vec<&str> = query.split('&').filter(|q| !q.is_empty() && !q.starts_with("_x_tr_")).collect();
+    Some(format!("http{}://{host}{path}{}{}{hash}", if plain { "" } else { "s" }, if keep.is_empty() { "" } else { "?" }, keep.join("&")))
+}
+
 fn is_tracking_param(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
     k.starts_with("utm_") || TRACKING_PARAMS.contains(&k.as_str())
@@ -117,6 +137,18 @@ pub fn upgrade_https(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translated_pages_and_back() {
+        assert_eq!(super::translated("https://a.com/x?y=1&z", "en").as_deref(), Some("https://translate.google.com/translate?sl=auto&tl=en&u=https%3A%2F%2Fa.com%2Fx%3Fy%3D1%26z"));
+        for bad in ["http://localhost/x", "http://192.168.1.1/", "https://router/", "file:///c:/x", "https://a-com.translate.goog/"] {
+            assert!(super::translated(bad, "en").is_none(), "{bad}");
+        }
+        assert!(super::translated("https://a.com/", "en&x=").is_none());
+        assert_eq!(super::original("https://my--site-example-com.translate.goog/a/b?q=1&_x_tr_sl=auto&_x_tr_tl=en#top").as_deref(), Some("https://my-site.example.com/a/b?q=1#top"));
+        assert_eq!(super::original("https://a-com.translate.goog/?_x_tr_sch=http&_x_tr_tl=en").as_deref(), Some("http://a.com/"));
+        assert!(super::original("https://a.com/").is_none());
+    }
 
     #[test]
     fn strips_only_tracking_params() {

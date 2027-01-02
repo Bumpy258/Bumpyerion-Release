@@ -93,7 +93,7 @@ const UI_HTML: &str = include_str!("ui.html");
 /// The "What's new" list. GitHub makes the release notes from the same file.
 const NEWS: &str = include_str!("../news.json");
 /// Small boxes under the toolbar, only as tall as they need to be.
-const SMALL_BOXES: [&str; 5] = ["dlbox", "pwbox", "google", "music", "phone"];
+const SMALL_BOXES: [&str; 6] = ["dlbox", "pwbox", "google", "music", "phone", "translate"];
 /// Panels that open as a card in the middle of the window.
 const BIG_PANELS: [&str; 3] = ["whatsnew", "welcome", "downloads"];
 
@@ -1162,6 +1162,8 @@ enum UserEvent {
     FgBack,
     /// Installed Steam games for a start page.
     Games(u32, Vec<steam::Game>),
+    /// Something for a function of the toolbar page (and the panel), from a thread.
+    UiCall(&'static str, Value),
     /// A game started (see `games::Now`) or stopped (0).
     GameRunning(games::Now),
     ToastMsg(String),
@@ -3736,6 +3738,7 @@ impl App {
             "screenshot" => self.screenshot(),
             "screenshot_full" => self.screenshot_full(),
             "phone" => self.to_phone(""),
+            "translate" => self.on_ipc(r#"{"cmd":"translate"}"#),
             "reader" => {
                 if let Some(v) = self.active_view() {
                     let _ = v.evaluate_script("window.__ferReader && window.__ferReader()");
@@ -7830,6 +7833,56 @@ impl App {
                     self.push_state();
                 }
             }
+            "translate" => {
+                if let Some(to) = msg["to"].as_str() {
+                    self.settings.translate_to = to.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(8).collect();
+                    self.settings.translate_ok = msg["keep"] == true;
+                    self.settings.save();
+                }
+                let Some((id, url)) = self.active_tab().map(|t| (t.id, t.url.clone())) else { return };
+                let to = if let Some(back) = privacy::original(&url) {
+                    back
+                } else if let Some(u) = privacy::translated(&url, if self.settings.translate_to.is_empty() { "en" } else { &self.settings.translate_to }) {
+                    if msg["to"].is_null() && !self.settings.translate_ok {
+                        return self.show_panel("translate"); // the first time: what goes where
+                    }
+                    u
+                } else {
+                    self.set_status("This page can't be translated");
+                    return self.push_state();
+                };
+                let _ = self.events.send_event(UserEvent::Load(id, to));
+                self.push_state();
+            }
+            "pw_leaks" => {
+                if !self.vault.unlocked() {
+                    self.set_status("Unlock your vault first");
+                    return self.push_state();
+                }
+                let (list, ev) = (self.vault.for_leaks(), self.events.clone());
+                std::thread::spawn(move || {
+                    let n = list.len();
+                    let got = vault::leaked(list, |start| fetch_text(&format!("https://api.pwnedpasswords.com/range/{start}"), 12));
+                    let _ = ev.send_event(UserEvent::UiCall("pwLeaks", got.map_or(Value::Null, |l| serde_json::json!({ "total": n, "items": l }))));
+                });
+            }
+            // Theme files in the folder `gallery` of the GitHub page.
+            "gallery_get" => {
+                let (repo, ev, want) = (self.settings.update_repo.trim().to_string(), self.events.clone(), msg["name"].as_str().map(str::to_string));
+                if !update::repo_ok(&repo) {
+                    return;
+                }
+                std::thread::spawn(move || {
+                    let list: Vec<Value> = serde_json::from_str(&fetch_text(&format!("https://api.github.com/repos/{repo}/contents/gallery"), 15)).unwrap_or_default();
+                    let files: Vec<(&str, &str)> = list.iter().filter_map(|f| Some((f["name"].as_str()?, f["download_url"].as_str()?)))
+                        .filter(|(n, u)| n.ends_with(".json") && u.starts_with("https://raw.githubusercontent.com/") && !u.contains(['\'', '"', ' '])).take(60).collect();
+                    let call = match &want {
+                        Some(w) => UserEvent::UiCall("themeFile", files.iter().find(|f| f.0 == w).map_or(String::new(), |f| fetch_text(f.1, 40)).into()),
+                        None => UserEvent::UiCall("gallery", if list.is_empty() { Value::Null } else { files.iter().map(|f| f.0).collect::<Vec<_>>().into() }),
+                    };
+                    let _ = ev.send_event(call);
+                });
+            }
             "to_phone" => self.to_phone(msg["url"].as_str().unwrap_or("")),
             // From the right-click menu: that box. From the privacy card: pick one.
             "block_this" => {
@@ -8306,6 +8359,15 @@ impl App {
                 }
                 if let Some(v) = msg["toolbar_icons"].as_bool() {
                     s.toolbar_icons = v;
+                }
+                if let Some(v) = msg["translate"].as_bool() {
+                    s.translate = v;
+                }
+                if let Some(v) = msg["translate_to"].as_str().filter(|v| v.len() <= 8) {
+                    s.translate_to = v.to_string();
+                }
+                if let Some(v) = msg["translate_ok"].as_bool() {
+                    s.translate_ok = v;
                 }
                 if let Some(v) = msg["gestures"].as_bool() {
                     s.gestures = v;
@@ -11067,6 +11129,7 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Wishlist(g) => app.wish_got(g),
+                UserEvent::UiCall(f, v) => app.ui_eval(&format!("window.ferrox && window.ferrox.{f}({v})")),
                 UserEvent::GameRunning((id, name)) => app.game_changed(id, name),
                 UserEvent::ToastMsg(what) => {
                     app.toast_view = None;

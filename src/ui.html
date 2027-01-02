@@ -476,6 +476,69 @@
     return { bg: at(17), bg2: at(28), fg: "#f1f1f7", accent: hex(acc) };
   }
   const hexL = (c) => c[0] * .3 + c[1] * .59 + c[2] * .11;
+  // ---- theme gallery: pictures Bumpyerion draws itself, always the same way. (c: canvas 1600 x 900, r: numbers from 0 to 1)
+  const gfill = (c, stops, x0, y0, x1, y1) => { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); c.fillStyle = g; };
+  const gsky = (c, ...stops) => { gfill(c, stops, 0, 0, 0, 900); c.fillRect(0, 0, 1600, 900); };
+  const gglow = (c, x, y, s, col) => { const g = c.createRadialGradient(x, y, 0, x, y, s); g.addColorStop(0, col); g.addColorStop(1, col.slice(0, 7) + "00"); c.fillStyle = g; c.fillRect(x - s, y - s, 2 * s, 2 * s); };
+  const gstars = (c, r, n, h, col = "#fff") => { for (let i = 0; i < n; i++) { c.globalAlpha = .2 + r() * .8; c.fillStyle = col; const s = .6 + r() * r() * 2.4; c.beginPath(); c.arc(r() * 1600, r() * h, s, 0, 7); c.fill(); } c.globalAlpha = 1; };
+  // A line of hills: `rough` 0 is soft, 1 is rocky.
+  const ghill = (c, r, y, high, rough, col) => {
+    const a = [1, 2, 3, 5].map(k => [k * (.8 + r() * .5), r() * 7, 1 / k]); let j = 0, to = 0; c.beginPath(); c.moveTo(0, 900);
+    for (let x = 0; x <= 1600; x += 8) { if (!(x % 32)) to = (r() - .5) * high * .3 * rough; j += (to - j) * .3; c.lineTo(x, y - high * (.5 + .28 * a.reduce((s, [f, p, w]) => s + w * (rough ? 1 - 2 * Math.abs(Math.sin(x / 1600 * f * 3.1 + p)) : Math.sin(x / 1600 * f * 6.2 + p)), 0)) + j); }
+    c.lineTo(1600, 900); c.closePath(); c.fillStyle = col; c.fill();
+  };
+  const GALLERY = {
+    skyline: ["Neon Skyline", "#0b0616", "#160d28", "#f4ecff", "#ff3dbb", (c, r) => {
+      gsky(c, "#0a0420", "#2b0b4e", "#8a1f7a", "#ff5f8f"); gstars(c, r, 160, 380); gglow(c, 1130, 560, 420, "#ff9ad555"); c.fillStyle = "#ffd3e6"; c.beginPath(); c.arc(1130, 470, 92, 0, 7); c.fill();
+      [["#3b1260", .55, 250], ["#200a3c", .8, 210], ["#0e0520", 1, 150]].forEach(([col, lit, low], l) => { for (let x = -20; x < 1600;) { const w = 50 + r() * 80, h = low + r() * (330 - l * 60), y = 900 - h; c.fillStyle = col; c.fillRect(x, y, w, h); if (r() < .3) c.fillRect(x + w / 2 - 2, y - 40, 4, 40); for (let a = x + 9; a < x + w - 12; a += 15) for (let b = y + 14; b < 880; b += 21) if (r() < .3 * lit) { c.globalAlpha = lit * (.35 + r() * .6); c.fillStyle = r() < .55 ? "#ff6ad0" : r() < .5 ? "#6fe9ff" : "#ffd98a"; c.fillRect(a, b, 7, 10); } c.globalAlpha = 1; x += w + r() * 9; } });
+    }],
+    peaks: ["Misty Peaks", "#0c141b", "#131f29", "#eaf4fb", "#6cc5e8", (c, r) => {
+      gsky(c, "#31506b", "#7fa6bd", "#e7cdb9", "#f6e3cf"); gglow(c, 430, 330, 340, "#fff3dccc"); ["#8fb0c2", "#6a90a6", "#486f87", "#2b4e64", "#14303f"].forEach((col, i) => { ghill(c, r, 520 + i * 95, 300 - i * 34, 1, col); gfill(c, ["#ffffff00", "#e9f2f640"], 0, 480 + i * 95, 0, 660 + i * 95); c.fillRect(0, 480 + i * 95, 1600, 180); });
+      for (let i = 0; i < 90; i++) { const x = r() * 1600, h = 50 + r() * 90, y = 905; c.fillStyle = "#0b1f2a"; c.beginPath(); c.moveTo(x, y - h); c.lineTo(x + h * .24, y); c.lineTo(x - h * .24, y); c.fill(); }
+    }],
+    aurora: ["Northern Lake", "#05131a", "#0a1e27", "#e6fff6", "#4df0b0", (c, r) => {
+      gsky(c, "#030a1c", "#06223a", "#0c4250"); gstars(c, r, 260, 520);
+      c.globalCompositeOperation = "lighter"; [["#2bf7a2", 250], ["#19c8d8", 330], ["#8a5bff", 190]].forEach(([col, y]) => { const p = r() * 7, q = r() * 7; for (let x = 0; x < 1600; x += 5) { const t = y + 70 * Math.sin(x / 260 + p) + 34 * Math.sin(x / 90 + q), h = 150 + 90 * Math.sin(x / 170 + q); const g = c.createLinearGradient(0, t - h, 0, t + 34); g.addColorStop(0, "transparent"); g.addColorStop(.8, col + "3c"); g.addColorStop(1, "transparent"); c.fillStyle = g; c.fillRect(x, t - h, 6, h + 34); } }); c.globalCompositeOperation = "source-over";
+      ghill(c, r, 660, 190, 1, "#061a26"); ghill(c, r, 690, 110, 0, "#03111a"); const top = document.createElement("canvas"), k = c.getTransform().a; top.width = c.canvas.width; top.height = c.canvas.height; top.getContext("2d").drawImage(c.canvas, 0, 0);
+      c.save(); c.translate(0, 1360); c.scale(1, -1); c.beginPath(); c.rect(0, 460, 1600, 220); c.clip(); c.drawImage(top, 0, 0, 1600, 900); c.restore(); gfill(c, ["#04182466", "#020c14d9"], 0, 680, 0, 900); c.fillRect(0, 680, 1600, 220);
+      for (let i = 0; i < 130; i++) { c.globalAlpha = r() * .14; c.fillStyle = "#bff"; c.fillRect(r() * 1600, 685 + r() * 210, 30 + r() * 130, 1.4); } c.globalAlpha = 1;
+    }],
+    blossom: ["Blossom Night", "#150c18", "#211426", "#ffeef6", "#ff8fc0", (c, r) => {
+      gsky(c, "#1b1138", "#4a1f5c", "#a8487f", "#f2a5a8"); gstars(c, r, 120, 420); gglow(c, 480, 300, 380, "#fff0d977"); c.fillStyle = "#fff4de"; c.beginPath(); c.arc(480, 300, 120, 0, 7); c.fill(); ghill(c, r, 800, 170, 0, "#5a2452"); ghill(c, r, 870, 120, 0, "#2b1232");
+      const ends = [], grow = (x, y, a, l, w) => { const u = x + Math.cos(a) * l, v = y + Math.sin(a) * l; c.strokeStyle = "#1a0c1c"; c.lineWidth = w; c.lineCap = "round"; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo((x + u) / 2 + (r() - .5) * 30, (y + v) / 2, u, v); c.stroke(); if (w < 7) ends.push([u, v]); if (w > 2) for (let i = 0; i < (w > 12 ? 3 : 2); i++) grow(u, v, a + (r() - .5) * 1.5 - .04, l * (.68 + r() * .17), w * .66); };
+      grow(1330, 900, -1.72, 190, 40); ends.forEach(([x, y]) => { for (let i = 0; i < 9; i++) { c.globalAlpha = .35 + r() * .5; c.fillStyle = ["#ffc3dc", "#ff9cc6", "#ffe1ec", "#f07fb0"][Math.floor(r() * 4)]; c.beginPath(); c.arc(x + (r() - .5) * 74, y + (r() - .5) * 60, 5 + r() * 12, 0, 7); c.fill(); } });
+      for (let i = 0; i < 110; i++) { c.globalAlpha = .4 + r() * .5; c.fillStyle = "#ffc9df"; c.beginPath(); c.ellipse(r() * 1600, 200 + r() * 700, 3 + r() * 5, 2 + r() * 2.5, r() * 7, 0, 7); c.fill(); } c.globalAlpha = 1;
+    }],
+    deepsea: ["Deep Sea", "#04121c", "#08202e", "#e4f8ff", "#35d6e8", (c, r) => {
+      gsky(c, "#1291a8", "#07566f", "#04293f", "#020f1b"); c.globalCompositeOperation = "lighter"; for (let i = 0; i < 9; i++) { const x = 300 + i * 120 + r() * 80, w = 40 + r() * 90; gfill(c, ["#bff8ff30", "#bff8ff00"], 0, 0, 0, 720); c.beginPath(); c.moveTo(x, -10); c.lineTo(x + w * .5, -10); c.lineTo(x + w * 2 - 240, 760); c.lineTo(x - w - 240, 760); c.fill(); } c.globalCompositeOperation = "source-over";
+      ghill(c, r, 860, 190, 0, "#052235"); ghill(c, r, 910, 130, 0, "#021420");
+      for (let i = 0; i < 46; i++) { const x = r() * 1600, h = 90 + r() * 190, p = r() * 7; c.strokeStyle = r() < .5 ? "#03303a" : "#06424a"; c.lineWidth = 5 + r() * 6; c.lineCap = "round"; c.beginPath(); c.moveTo(x, 905); for (let y = 0; y < h; y += 12) c.lineTo(x + Math.sin(y / 34 + p) * 11, 905 - y); c.stroke(); }
+      const jelly = (x, y, s, col) => { gglow(c, x, y, s * 3, col + "40"); for (let i = 0; i < 7; i++) { c.strokeStyle = col + "90"; c.lineWidth = 2.5; const a = x - s * .75 + i * s * .25; c.beginPath(); c.moveTo(a, y); for (let t = 0; t < s * 2.4; t += 8) c.lineTo(a + Math.sin(t / 17 + i) * 7, y + t); c.stroke(); } gfill(c, ["#ffffffd0", col + "70"], 0, y - s, 0, y + s * .2); c.beginPath(); c.arc(x, y, s, Math.PI, 0); c.quadraticCurveTo(x, y + s * .34, x - s, y); c.fill(); };
+      jelly(1190, 360, 86, "#ff8fe0"); jelly(420, 300, 52, "#8fdcff"); jelly(770, 560, 38, "#b79bff"); for (let i = 0; i < 90; i++) { c.globalAlpha = .15 + r() * .4; c.strokeStyle = "#dffbff"; c.lineWidth = 1.4; c.beginPath(); c.arc(r() * 1600, r() * 860, 2 + r() * 8, 0, 7); c.stroke(); } c.globalAlpha = 1;
+    }],
+    dunes: ["Twin Moons", "#170d0b", "#241612", "#ffefe2", "#ff9a52", (c, r) => {
+      gsky(c, "#1a1033", "#5b2448", "#c9573f", "#ffb46b"); gstars(c, r, 170, 400); [[1180, 220, 150, "#ffd9b5", "#b0674f"], [860, 150, 46, "#f2e4ff", "#8b6aa8"]].forEach(([x, y, s, a, b]) => { gglow(c, x, y, s * 2, a + "44"); gfill(c, [a, b], x - s, y - s, x + s, y + s); c.beginPath(); c.arc(x, y, s, 0, 7); c.fill(); for (let i = 0; i < 9; i++) { c.save(); c.beginPath(); c.arc(x, y, s, 0, 7); c.clip(); c.fillStyle = "#00000014"; c.beginPath(); c.arc(x + (r() - .5) * s * 1.7, y + (r() - .5) * s * 1.7, s * (.08 + r() * .17), 0, 7); c.fill(); c.restore(); } });
+      ghill(c, r, 600, 150, 1, "#8c3b3a"); ["#a8502f", "#7d3526", "#52201d", "#2b1115"].forEach((col, i) => ghill(c, r, 690 + i * 75, 150, 0, col));
+    }],
+    forest: ["Firefly Forest", "#08130d", "#0f1f16", "#ecffe9", "#b6e657", (c, r) => {
+      gsky(c, "#0a2a2c", "#17504a", "#5e8f5c", "#c9d88a"); gglow(c, 820, 560, 560, "#f4ffb080");
+      ["#3f7355", "#25543f", "#12382b", "#07201a"].forEach((col, l) => { for (let i = 0; i < 30 - l * 5; i++) { const x = r() * 1600, w = 10 + l * 11 + r() * 12; c.fillStyle = col; c.beginPath(); c.moveTo(x - w * .7, 900); c.lineTo(x - w * .35, 0); c.lineTo(x + w * .35, 0); c.lineTo(x + w * .7, 900); c.fill(); for (let b = 0; b < 3; b++) { const y = 60 + r() * 420, d = r() < .5 ? -1 : 1; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + d * 40, y - 20, x + d * (70 + r() * 70), y - 60 - r() * 40); c.lineTo(x, y + 12); c.fill(); } } ghill(c, r, 800 + l * 34, 70, 0, col); gfill(c, ["#e8ffc000", "#e8ffc01c"], 0, 400, 0, 900); c.fillRect(0, 400, 1600, 500); });
+      for (let i = 0; i < 90; i++) { const x = r() * 1600, y = 330 + r() * 530, s = 9 + r() * 18; gglow(c, x, y, s, "#f6ff9ecc"); c.fillStyle = "#fffff0"; c.beginPath(); c.arc(x, y, 1.8, 0, 7); c.fill(); }
+    }],
+    blocks: ["Block Hills", "#0b1420", "#122033", "#eef6ff", "#5fd35f", (c, r) => {
+      const q = 20, px = (x, y, col) => { c.fillStyle = col; c.fillRect(x * q, y * q, q + .5, q + .5); }; for (let y = 0; y < 45; y++) { c.fillStyle = `hsl(${215 - y},${62 + y * .5}%,${40 + y}%)`; c.fillRect(0, y * q, 1600, q + 1); }
+      for (let y = 5; y < 10; y++) for (let x = 62; x < 67; x++) px(x, y, (x + y) % 3 ? "#fff3a8" : "#ffe470"); for (let i = 0; i < 7; i++) { const x = Math.floor(r() * 74), y = 4 + Math.floor(r() * 11), w = 6 + Math.floor(r() * 8); for (let a = 0; a < w; a++) { px(x + a, y, "#ffffffd8"); if (a > 1 && a < w - 2) px(x + a, y - 1, "#ffffffb8"); } }
+      [["#5f9a8f", "#4f8880", 25, 5], ["#63b84f", "#8a5f3c", 33, 4]].forEach(([top, soil, base, amp], l) => { const p = r() * 7; for (let x = 0; x < 80; x++) { const h = Math.round(base + Math.sin(x / 9 + p) * amp + Math.sin(x / 4 + p) * 1.6); for (let y = h; y < 45; y++) { const d = y - h; px(x, y, d ? l && d > 4 ? r() < .06 ? "#5fe3e0" : r() < .5 ? "#737a82" : "#68707a" : soil : top); if (r() < .3) { c.fillStyle = "#0000000f"; c.fillRect(x * q, y * q, q, q); } } if (l && r() < .1) { const t = 4 + Math.floor(r() * 3); for (let k = 1; k <= t; k++) px(x, h - k, "#6b4a2c"); for (let a = -2; a < 3; a++) for (let b = 0; b < 3; b++) if (Math.abs(a) < 2 || b < 2) px(x + a, h - t - b, r() < .5 ? "#3f9a3c" : "#358434"); } } });
+    }],
+  };
+  // Draws one on a canvas of this width.
+  function galleryPic(id, width) {
+    const cv = document.createElement("canvas"); cv.width = width; cv.height = Math.round(width * 9 / 16); const c = cv.getContext("2d"); if (!c) return ""; c.scale(width / 1600, width / 1600);
+    let n = 7; for (const ch of id) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+    GALLERY[id][5](c, () => { n = (n + 0x6D2B79F5) >>> 0; let t = n; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }); return cv.toDataURL("image/jpeg", .88);
+  }
+  let themeText = () => {};
+  const galThumb = new Map(); let friends = null, leaks = null;
   let looked = false, seenTabs = null;
   function applyLook() {
     const se = S.settings || {}, l = se.look || lookOf(se.theme);
@@ -1226,7 +1289,9 @@
 
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
-  const FLOATS = ["dlbox", "pwbox", "google", "music", "phone"]; // small boxes under the toolbar, can't be pinned
+  const LANGS = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["uk", "Ukrainian"], ["tr", "Turkish"], ["ar", "Arabic"], ["hi", "Hindi"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["ja", "Japanese"], ["zh-CN", "Chinese (simplified)"], ["zh-TW", "Chinese (traditional)"]];
+  const myLang = () => { const l = navigator.language || "en"; return (LANGS.find(x => x[0] === l) || LANGS.find(x => x[0] === l.slice(0, 2)) || LANGS[0])[0]; };
+  const FLOATS = ["dlbox", "pwbox", "google", "music", "phone", "translate"]; // small boxes under the toolbar, can't be pinned
   const BIG = ["whatsnew", "welcome", "downloads"]; // cards in the middle of the window
   let tour = 0;
 
@@ -1629,7 +1694,9 @@
           (rest.length ? `<div class="dlgrp">${here.length ? "Other sites" : "All sites"}</div>` + rest.map(l => row(l, false)).join("") : logins.length ? "" : `<p class="dim" style="padding:6px">Nothing saved yet. Sign in to a site and Bumpyerion asks to save it.</p>`) +
           `<div class="card" style="margin-top:10px"><h3>Password health</h3>
             ${D.health ? (D.health.items.length ? `<small class="dim">${D.health.items.length} of ${D.health.total} need attention (checked on this computer only)</small>` + D.health.items.map(x => `<div class="pwr" data-pwopen="${x.id}">${tile("!")}<div class="it"><b>${esc(siteName(x.origin))}</b><small>${esc([x.username, x.reused ? "used on more than one site" : "", x.weak || ""].filter(Boolean).join(" · "))}</small></div></div>`).join("") : `<small class="dim">All ${D.health.total} look good.</small>`) : ""}
-            <div class="row"><small class="dim">Finds weak and reused ones</small><button class="act" id="pwhealth">Check now</button></div></div>
+            <div class="row"><small class="dim">Finds weak and reused ones</small><button class="act" id="pwhealth">Check now</button></div>
+            ${leaks ? leaks.items.length ? `<small class="dim">${leaks.items.length} of ${leaks.total} were in a known leak. Change these first, and everywhere else you use them:</small>` + leaks.items.map(x => `<div class="pwr" data-pwopen="${+x.id}">${tile("!")}<div class="it"><b>${esc(siteName(x.origin))}</b><small>${esc((x.username || "(no name)") + " \u00b7 seen " + (+x.n).toLocaleString("en") + (x.n > 1 ? " times" : " time"))}</small></div></div>`).join("") : `<small class="dim">None of your ${leaks.total} passwords are in a known leak.</small>` : leaks === false ? `<small class="dim">The leak list didn't answer. Try again later.</small>` : ""}
+            <div class="row"><small class="dim">Was one in a data leak? Your passwords aren't sent: haveibeenpwned.com only gets the first 5 of 40 letters of a fingerprint.</small><button class="act" id="pwleaks">Check leaks</button></div></div>
           <div class="card"><div class="row"><span>Bring passwords from Chrome</span><button class="act" data-goto="settings:Import and backup">Import</button></div>
             <div class="row"><button class="act" id="pwlock">Lock now</button><button class="act" id="pwreset">Delete all...</button></div></div>`;
       }
@@ -1650,6 +1717,9 @@
       const card = (id, name, sub, l, extra) => `<div class="thc ${se.theme === id ? "on" : ""}" data-th="${esc(id)}" style="background:linear-gradient(135deg, ${l.bg || "#0d0d12"}, ${l.bg3 || "#1c1c27"});color:${l.fg || "#e8e8f0"}">${esc(name)}<small>${esc(sub)}</small><i style="background:linear-gradient(90deg, ${l.accent || "#ff2d55"}, ${l.accent2 || "#ff7a93"})"></i>${extra || ""}</div>`;
       const mine = se.my_themes || [], cur = se.look || lookOf(se.theme), d = { bg: cur.bg || "#0d0d12", bg2: cur.bg2 || "#14141c", fg: cur.fg || "#e8e8f0", accent: cur.accent || "#ff2d55" };
       html = `<h2>Themes <span id="xp">&#10005;</span></h2>
+        <div class="card"><h3>Pictures</h3><div class="thg">${Object.keys(GALLERY).map(k => { if (!galThumb.has(k)) galThumb.set(k, galleryPic(k, 300)); return `<div class="thc ${se.theme === "my:" + GALLERY[k][0] ? "on" : ""}" data-gal="${k}" style="min-height:84px;background:#0006 url(${galThumb.get(k)}) center/cover;color:#fff;text-shadow:0 1px 3px #000">${GALLERY[k][0]}</div>`; }).join("")}</div>
+          <div class="row" style="margin-top:10px"><span>Themes from friends</span><button class="act" id="galget">Look</button></div>
+          ${friends ? friends.length ? friends.map(n => `<div class="row"><span class="n">${esc(n.replace(/(\.bumpyerion-theme)?\.json$/i, "").replace(/[._]+/g, " "))}</span><button class="act" data-friend="${esc(n)}">Use</button></div>`).join("") : `<small class="dim">None yet. Share one of yours, then put the file in the folder "gallery" on the GitHub page.</small>` : friends === false ? `<small class="dim">GitHub didn't answer. Try again in a minute.</small>` : ""}</div>
         <div class="card"><h3>Animated</h3><div class="thg">${Object.keys(THEMES).filter(k => THEMES[k][2] || k === "clean").map(k => card(k, THEMES[k][0], THEMES[k][1], lookOf(k))).join("")}</div></div>
         <div class="card"><h3>Colours only</h3><div class="thg">${Object.keys(THEMES).filter(k => !THEMES[k][2] && k !== "clean").map(k => card(k, THEMES[k][0], "Dark or light", lookOf(k))).join("")}</div></div>
         <div class="card"><h3>Animations</h3>
@@ -1702,6 +1772,11 @@
         ${v.exists && !v.unlocked && v.hello ? `<button class="act" data-hello="1" style="margin-bottom:6px">Use Windows PIN and save</button>` : ""}
         <small class="dim" id="pbmsg">${v.unlocked ? "" : esc(/password|vault|characters/i.test(S.status || "") ? S.status : "")}</small>
         <div class="row"><button class="act" id="pwnever">Never here</button><span><button class="act" id="pwnot">Not now</button> <button class="act primary" id="pbsave">${p.update ? "Update" : "Save"}</button></span></div></div>`;
+    } else if (panel === "translate") {
+      const to = se.translate_to || myLang();
+      html = `<h2>Translate this page <span id="xp">&#10005;</span></h2><div class="in"><div class="row"><span>Into</span><select id="trto">${LANGS.map(([k, n]) => opt(k, to, n)).join("")}</select></div>
+        <small class="dim">Google Translate does this: it gets the address of this page, reads the page itself and shows it in your language. Pages you have to log in to won't work.</small>
+        <div class="row"><label><input type="checkbox" id="trkeep" checked> Don't ask again</label><button class="act primary" id="trgo">Translate</button></div></div>`;
     } else if (panel === "phone") {
       const Q = S.qr, n = Q ? Q.size : 0; let path = ""; for (let i = 0; i < n * n; i++) if (Q.bits[i] === "1") path += `M${i % n + 4} ${Math.floor(i / n) + 4}h1v1h-1z`;
       html = `<h2>Send to phone <span id="xp">&#10005;</span></h2><div class="in" style="text-align:center">${Q ? `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" style="width:220px;height:220px;background:#fff;border-radius:10px" role="img" aria-label="QR code"><path d="${path}" fill="#000"/></svg>
@@ -1755,6 +1830,9 @@
           <small class="dim">Counts site names and feature use on this computer only, to suggest shortcuts. No AI, nothing uploaded, never in private tabs. Open it from Menu &gt; Bumpy Notes.</small>
           <div class="row"><span>Hide cookie banners</span>${toggle(se.cookie_banners !== false, "cookie_banners")}</div>
           <small class="dim">Hides common "accept cookies" pop-ups and restores scrolling. Applies to pages opened afterwards.</small>
+          <div class="row"><span>Translate in the right-click menu</span>${flagSw("translate")}</div>
+          <div class="row"><span>Translate into</span><select id="trset">${LANGS.map(([k, n]) => opt(k, se.translate_to || myLang(), n)).join("")}</select></div>
+          <small class="dim">By Google Translate. It asks you the first time.</small>
           <div class="row"><span>Save downloads in</span><button class="act" id="dldir">Choose folder...</button></div>
           <div class="row"><small class="dim" style="overflow-wrap:anywhere">${esc(se.download_dir || "Downloads")}</small>${se.download_dir ? `<button class="act" id="dldef">Use Downloads</button>` : ""}</div>
           <div class="row"><span>Show the small box when a download starts</span>${toggle(se.dl_popup !== false, "dl_popup")}</div>
@@ -2163,6 +2241,13 @@
       el.querySelectorAll("[data-mr]").forEach(i => { i.oninput = () => { applyPic({ ...full(), [i.dataset.mr]: +i.value }); }; i.onchange = () => { i.blur(); use("custom", { ...full(), [i.dataset.mr]: +i.value }); }; });
       q("#mkfont").onchange = (e) => { e.target.blur(); use("custom", { ...full(), font: e.target.value }); };
       el.querySelectorAll("[data-th]").forEach(c => c.onclick = () => { const id = c.dataset.th, t = mine.find(x => "my:" + x.name === id); use(id, t ? t.look : lookOf(id)); });
+      el.querySelectorAll("[data-gal]").forEach(c => c.onclick = () => {
+        const g = GALLERY[c.dataset.gal], t = mine.find(x => x.name === g[0]); if (t) return use("my:" + t.name, t.look); // made before
+        const data = galleryPic(c.dataset.gal, 1920); if (!data) return;
+        keep(); post({ cmd: "theme_pic", name: g[0], data, look: { ...makeLook(g[1], g[2], g[3], g[4], "none"), wide: true, dark: 35, glass: 35 } });
+      });
+      q("#galget").onclick = () => { q("#galget").textContent = "Looking..."; post({ cmd: "gallery_get" }); };
+      el.querySelectorAll("[data-friend]").forEach(b => b.onclick = () => { b.textContent = "Getting it..."; post({ cmd: "gallery_get", name: b.dataset.friend }); });
       el.querySelectorAll("[data-thdel]").forEach(b => b.onclick = (e) => { e.stopPropagation(); post({ cmd: "set", my_themes: mine.filter((_, i) => i !== +b.dataset.thdel) }); });
       q("#motion").onchange = (e) => post({ cmd: "set", motion: e.target.value });
       const made = () => { const v = (k) => q(`[data-mk="${k}"]`).value; return { ...makeLook(v("bg"), v("bg2"), v("fg"), v("accent"), q("#mkfx").value), ...rest() }; };
@@ -2172,10 +2257,11 @@
       q("#mksave").onclick = () => { const n = q("#mkname").value.trim(); if (!n) { q("#mkmsg").textContent = "Give it a name first."; return; } q("#mkname").blur(); const l = now(); add(n, l.bg ? { ...l, ...rest() } : made()); };
       if (q("#thshare")) q("#thshare").onclick = () => post({ cmd: "theme_export", name: se.theme.slice(3) });
       q("#thopen").onclick = () => q("#thfile").click();
-      q("#thfile").onchange = (e) => readFile(e.target.files[0], (txt) => {
+      q("#thfile").onchange = (e) => readFile(e.target.files[0], themeText);
+      themeText = (txt) => {
         try { const t = JSON.parse(txt); if (t.ferrox_theme !== 1 || !t.look) throw 0; const n = String(t.name || "Theme").trim().slice(0, 30) || "Theme"; t.pic ? post({ cmd: "theme_pic", name: n, look: t.look, data: String(t.pic) }) : add(n, t.look); }
         catch (x) { q("#mkmsg").textContent = "That isn't a Bumpyerion theme file."; }
-      });
+      };
     }
     if (q("#appear")) q("#appear").onchange = (e) => post({ cmd: "set", appearance: e.target.value });
     if (q("#bgcol")) q("#bgcol").onchange = (e) => post({ cmd: "set", corner_bg: e.target.value });
@@ -2230,6 +2316,9 @@
     if (q("#warnw")) q("#warnw").onchange = (e) => post({ cmd: "set", warn_words: e.target.value });
     el.querySelectorAll("[data-wordsclr]").forEach(s => s.onclick = () => post({ cmd: "words_clear" }));
     if (q("#pickbox")) q("#pickbox").onclick = () => { post({ cmd: "panel", open: false }); post({ cmd: "block_this", pick: true }); };
+    if (q("#trgo")) q("#trgo").onclick = () => { post({ cmd: "translate", to: q("#trto").value, keep: q("#trkeep").checked }); post({ cmd: "panel", open: false }); };
+    if (q("#trset")) q("#trset").onchange = (e) => post({ cmd: "set", translate_to: e.target.value });
+    if (q("#pwleaks")) q("#pwleaks").onclick = () => { q("#pwleaks").textContent = "Checking..."; post({ cmd: "pw_leaks" }); };
     if (q("#qrcopy")) q("#qrcopy").onclick = () => post({ cmd: "copy_text", t: S.qr.url });
     if (q("#showbox")) q("#showbox").onclick = () => post({ cmd: "site_pref", blocks: false });
     el.querySelectorAll("[data-certask]").forEach(s => s.onclick = () => post({ cmd: "site_pref", cert_ok: false }));
@@ -2373,7 +2462,7 @@
   const CMDS = [["themes", "Themes and animations"], ["mute_all", "Mute or unmute all tabs"], ["print", "Print or save as PDF"], ["reading", "Reading list"], ["reading_add", "Add this page to the reading list"], ["notes", "Bumpy Notes"], ["screenshot_area", "Screenshot an area"], ["scripts", "Page scripts"], ["tab_search", "Search open tabs"], ["workspaces", "Workspaces"], ["sitedata", "Site settings"], ["newtab", "New tab"], ["new_window", "New window"], ["private_tab", "New private tab"], ["reopen", "Reopen closed tab"], ["home", "Go home (Bumpy Corner)"],
     ["bookmark", "Bookmark this page"], ["history", "History"], ["downloads", "Downloads"], ["bookmarks", "Bookmarks"], ["settings", "Settings"],
     ["privacy", "Privacy and security"], ["control", "Bumpy Control"], ["cleaner", "Bumpy Cleaner"], ["passwords", "Passwords"], ["sites", "Sidebar sites"],
-    ["reader", "Reader mode"], ["dark", "Dark mode for this site"], ["screenshot", "Take a screenshot"], ["screenshot_full", "Picture of the whole page"], ["phone", "Send this page to your phone"], ["split", "Split view on/off"],
+    ["reader", "Reader mode"], ["dark", "Dark mode for this site"], ["screenshot", "Take a screenshot"], ["screenshot_full", "Picture of the whole page"], ["phone", "Send this page to your phone"], ["translate", "Translate this page"], ["split", "Split view on/off"],
     ["find", "Find in page"], ["lock_app", "Lock Bumpyerion"], ["reload", "Reload page"], ["focus_url", "Go to address bar"]];
   const PANEL_ACTIONS = ["themes", "reading", "notes", "scripts", "workspaces", "sitedata", "history", "downloads", "bookmarks", "settings", "privacy", "control", "cleaner", "passwords", "sites"];
   function runAction(a) {
@@ -2601,12 +2690,12 @@
     const web = (u) => /^https?:/i.test(u), items = [], add = (...x) => { if (items.length) items.push({ sep: 1 }); items.push(...x); }, cut = (t) => t.length > 26 ? t.slice(0, 25) + "\u2026" : t;
     if (m.link) add(...(web(m.link) ? [{ l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: m.link }) }, { l: "Open in a private tab", i: "mask", run: () => post({ cmd: "private_url", url: m.link }) }, { l: "Open in the side panel", i: "win", run: () => post({ cmd: "side_toggle", url: m.link, name: hostOf(m.link) }) }, { l: "Send to phone", i: "win", run: () => post({ cmd: "to_phone", url: m.link }) }] : []), { l: "Copy the link", i: "copy", run: () => post({ cmd: "copy_text", t: m.link.replace(/^mailto:/i, "") }) });
     if (m.img && web(m.img)) add({ l: "Copy image", i: "copy", run: () => post({ cmd: "ctx_pic", url: m.img, copy: true }) }, { l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "globe", run: () => post({ cmd: "copy_text", t: m.img }) });
-    if (m.sel) add({ l: "Copy", i: "copy", k: "Ctrl+C", run: () => post({ cmd: "ctx_copy" }) }, { l: `Search for "${cut(m.sel.replace(/\s+/g, " "))}"`, i: "find", run: () => post({ cmd: "search_tab", q: m.sel.slice(0, 300) }) });
+    if (m.sel) add({ l: "Copy", i: "copy", k: "Ctrl+C", run: () => post({ cmd: "ctx_copy" }) }, { l: `Search for "${cut(m.sel.replace(/\s+/g, " "))}"`, i: "find", run: () => post({ cmd: "search_tab", q: m.sel.slice(0, 300) }) }, ...(flag("translate") ? [{ l: "Translate with Google", i: "globe", run: () => post({ cmd: "new_tab", url: `https://translate.google.com/?sl=auto&tl=${(S.settings || {}).translate_to || myLang()}&op=translate&text=${encodeURIComponent(m.sel.slice(0, 1500))}` }) }] : []));
     if (!items.length && m.side) add({ l: "Reload this panel", i: "undo", run: () => post({ cmd: "side_reload" }) });
     if (!items.length) {
       const a = S.tabs.find(t => t.active) || {};
       add(...(a.can_back ? [{ l: "Back", i: "undo", k: "Alt+Left", run: () => post({ cmd: "shortcut", k: "back" }) }] : []), ...(a.can_forward ? [{ l: "Forward", i: "exit", k: "Alt+Right", run: () => post({ cmd: "shortcut", k: "forward" }) }] : []), { l: "Reload", i: "undo", k: "Ctrl+R", run: () => post({ cmd: "reload" }) });
-      add({ l: "Bookmark this page", i: "star", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Copy the address", i: "copy", run: () => post({ cmd: "copy_text", t: a.url || "" }) }, { l: "Print or save as PDF", i: "page", k: "Ctrl+P", run: () => runAction("print") }, { l: "Screenshot an area", i: "cam", k: "Ctrl+Shift+S", run: () => runAction("screenshot_area") }, { l: "Picture of the whole page", i: "cam", run: () => runAction("screenshot_full") }, { l: "Send to phone", i: "win", run: () => post({ cmd: "to_phone", url: a.url || "" }) });
+      add({ l: "Bookmark this page", i: "star", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Copy the address", i: "copy", run: () => post({ cmd: "copy_text", t: a.url || "" }) }, { l: "Print or save as PDF", i: "page", k: "Ctrl+P", run: () => runAction("print") }, { l: "Screenshot an area", i: "cam", k: "Ctrl+Shift+S", run: () => runAction("screenshot_area") }, { l: "Picture of the whole page", i: "cam", run: () => runAction("screenshot_full") }, { l: "Send to phone", i: "win", run: () => post({ cmd: "to_phone", url: a.url || "" }) }, ...(flag("translate") && web(a.url || "") ? [{ l: /\.translate\.goog\//.test(a.url) ? "Show the original page" : "Translate this page", i: "globe", run: () => post({ cmd: "translate" }) }] : []));
     }
     if (m.block) add({ l: "Block this", i: "shield", run: () => post({ cmd: "block_this" }) });
     ctxOpen(items, m.x, m.y);
@@ -2879,6 +2968,9 @@
         .concat(m.locked ? [] : [{ sep: 1 }, { l: "Manage passwords", run: () => togglePanel("passwords") }]);
       openMenu(items, { x: m.x, y: m.y, w: m.w, h: items.reduce((h, i) => h + (i.sep ? 9 : 26), 10) }, "login");
     },
+    pwLeaks: (r) => { leaks = r || false; lastHtml = ""; renderPanel(); },
+    gallery: (l) => { friends = l || false; lastHtml = ""; if (panel === "themes") renderPanel(); },
+    themeFile: (t) => { if (panel === "themes") { themeText(t); document.querySelectorAll("[data-friend]").forEach(b => b.textContent = "Use"); } },
     pwHealth: (r) => { D.health = r; lastHtml = ""; renderPanel(); },
     // Commands sent from Rust (shortcuts pressed inside a page).
     cmd: (name) => {
