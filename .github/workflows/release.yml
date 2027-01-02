@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [downloads_page]
+        what: [net_tools, passwords, menu]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
