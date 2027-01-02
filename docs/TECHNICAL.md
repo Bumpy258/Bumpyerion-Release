@@ -560,3 +560,10 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - Junk tabs: a link that changes when pressed is put back, hidden forms and loose links count too, and a page that opened a tab can't go to another site itself within 1.2 s.
 - `seen_rev` holds patch * 1000 + revision, so "What's new" also shows when the last number starts at 1 again.
 - Backups hold theme pictures and your words. Weekly ones are in Documents, the last four.
+
+## Page tools (v0.2.1.2)
+
+- Mouse gestures are in `TAB_SCRIPT` (`swipe`). Not when the page stops `mousedown` itself, and not on a canvas (maps, games). Linux asks for the menu when the button goes down, so there the menu waits (`held`) until it is let go.
+- Whole page: on Windows `Page.captureScreenshot` with `captureBeyondViewport` (at most 16000 high), after going down the page once for late pictures. On Linux the snapshot of the full document.
+- Send to phone: the `qrcodegen` crate makes the code in the program; nothing is sent.
+- Dragging a download out: `SHDoDragDrop` with a drop source that asks the mouse itself if the button is down, because the press went to the web engine's window (another process).

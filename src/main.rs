@@ -11,6 +11,7 @@
 //!   ad blocker and the network limiter.
 //! * `store.rs` holds bookmarks, history, the last session and download helpers.
 
+#![recursion_limit = "256"] // the state we send to the toolbar has many parts
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ads;
@@ -92,7 +93,7 @@ const UI_HTML: &str = include_str!("ui.html");
 /// The "What's new" list. GitHub makes the release notes from the same file.
 const NEWS: &str = include_str!("../news.json");
 /// Small boxes under the toolbar, only as tall as they need to be.
-const SMALL_BOXES: [&str; 4] = ["dlbox", "pwbox", "google", "music"];
+const SMALL_BOXES: [&str; 5] = ["dlbox", "pwbox", "google", "music", "phone"];
 /// Panels that open as a card in the middle of the window.
 const BIG_PANELS: [&str; 3] = ["whatsnew", "welcome", "downloads"];
 
@@ -513,7 +514,7 @@ const TAB_SCRIPT: &str = r#"
 (function () {
   if (window.top !== window) return;
   var send = function (o) { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
-  var CFG = { gpc: __GPC__, popups: __POPUPS__, side: __SIDE__, pwgen: __PWGEN__, steam: __STEAM__, ctx: __CTX__ };
+  var CFG = { gpc: __GPC__, popups: __POPUPS__, side: __SIDE__, pwgen: __PWGEN__, steam: __STEAM__, ctx: __CTX__, swipe: __SWIPE__ };
   window.__ferKeys = __KEYS__;
   // Dark look for this page (invert, keeping pictures and video natural).
   window.__ferDark = function (on) {
@@ -700,6 +701,35 @@ const TAB_SCRIPT: &str = r#"
     };
     var banT = setInterval(banFix, 500);
   }
+  // Mouse gestures: hold the right button and swipe. Not when the page uses that button itself, or on a drawing (maps, games).
+  var swipe = null, swiped = 0, held = null, sign = null;
+  if (CFG.swipe) {
+    var WAYS = { L: ['back', '\u2190 Back'], R: ['forward', '\u2192 Forward'], U: ['reload', '\u2191 Reload'], D: ['newtab', '\u2193 New tab'], DR: ['close', '\u21b3 Close tab'] };
+    var signOff = function () { if (sign) { sign.remove(); sign = null; } };
+    window.addEventListener('mousedown', function (e) {
+      swipe = e.button === 2 && e.isTrusted && !e.defaultPrevented && !e.shiftKey && !/^(CANVAS|IFRAME|EMBED|OBJECT)$/.test(e.target.tagName) ? { x: e.clientX, y: e.clientY, p: '' } : null;
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (!swipe || !e.isTrusted) return;
+      if (!(e.buttons & 2)) { swipe = null; signOff(); return; }
+      var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 36) return;
+      var d = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 'R' : 'L' : dy > 0 ? 'D' : 'U', w;
+      if (swipe.p.slice(-1) !== d) swipe.p += d;
+      swipe.x = e.clientX; swipe.y = e.clientY; w = WAYS[swipe.p];
+      if (!sign) {
+        sign = document.createElement('div'); sign.style.cssText = 'all:initial;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;pointer-events:none;background:#14141ce6;color:#fff;font:600 20px system-ui,sans-serif;padding:14px 24px;border-radius:12px';
+        document.documentElement.appendChild(sign);
+      }
+      sign.textContent = w ? w[1] : '\u2715';
+    }, true);
+    window.addEventListener('mouseup', function (e) {
+      if (e.button !== 2 || !e.isTrusted) return;
+      var s = swipe, h = held; swipe = held = null; signOff();
+      if (s && s.p) { swiped = Date.now(); e.preventDefault(); e.stopImmediatePropagation(); if (WAYS[s.p]) send({ k: 'swipe', d: WAYS[s.p][0] }); } else if (h) send(h);
+    }, true);
+    window.addEventListener('contextmenu', function (e) { if (swipe && swipe.p || Date.now() - swiped < 400) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
   // Right-click: Bumpyerion's own menu, unless the page has one, or in text boxes (the usual one can fix spelling
   // there), or with Shift.
   if (CFG.ctx) window.addEventListener('contextmenu', function (e) {
@@ -708,7 +738,8 @@ const TAB_SCRIPT: &str = r#"
     if (!t || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO|CANVAS|IFRAME|EMBED|OBJECT)$/.test(t.tagName)) return;
     var a = t.closest('a[href]'), im = t.tagName === 'IMG' ? t : null;
     e.preventDefault();
-    send({ k: 'ctx', x: e.clientX, y: e.clientY, link: a ? a.href : '', img: im ? im.currentSrc || im.src : '', sel: String(window.getSelection() || '').trim().slice(0, 2000) });
+    var m = { k: 'ctx', x: e.clientX, y: e.clientY, link: a ? a.href : '', img: im ? im.currentSrc || im.src : '', sel: String(window.getSelection() || '').trim().slice(0, 2000) };
+    if (swipe) held = m; else send(m); // Linux asks for the menu when the button goes down: wait for the swipe
   });
   window.__ferPic = function (url, copy) {
     // With the page's own login first. If the page may not read it, the app gets it.
@@ -1700,6 +1731,8 @@ struct App {
     game: Option<(u32, String)>,
     /// The programs of ours that let the game go first.
     stepped: Vec<u32>,
+    /// The QR code of "Send to phone".
+    qr: Value,
     /// "Block this" was chosen in this tab: only then may its page name a box. And the last one, for Undo.
     block_want: Option<u32>,
     block_last: Option<(u32, String, String)>,
@@ -3011,6 +3044,7 @@ impl App {
             .replace("__POPUPS__", b(self.settings.block_popups))
             .replace("__SIDE__", b(side))
             .replace("__CTX__", b(self.settings.own_ctx))
+            .replace("__SWIPE__", b(self.settings.gestures && !side))
             .replace("__STEAM__", b(self.settings.steam_tools))
             .replace("__PWGEN__", b(self.settings.pw_offer))
             .replace("__COOKIES__", b(self.settings.cookie_banners))
@@ -3700,6 +3734,8 @@ impl App {
             "home" => self.navigate(""),
             "split" => self.split_toggle(),
             "screenshot" => self.screenshot(),
+            "screenshot_full" => self.screenshot_full(),
+            "phone" => self.to_phone(""),
             "reader" => {
                 if let Some(v) = self.active_view() {
                     let _ = v.evaluate_script("window.__ferReader && window.__ferReader()");
@@ -4930,6 +4966,31 @@ impl App {
             self.set_status("Taking screenshot...");
             self.push_state();
         }
+    }
+
+    /// The whole page in one picture, also the part below the screen.
+    fn screenshot_full(&mut self) {
+        let Some(dir) = home_dir().map(|h| h.join("Pictures").join("Bumpyerion")) else { return };
+        let Some(v) = self.active_view() else { return };
+        if std::fs::create_dir_all(&dir).is_err() {
+            self.set_status("Couldn't create the Pictures folder");
+        } else {
+            full_page(v, dir.join(format!("Bumpyerion-page-{}.png", store::now_secs())), self.events.clone());
+            self.set_status("Taking a picture of the whole page...");
+        }
+        self.push_state();
+    }
+
+    /// A QR code with an address, for the camera of a phone. It is made here, nothing is sent anywhere.
+    fn to_phone(&mut self, url: &str) {
+        let url = if url.is_empty() { self.active_tab().map(|t| t.url.clone()).unwrap_or_default() } else { url.to_string() };
+        self.qr = qr(&url);
+        if self.qr.is_null() {
+            self.set_status(if url.len() > 1000 { "This address is too long for a QR code" } else { "Open a website first" });
+            return self.push_state();
+        }
+        self.push_state();
+        self.show_panel("phone");
     }
 
     /// Look for a new release in the background, and download it when allowed.
@@ -6163,6 +6224,7 @@ impl App {
             "upd_time": self.upd_time,
             "followed": self.alerts.games,
             "past_alerts": self.alerts.past,
+            "qr": self.qr,
             "news_from": self.news_from,
             "game": self.game.as_ref().map(|g| &g.1),
             "split": self.split,
@@ -6525,6 +6587,13 @@ impl App {
             self.close_unpinned_panel();
             self.focused.clear();
             self.focus_view(&format!("t{id}"));
+            return;
+        }
+        if k == "swipe" {
+            let d = msg["d"].as_str().unwrap_or("");
+            if self.settings.gestures && !self.locked && self.active == Some(id) && input_just_now() && ["back", "forward", "reload", "newtab", "close"].contains(&d) {
+                self.handle_shortcut(d);
+            }
             return;
         }
         if k == "boxes" {
@@ -7761,6 +7830,7 @@ impl App {
                     self.push_state();
                 }
             }
+            "to_phone" => self.to_phone(msg["url"].as_str().unwrap_or("")),
             // From the right-click menu: that box. From the privacy card: pick one.
             "block_this" => {
                 if let Some(id) = if msg["pick"] == true { self.active } else { Some(self.ctx_page) } {
@@ -7969,6 +8039,11 @@ impl App {
                 if let (Some(id), Some(x), Some(y)) = (id, msg["x"].as_f64(), msg["y"].as_f64()) {
                     let p = self.panel_rect().position.to_logical::<f64>(self.window.scale_factor());
                     let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.dlMenu({id}, {}, {})", x + p.x, y + p.y));
+                }
+            }
+            "dl_drag" => {
+                if let Some(p) = id.and_then(|id| self.download_path(id)).filter(|p| p.exists()) {
+                    drag_file(&self.window, &p);
                 }
             }
             "dl_open_dir" => launch_path(&store::download_folder(&self.settings.download_dir)),
@@ -8231,6 +8306,9 @@ impl App {
                 }
                 if let Some(v) = msg["toolbar_icons"].as_bool() {
                     s.toolbar_icons = v;
+                }
+                if let Some(v) = msg["gestures"].as_bool() {
+                    s.gestures = v;
                 }
                 if let Some(v) = msg["own_ctx"].as_bool() {
                     s.own_ctx = v;
@@ -9130,6 +9208,62 @@ fn makes_sound(_v: &WebView) -> bool {
     false
 }
 
+/// A QR code: how many dots on a side, and every dot as 0 or 1.
+fn qr(url: &str) -> Value {
+    if url.len() > 1000 || store::host_of(url).is_none() {
+        return Value::Null;
+    }
+    let Ok(q) = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium) else { return Value::Null };
+    let bits: String = (0..q.size()).flat_map(|y| (0..q.size()).map(move |x| (x, y))).map(|(x, y)| if q.get_module(x, y) { '1' } else { '0' }).collect();
+    serde_json::json!({ "url": url, "size": q.size(), "bits": bits })
+}
+
+/// A picture of the whole page. First it goes down the page once, so pictures that wait for that are there.
+#[cfg(windows)]
+fn full_page(v: &WebView, file: PathBuf, ev: Events) {
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler as Done, Microsoft::Web::WebView2::Win32::ICoreWebView2};
+    use windows_core::{w, HSTRING};
+    use wry::WebViewExtWindows;
+    const DOWN: &str = "(async()=>{const y=scrollY,w=(n)=>new Promise(r=>setTimeout(r,n));for(let i=0;i<30&&i*innerHeight<document.documentElement.scrollHeight;i++){scrollTo(0,i*innerHeight);await w(70)}scrollTo(0,0);await w(300);return y})()";
+    let one: ICoreWebView2 = v.webview();
+    let (two, three, four) = (one.clone(), one.clone(), one.clone());
+    let args = HSTRING::from(serde_json::json!({ "expression": DOWN, "awaitPromise": true, "returnByValue": true }).to_string());
+    let fail = { let (ev, file) = (ev.clone(), file.clone()); move || drop(ev.send_event(UserEvent::Shot(file, false))) };
+    // SAFETY: plain calls on the page's own thread; the engine keeps the handlers as long as it needs them.
+    let went = unsafe { one.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &args, &Done::create(Box::new(move |_, back| {
+        let y = serde_json::from_str::<Value>(&back).unwrap_or_default()["result"]["value"].as_f64().unwrap_or(0.0);
+        two.CallDevToolsProtocolMethod(w!("Page.getLayoutMetrics"), w!("{}"), &Done::create(Box::new(move |_, m| {
+            let m: Value = serde_json::from_str(&m).unwrap_or_default();
+            let (w, h) = (m["cssContentSize"]["width"].as_f64().unwrap_or(0.0), m["cssContentSize"]["height"].as_f64().unwrap_or(0.0));
+            // The engine can't draw pictures higher than this.
+            let clip = serde_json::json!({ "format": "png", "captureBeyondViewport": true, "clip": { "x": 0, "y": 0, "width": w.clamp(1.0, 8000.0), "height": h.clamp(1.0, 16000.0), "scale": 1 } });
+            three.CallDevToolsProtocolMethod(w!("Page.captureScreenshot"), &HSTRING::from(clip.to_string()), &Done::create(Box::new(move |_, pic| {
+                let _ = four.ExecuteScript(&HSTRING::from(format!("scrollTo(0,{y})")), None);
+                std::thread::spawn(move || {
+                    let b = serde_json::from_str::<Value>(&pic).ok().and_then(|p| store::b64_decode(p["data"].as_str()?)).filter(|b| b.len() > 100);
+                    let ok = b.is_some_and(|b| std::fs::write(&file, b).is_ok());
+                    let _ = ev.send_event(UserEvent::Shot(file, ok));
+                });
+                Ok(())
+            })))
+        })))
+    }))) };
+    if went.is_err() {
+        fail();
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn full_page(v: &WebView, file: PathBuf, ev: Events) {
+    use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+    wry::WebViewExtUnix::webview(v).snapshot(SnapshotRegion::FullDocument, SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
+        let ok = r.ok().and_then(|s| gtk::cairo::ImageSurface::try_from(s).ok())
+            .and_then(|s| gtk::gdk::pixbuf_get_from_surface(&s, 0, 0, s.width(), s.height()))
+            .is_some_and(|p| p.savev(&file, "png", &[]).is_ok());
+        let _ = ev.send_event(UserEvent::Shot(file, ok));
+    });
+}
+
 #[cfg(windows)]
 fn take_thumb(v: &WebView, id: u32, ev: Events) {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler as Done;
@@ -9742,6 +9876,48 @@ fn launch_path(path: &std::path::Path) {
     }
 }
 
+/// Asks the mouse itself, not our window, if the button is still down.
+#[cfg(windows)]
+#[windows_core::implement(windows::Win32::System::Ole::IDropSource)]
+struct Dragging;
+
+#[cfg(windows)]
+impl windows::Win32::System::Ole::IDropSource_Impl for Dragging_Impl {
+    fn QueryContinueDrag(&self, esc: windows_core::BOOL, _keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS) -> windows_core::HRESULT {
+        use windows::Win32::{Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, S_OK}, UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON}};
+        // SAFETY: a plain question.
+        let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
+        if esc.as_bool() { DRAGDROP_S_CANCEL } else if down { S_OK } else { DRAGDROP_S_DROP }
+    }
+
+    fn GiveFeedback(&self, _: windows::Win32::System::Ole::DROPEFFECT) -> windows_core::HRESULT {
+        windows::Win32::Foundation::DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
+/// Drag a file out of the window, as if from its folder. The mouse button went down in the web engine's window, which is
+/// another program, so our own window doesn't know about it (see `Dragging`).
+#[cfg(windows)]
+fn drag_file(window: &Window, path: &std::path::Path) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::{
+        Foundation::HWND,
+        System::{Com::IDataObject, Ole::{IDropSource, DROPEFFECT_COPY}},
+        UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop},
+    };
+    let name = windows_core::HSTRING::from(path.as_os_str());
+    // SAFETY: normal shell calls on the window's own thread.
+    unsafe {
+        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&name, None) else { return };
+        let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return };
+        let source: IDropSource = Dragging.into();
+        let _ = SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, &source, DROPEFFECT_COPY);
+    }
+}
+
+#[cfg(not(windows))]
+fn drag_file(_window: &Window, _path: &std::path::Path) {}
+
 /// Show a file in File Explorer with it selected.
 fn reveal_path(path: &std::path::Path) {
     #[cfg(windows)]
@@ -10270,6 +10446,7 @@ fn main() -> wry::Result<()> {
         games: Vec::new(),
         game: None,
         stepped: Vec::new(),
+        qr: Value::Null,
         block_want: None,
         block_last: None,
         menu_at: None,

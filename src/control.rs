@@ -58,7 +58,7 @@ pub struct KeyBind {
 pub const ACTIONS: &[&str] = &[
     "palette", "tab_search", "workspaces", "sitedata", "scripts", "notes", "themes", "screenshot_area", "strip_next", "strip_prev", "newtab", "new_window", "private_tab", "reopen", "lock_app", "history", "downloads", "bookmarks",
     "settings", "privacy", "control", "cleaner", "passwords", "sites", "reader", "dark",
-    "mute_all", "print", "reading", "reading_add", "screenshot", "split", "home", "find", "focus_url", "bookmark", "reload",
+    "mute_all", "print", "reading", "reading_add", "screenshot", "screenshot_full", "phone", "split", "home", "find", "focus_url", "bookmark", "reload",
 ];
 
 /// Actions handled by the browser UI (the rest are handled in Rust).
@@ -436,6 +436,8 @@ pub struct Settings {
     pub pip_all: bool,
     /// Bumpyerion's own right-click menu in pages.
     pub own_ctx: bool,
+    /// Hold the right button and swipe: back, forward, reload, new tab, close.
+    pub gestures: bool,
     /// Videos that start by themselves: "all" may, "sound" (only silent ones may) or "none".
     pub autoplay: String,
     /// Names of the six tab groups; empty: the colour.
@@ -594,6 +596,7 @@ impl Default for Settings {
             pip_button: true,
             pip_all: false,
             own_ctx: true,
+            gestures: true,
             autoplay: "sound".into(),
             group_names: Vec::new(),
             break_min: 0,

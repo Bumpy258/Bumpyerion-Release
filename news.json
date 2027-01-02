@@ -1,4 +1,10 @@
 [
+  { "v": "0.2.1.2", "date": "January 2, 2027", "items": [
+    ["new", "📸", "Picture of the whole page", "Also the part below the screen. Right-click the page, or Menu, Screenshot."],
+    ["new", "📱", "Send to phone", "Right-click a page or a link and point your phone's camera at the code. Nothing is sent over the internet."],
+    ["new", "🖱️", "Mouse gestures", "Hold right-click and swipe: left is back, right is forward, up is reload, down is a new tab, down then right closes the tab.", "settings:Sidebar and video"],
+    ["new", "📤", "Drag a download out", "Pull a finished file from the downloads page to the desktop, a folder or a chat. On Windows."]
+  ] },
   { "v": "0.2.1.1", "date": "January 1, 2027", "items": [
     ["new", "🚫", "Block this", "Right-click an annoying box or ad and it is gone on that site for good. Undo and Show again are there too.", "privacy"],
     ["new", "🖼️", "Picture, GIF and video ads", "Also the ones the ad lists miss. Can be turned off.", "privacy"],

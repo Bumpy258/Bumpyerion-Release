@@ -1226,7 +1226,7 @@
 
   const FREE_STORES = [["steam", "Steam"], ["epic", "Epic"], ["gog", "GOG"], ["itch", "itch.io"], ["ubisoft", "Ubisoft"]];
   const NEWS = [].concat("__NEWS__").filter(v => v && v.items); // news.json
-  const FLOATS = ["dlbox", "pwbox", "google", "music"]; // small boxes under the toolbar, can't be pinned
+  const FLOATS = ["dlbox", "pwbox", "google", "music", "phone"]; // small boxes under the toolbar, can't be pinned
   const BIG = ["whatsnew", "welcome", "downloads"]; // cards in the middle of the window
   let tour = 0;
 
@@ -1702,6 +1702,10 @@
         ${v.exists && !v.unlocked && v.hello ? `<button class="act" data-hello="1" style="margin-bottom:6px">Use Windows PIN and save</button>` : ""}
         <small class="dim" id="pbmsg">${v.unlocked ? "" : esc(/password|vault|characters/i.test(S.status || "") ? S.status : "")}</small>
         <div class="row"><button class="act" id="pwnever">Never here</button><span><button class="act" id="pwnot">Not now</button> <button class="act primary" id="pbsave">${p.update ? "Update" : "Save"}</button></span></div></div>`;
+    } else if (panel === "phone") {
+      const Q = S.qr, n = Q ? Q.size : 0; let path = ""; for (let i = 0; i < n * n; i++) if (Q.bits[i] === "1") path += `M${i % n + 4} ${Math.floor(i / n) + 4}h1v1h-1z`;
+      html = `<h2>Send to phone <span id="xp">&#10005;</span></h2><div class="in" style="text-align:center">${Q ? `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" style="width:220px;height:220px;background:#fff;border-radius:10px" role="img" aria-label="QR code"><path d="${path}" fill="#000"/></svg>
+        <div class="row"><small class="n" title="${esc(Q.url)}">${esc(Q.url)}</small><button class="act" id="qrcopy">Copy</button></div>` : ""}<small class="dim">Point your phone's camera at it. The code is made on this computer and nothing is sent.</small></div>`;
     } else if (panel === "google") {
       const { n, apps: G } = googleLinks();
       const link = (l, url) => `<div class="glink" data-gurl="${esc(url)}"><span>${l}</span><span class="dim">&#8250;</span></div>`;
@@ -1849,6 +1853,8 @@
           ${flag("awake_panels") ? `<div class="row"><span>Keep the last 3 ready to show</span>${flagSw("warm_panels")}</div>` : ""}
           <div class="row"><span>Bumpyerion's right-click menu in pages</span>${flagSw("own_ctx")}</div>
           <small class="dim">Text boxes keep the usual menu, so you can fix spelling there. Hold Shift for the usual menu anywhere. For tabs opened after a change.</small>
+          <div class="row"><span>Mouse gestures: hold right-click and swipe</span>${flagSw("gestures")}</div>
+          <small class="dim">Left: back. Right: forward. Up: reload. Down: new tab. Down, then right: close tab. For tabs opened after a change.</small>
           <div class="row"><span>Videos that start by themselves</span><select id="autoplay">${[["sound", "Only silent ones"], ["none", "Never"], ["all", "Always"]].map(([v, l]) => opt(v, se.autoplay || "sound", l)).join("")}</select></div>
           <small class="dim">Video sites like YouTube, Twitch, Netflix and Spotify always may. For another site, open it and use the shield. After you click something on a page, its videos may play.</small>
           <div class="row"><span>Music controls in the sidebar</span>${flagSw("music")}</div>
@@ -1943,6 +1949,13 @@
     el.querySelectorAll("[data-dl]").forEach(e => {
       const id = +e.dataset.dl;
       e.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); OV ? post({ cmd: "dl_menu", id, x: ev.clientX, y: ev.clientY }) : dlMenu(id, ev.clientX, ev.clientY); };
+      // Drag a finished file out, to the desktop or into a chat.
+      if (S.platform === "windows") e.onpointerdown = (ev) => {
+        const d = (S.downloads || []).find(d => d.id === id); if (ev.button !== 0 || !d || !d.done || !d.ok || d.gone || ev.target.closest("button")) return;
+        const stop = () => { document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", stop, true); };
+        const move = (m) => { if (Math.abs(m.clientX - ev.clientX) + Math.abs(m.clientY - ev.clientY) < 8) return; stop(); suppressClick = true; setTimeout(() => { suppressClick = false; }, 1500); post({ cmd: "dl_drag", id }); };
+        document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", stop, true);
+      };
     });
     if (q("#dlall")) q("#dlall").onclick = () => togglePanel("downloads");
     if (q("#pastclear")) q("#pastclear").onclick = () => post({ cmd: "alerts_clear" });
@@ -2217,6 +2230,7 @@
     if (q("#warnw")) q("#warnw").onchange = (e) => post({ cmd: "set", warn_words: e.target.value });
     el.querySelectorAll("[data-wordsclr]").forEach(s => s.onclick = () => post({ cmd: "words_clear" }));
     if (q("#pickbox")) q("#pickbox").onclick = () => { post({ cmd: "panel", open: false }); post({ cmd: "block_this", pick: true }); };
+    if (q("#qrcopy")) q("#qrcopy").onclick = () => post({ cmd: "copy_text", t: S.qr.url });
     if (q("#showbox")) q("#showbox").onclick = () => post({ cmd: "site_pref", blocks: false });
     el.querySelectorAll("[data-certask]").forEach(s => s.onclick = () => post({ cmd: "site_pref", cert_ok: false }));
     el.querySelectorAll("[data-flag]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.flag]: !flag(s.dataset.flag) }));
@@ -2359,7 +2373,7 @@
   const CMDS = [["themes", "Themes and animations"], ["mute_all", "Mute or unmute all tabs"], ["print", "Print or save as PDF"], ["reading", "Reading list"], ["reading_add", "Add this page to the reading list"], ["notes", "Bumpy Notes"], ["screenshot_area", "Screenshot an area"], ["scripts", "Page scripts"], ["tab_search", "Search open tabs"], ["workspaces", "Workspaces"], ["sitedata", "Site settings"], ["newtab", "New tab"], ["new_window", "New window"], ["private_tab", "New private tab"], ["reopen", "Reopen closed tab"], ["home", "Go home (Bumpy Corner)"],
     ["bookmark", "Bookmark this page"], ["history", "History"], ["downloads", "Downloads"], ["bookmarks", "Bookmarks"], ["settings", "Settings"],
     ["privacy", "Privacy and security"], ["control", "Bumpy Control"], ["cleaner", "Bumpy Cleaner"], ["passwords", "Passwords"], ["sites", "Sidebar sites"],
-    ["reader", "Reader mode"], ["dark", "Dark mode for this site"], ["screenshot", "Take a screenshot"], ["split", "Split view on/off"],
+    ["reader", "Reader mode"], ["dark", "Dark mode for this site"], ["screenshot", "Take a screenshot"], ["screenshot_full", "Picture of the whole page"], ["phone", "Send this page to your phone"], ["split", "Split view on/off"],
     ["find", "Find in page"], ["lock_app", "Lock Bumpyerion"], ["reload", "Reload page"], ["focus_url", "Go to address bar"]];
   const PANEL_ACTIONS = ["themes", "reading", "notes", "scripts", "workspaces", "sitedata", "history", "downloads", "bookmarks", "settings", "privacy", "control", "cleaner", "passwords", "sites"];
   function runAction(a) {
@@ -2511,7 +2525,7 @@
     const setCatGo = (c) => () => { post({ cmd: "set", set_cat: c }); pnl("settings")(); };
     const sw = (l, k, on, i) => ({ l, i, sw: on, run: () => { S.settings = { ...S.settings, [k]: !on }; post({ cmd: "set", [k]: !on }); } });
     if (which === "page") return [
-      { l: "Screenshot", run: act("screenshot") }, { l: "Screenshot an area", k: "Ctrl+Shift+S", run: act("screenshot_area") }, { sep: 1 },
+      { l: "Screenshot", run: act("screenshot") }, { l: "Screenshot an area", k: "Ctrl+Shift+S", run: act("screenshot_area") }, { l: "Whole page", run: act("screenshot_full") }, { sep: 1 },
       { l: "Reader mode", k: "Alt+R", run: act("reader") }, { l: "Dark mode for this site", k: "Alt+D", run: act("dark") }, { l: "Site settings", run: pnl("sitedata") }, { sep: 1 },
       { l: "Split view", run: act("split") }, { l: "Mute or unmute all tabs", run: act("mute_all") }, { l: "Add to reading list", run: act("reading_add") }];
     if (which === "tools") return [
@@ -2585,14 +2599,14 @@
   // A right-click in a page.
   function ctxMenu(m) {
     const web = (u) => /^https?:/i.test(u), items = [], add = (...x) => { if (items.length) items.push({ sep: 1 }); items.push(...x); }, cut = (t) => t.length > 26 ? t.slice(0, 25) + "\u2026" : t;
-    if (m.link) add(...(web(m.link) ? [{ l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: m.link }) }, { l: "Open in a private tab", i: "mask", run: () => post({ cmd: "private_url", url: m.link }) }, { l: "Open in the side panel", i: "win", run: () => post({ cmd: "side_toggle", url: m.link, name: hostOf(m.link) }) }] : []), { l: "Copy the link", i: "copy", run: () => post({ cmd: "copy_text", t: m.link.replace(/^mailto:/i, "") }) });
+    if (m.link) add(...(web(m.link) ? [{ l: "Open in a new tab", i: "plus", run: () => post({ cmd: "new_tab", url: m.link }) }, { l: "Open in a private tab", i: "mask", run: () => post({ cmd: "private_url", url: m.link }) }, { l: "Open in the side panel", i: "win", run: () => post({ cmd: "side_toggle", url: m.link, name: hostOf(m.link) }) }, { l: "Send to phone", i: "win", run: () => post({ cmd: "to_phone", url: m.link }) }] : []), { l: "Copy the link", i: "copy", run: () => post({ cmd: "copy_text", t: m.link.replace(/^mailto:/i, "") }) });
     if (m.img && web(m.img)) add({ l: "Copy image", i: "copy", run: () => post({ cmd: "ctx_pic", url: m.img, copy: true }) }, { l: "Save this picture", i: "down", run: () => post({ cmd: "ctx_pic", url: m.img }) }, { l: "Open the picture in a new tab", i: "cam", run: () => post({ cmd: "new_tab", url: m.img }) }, { l: "Copy the picture's address", i: "globe", run: () => post({ cmd: "copy_text", t: m.img }) });
     if (m.sel) add({ l: "Copy", i: "copy", k: "Ctrl+C", run: () => post({ cmd: "ctx_copy" }) }, { l: `Search for "${cut(m.sel.replace(/\s+/g, " "))}"`, i: "find", run: () => post({ cmd: "search_tab", q: m.sel.slice(0, 300) }) });
     if (!items.length && m.side) add({ l: "Reload this panel", i: "undo", run: () => post({ cmd: "side_reload" }) });
     if (!items.length) {
       const a = S.tabs.find(t => t.active) || {};
       add(...(a.can_back ? [{ l: "Back", i: "undo", k: "Alt+Left", run: () => post({ cmd: "shortcut", k: "back" }) }] : []), ...(a.can_forward ? [{ l: "Forward", i: "exit", k: "Alt+Right", run: () => post({ cmd: "shortcut", k: "forward" }) }] : []), { l: "Reload", i: "undo", k: "Ctrl+R", run: () => post({ cmd: "reload" }) });
-      add({ l: "Bookmark this page", i: "star", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Copy the address", i: "copy", run: () => post({ cmd: "copy_text", t: a.url || "" }) }, { l: "Print or save as PDF", i: "page", k: "Ctrl+P", run: () => runAction("print") }, { l: "Screenshot an area", i: "cam", k: "Ctrl+Shift+S", run: () => runAction("screenshot_area") });
+      add({ l: "Bookmark this page", i: "star", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Copy the address", i: "copy", run: () => post({ cmd: "copy_text", t: a.url || "" }) }, { l: "Print or save as PDF", i: "page", k: "Ctrl+P", run: () => runAction("print") }, { l: "Screenshot an area", i: "cam", k: "Ctrl+Shift+S", run: () => runAction("screenshot_area") }, { l: "Picture of the whole page", i: "cam", run: () => runAction("screenshot_full") }, { l: "Send to phone", i: "win", run: () => post({ cmd: "to_phone", url: a.url || "" }) });
     }
     if (m.block) add({ l: "Block this", i: "shield", run: () => post({ cmd: "block_this" }) });
     ctxOpen(items, m.x, m.y);
