@@ -566,4 +566,4 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - Mouse gestures are in `TAB_SCRIPT` (`swipe`). Not when the page stops `mousedown` itself, and not on a canvas (maps, games). Linux asks for the menu when the button goes down, so there the menu waits (`held`) until it is let go.
 - Whole page: on Windows `Page.captureScreenshot` with `captureBeyondViewport` (at most 16000 high), after going down the page once for late pictures. On Linux the snapshot of the full document.
 - Send to phone: the `qrcodegen` crate makes the code in the program; nothing is sent.
-- Dragging a download out: `SHDoDragDrop`. The mouse button went down in the web engine's window, another process, so the drag shares its input state (`AttachThreadInput`) until it ends.
+- Dragging a download out: `SHDoDragDrop` with a drop source that asks the mouse itself if the button is down, because the press went to the web engine's window (another process).

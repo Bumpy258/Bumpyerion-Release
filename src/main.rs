@@ -8042,7 +8042,6 @@ impl App {
                 }
             }
             "dl_drag" => {
-                problems::log(&format!("drag asked {id:?} {:?}", id.and_then(|id| self.download_path(id)).map(|p| p.exists())));
                 if let Some(p) = id.and_then(|id| self.download_path(id)).filter(|p| p.exists()) {
                     drag_file(&self.window, &p);
                 }
@@ -9897,32 +9896,22 @@ impl windows::Win32::System::Ole::IDropSource_Impl for Dragging_Impl {
 }
 
 /// Drag a file out of the window, as if from its folder. The mouse button went down in the web engine's window, which is
-/// another program: for the time of the drag we share its view of the mouse, else Windows thinks no button is pressed.
+/// another program, so our own window doesn't know about it (see `Dragging`).
 #[cfg(windows)]
 fn drag_file(window: &Window, path: &std::path::Path) {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::{
-        Foundation::{HWND, POINT},
-        System::{Com::IDataObject, Ole::{IDropSource, DROPEFFECT_COPY}, Threading::{AttachThreadInput, GetCurrentThreadId}},
-        UI::{Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop}, WindowsAndMessaging::{GetCursorPos, GetWindowThreadProcessId, WindowFromPoint}},
+        Foundation::HWND,
+        System::{Com::IDataObject, Ole::{IDropSource, DROPEFFECT_COPY}},
+        UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop},
     };
     let name = windows_core::HSTRING::from(path.as_os_str());
-    // SAFETY: normal shell calls on the window's own thread; the sharing ends right after the drag.
+    // SAFETY: normal shell calls on the window's own thread.
     unsafe {
         let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&name, None) else { return };
         let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return };
-        let mut at = POINT::default();
-        let _ = GetCursorPos(&mut at);
-        let way = std::env::var("FERROX_DRAG").unwrap_or_default();
-        let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(WindowFromPoint(at), None));
-        let shared = way != "plain" && other != 0 && other != me && AttachThreadInput(me, other, true).as_bool();
         let source: IDropSource = Dragging.into();
-        problems::log(&format!("drag starts {way}, shared {shared}"));
-        let r = if way == "own" || way == "plain" { SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, &source, DROPEFFECT_COPY) } else { SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, None::<&IDropSource>, DROPEFFECT_COPY) };
-        if shared {
-            let _ = AttachThreadInput(me, other, false);
-        }
-        problems::log(&format!("drag out: shared {shared}, {r:?}"));
+        let _ = SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, &source, DROPEFFECT_COPY);
     }
 }
 
