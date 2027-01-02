@@ -33,7 +33,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 function All { [System.Windows.Automation.AutomationElement]::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } }
 [W]::Click($h, 700, 500); Start-Sleep 1; Write-Keys "^k"; Start-Sleep 1; Write-Keys "passwords"; Write-Keys "{ENTER}"; Start-Sleep 3
 $b = All | Where-Object { $_.Current.Name -eq "Check leaks" } | Select-Object -First 1
-if ($b) { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 7 }
+if ($b) { $r = $b.Current.BoundingRectangle; "Button at $r"; $o = New-Object W+P; [void][W]::ClientToScreen($h, [ref]$o); [W]::Click($h, [int]($r.X - $o.X + $r.Width / 2), [int]($r.Y - $o.Y + $r.Height / 2)) }
+Start-Sleep 1; "Right after: $((All | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match "leak|Checking" }) -join " | ")"; Start-Sleep 12
 $leak = [regex]::Match(((All | ForEach-Object { $_.Current.Name }) -join " | "), "None of your 1 passwords are in a known leak|1 of 1 were in a known leak|The leak list didn't answer").Value; "Leak check: $leak"; if (-not $leak) { "On screen: $((All | ForEach-Object { $_.Current.Name }) -join " | ")" }
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
