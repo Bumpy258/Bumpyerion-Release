@@ -1,4 +1,11 @@
 [
+  { "v": "0.2.1.1", "date": "January 1, 2027", "items": [
+    ["new", "🚫", "Block this", "Right-click an annoying box or ad and it is gone on that site for good. Undo and Show again are there too.", "privacy"],
+    ["new", "🖼️", "Picture, GIF and video ads", "Also the ones the ad lists miss. Can be turned off.", "privacy"],
+    ["better", "🛡️", "Stronger against pop-ups", "Links that change when you press them, hidden forms and pages that turn into an ad behind your back are stopped."],
+    ["better", "🎮", "Game mode for more games", "Minecraft, Roblox, Epic, Riot, Xbox and others too, and the game goes first for the processor.", "control"],
+    ["better", "💾", "Backup with everything", "Theme pictures and your own words too, and by itself once a week if you want.", "settings:Import and backup"]
+  ] },
   { "v": "0.2.0.51", "date": "December 31, 2026", "items": [
     ["new", "🏷️", "Warnings on websites", "A small note on articles: left or right political topic, politics, heavy news, opinion or clickbait. All off until you turn them on.", "settings:Browsing"],
     ["new", "📝", "Your own words", "Get a note for words or sites you pick, like spoilers. It stays on this computer.", "settings:Browsing"]

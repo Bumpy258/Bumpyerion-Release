@@ -86,6 +86,11 @@ impl ProxyState {
         r.is_third_party && matches!(kind, "subdocument" | "popup") && paid_click(url) || self.engine.read().is_ok_and(|e| e.as_ref().is_some_and(|e| e.check_network_request(&r).should_block()))
     }
 
+    /// Not the same site, for example an ad instead of the page's own next page.
+    pub fn other_site(&self, url: &str, page: &str) -> bool {
+        Request::new(url, page, "popup", "GET").is_ok_and(|r| r.is_third_party)
+    }
+
     /// A page wants to open or become another site: is that an ad? The site's own pages never are.
     pub fn ad_page(&self, url: &str, page: &str) -> bool {
         Request::new(url, page, "popup", "GET").is_ok_and(|r| r.is_third_party) && (self.stops(url, page, "popup") || store::host_of(url).is_some_and(|h| self.is_blocked(&h)))

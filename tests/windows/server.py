@@ -40,6 +40,16 @@ setTimeout(function(){{var h=function(q){{return getComputedStyle(document.query
         elif key == "/story":
             b = ("<title>Company expands DEI program</title><meta property='og:type' content='article'><body style='margin:60px;font:18px sans-serif'><article><h1>Company expands DEI program</h1>" + "<p>The DEI office and progressives praised the plan. Critics call it woke. More details will follow next week, the company said.</p>" * 3 + "</article>").encode()
             s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
+        elif key.startswith("/svg-"):
+            w, h = key[5:].split("x"); b = f"<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}'><rect width='100%' height='100%' fill='#c80'/></svg>".encode()
+            s.send_response(200); s.send_header("Content-Type","image/svg+xml"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
+        elif key == "/mediaads":
+            # Ads that no list knows, and a box to block.
+            b = b"""<title>Media</title><body style='margin:20px;background:#fff'><div class=annoy><p id=box style='margin:0;width:300px;height:40px;background:#8cf'>annoying box</p></div><p id=story>the story</p>
+<div><a id=banner href='https://casino.example/x'><img src=/svg-728x90></a></div><div id=marked><small>Advertisement</small><img src=/svg-400x60></div>
+<div><a id=film href='https://casino.example/y'><video width=300 height=250 muted></video></a></div>
+<script>setTimeout(function(){fetch('/see-media-'+['banner','marked','film','story','box'].map(function(i){return i+'-'+(document.getElementById(i).getClientRects().length?'shown':'hidden')}).join('-'))},3000)</script>"""
+            s.send_response(200); s.send_header("Content-Type","text/html"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b); return
         elif key == "/type":
             # A text box that tells what is in it, and a button for "where does Tab go".
             b = b"""<title>Type</title><body style='margin:0;background:#fff'><textarea id=t aria-label=thebox style='position:fixed;left:20px;top:20px;width:600px;height:120px;box-sizing:border-box;padding:0;border:0;outline:1px solid;font:20px/30px Consolas,monospace'></textarea><script>t.focus();t.oninput=function(){fetch('/wrote-'+t.value.replace(/[^a-z]/gi,'_'))}</script>"""

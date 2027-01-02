@@ -3,7 +3,7 @@
 ; installer keep the old name, so updates, logins and the default browser choice live on.
 ; Build with build-installer.ps1
 #define AppName "Bumpyerion"
-#define AppVersion "0.2.0"
+#define AppVersion "0.2.1"
 #define AppExe "bumpyerion.exe"
 
 [Setup]

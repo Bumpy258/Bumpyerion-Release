@@ -16,6 +16,7 @@
 mod ads;
 mod alerts;
 mod control;
+mod games;
 mod habits;
 mod hello;
 mod music;
@@ -56,6 +57,11 @@ use wry::{
 /// The last number of the version (v0.2.0.N).
 fn revision() -> u32 {
     include_str!("../revision.txt").trim().parse().unwrap_or(0)
+}
+
+/// Grows with every version, also when the last number starts again at 1: 0.2.0.51 is 51, 0.2.1.1 is 1001.
+fn seen_number() -> u32 {
+    env!("CARGO_PKG_VERSION").rsplit('.').next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0) * 1000 + revision()
 }
 
 /// For example "0.2.0.13".
@@ -412,6 +418,9 @@ const JUNK_SCRIPT: &str = r#"
   var away = function (el) { el.style.setProperty('pointer-events', 'none', 'important'); };
   // An ad was stopped: take away the layer it came from when a box is under it. Over a plain video it can be the player's own.
   var clear = function () { if (last && Date.now() - last.t < 1000 && seeThrough(last.el) && over(last.x, last.y, /^IFRAME$/)) away(last.el); };
+  // Some pages change a link at the moment you press it.
+  var first = null, same = function (a, b) { try { return siteOf(new URL(a).hostname) === siteOf(new URL(b).hostname); } catch (e) { return true; } };
+  window.addEventListener('pointerdown', function (e) { var a = e.isTrusted && e.target.closest && e.target.closest('a[href]'); first = a ? { a: a, h: a.href } : null; }, true);
   ['pointerdown', 'click'].forEach(function (k) {
     window.addEventListener(k, function (e) { if (e.isTrusted) last = { el: e.target, x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
   });
@@ -446,9 +455,22 @@ const JUNK_SCRIPT: &str = r#"
     if (bad) { ask(bad); clear(); return; }
     return realClick.call(this);
   };
+  HTMLAnchorElement.prototype.dispatchEvent = function (e) {
+    var bad = e && e.type === 'click' && !this.isConnected && newTab(this) && junk(this.href);
+    if (bad) { ask(bad); clear(); return true; }
+    return EventTarget.prototype.dispatchEvent.call(this, e);
+  };
+  // A form can open a tab too.
+  var send = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () {
+    var bad = this.target && !/^_(self|top|parent)$/i.test(this.target) && !document.getElementsByName(this.target).length && junk(this.action);
+    if (bad) { ask(bad); clear(); return; }
+    return send.call(this);
+  };
   window.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a) return;
+    if (e.isTrusted && first && first.a === a && a.href !== first.h && !same(a.href, first.h) && /^https?:/.test(first.h)) { clicked = null; if (junk(a.href)) a.href = first.h; }
     var r = a.getBoundingClientRect();
     var cover = r.width * r.height > innerWidth * innerHeight * 0.6 || e.isTrusted && seeThrough(a) && over(e.clientX, e.clientY, /^(IFRAME|VIDEO)$/);
     if (e.isTrusted && !cover) { clicked = { t: Date.now(), h: a.hostname }; return; } // you picked this link
@@ -1109,8 +1131,8 @@ enum UserEvent {
     FgBack,
     /// Installed Steam games for a start page.
     Games(u32, Vec<steam::Game>),
-    /// A Steam game started (its id) or stopped (0).
-    GameRunning(u32),
+    /// A game started (see `games::Now`) or stopped (0).
+    GameRunning(games::Now),
     ToastMsg(String),
     /// News about a Bumpyerion update.
     /// The state of updates, and if GitHub answered.
@@ -1676,6 +1698,11 @@ struct App {
     games: Vec<steam::Game>,
     /// The Steam game running now, while game mode is on.
     game: Option<(u32, String)>,
+    /// The programs of ours that let the game go first.
+    stepped: Vec<u32>,
+    /// "Block this" was chosen in this tab: only then may its page name a box. And the last one, for Undo.
+    block_want: Option<u32>,
+    block_last: Option<(u32, String, String)>,
     /// Start again after installing the update.
     upd_restart: bool,
     /// Where the open menu goes when it is a dropdown (x, y, width, height).
@@ -3006,6 +3033,10 @@ impl App {
         }
         let (last, now) = (self.tab_opened, Instant::now());
         self.tab_opened = Some((from, now));
+        #[cfg(not(windows))]
+        if let Ok(mut t) = self.flags.opened.lock() {
+            *t = Some((from, now));
+        }
         self.proxy.ad_page(url, &page)
             || last.is_some_and(|(id, at)| id == from && now.duration_since(at) < Duration::from_millis(1500) && !self.page_clicked.is_some_and(|c| c > at))
     }
@@ -3111,6 +3142,8 @@ impl App {
         let ev_title = self.events.clone();
         let ev_load = self.events.clone();
         let ev_new = self.events.clone();
+        #[cfg(windows)]
+        let flags_new = self.flags.clone();
         let ev_ipc = self.events.clone();
         let ev_dl = self.events.clone();
         let ev_dl_done = self.events.clone();
@@ -3131,6 +3164,7 @@ impl App {
             .with_initialization_script_for_main_only(if self.settings.hide_nags && self.settings.adblock { include_str!("nag.js") } else { "" }, false)
             // On Linux the engine hides them itself.
             .with_initialization_script_for_main_only(if cfg!(windows) && self.settings.adblock { include_str!("hide.js") } else { "" }, true)
+            .with_initialization_script_for_main_only(include_str!("block.js"), true)
             .with_initialization_script_for_main_only(if private { String::new() } else { include_str!("type.js").replace("__CFG__", &self.type_cfg()).replace("__KEY__", &self.type_key) }, true)
             .with_initialization_script_for_main_only(if is_side(id) { String::new() } else { self.warn_script() }, true)
             .with_initialization_script_for_main_only(if private || is_side(id) { String::new() } else { self.spot_script(id) }, true)
@@ -3141,9 +3175,11 @@ impl App {
                     let _ = ev_nav.send_event(UserEvent::BadChoice(id, what.trim_end_matches('/').to_string()));
                     return false;
                 }
+                // It opened a tab and now goes somewhere else itself: the ad is in the place you don't look.
+                let under = flags_nav.opened.lock().is_ok_and(|t| t.is_some_and(|t| t.0 == id && t.1.elapsed() < Duration::from_millis(1200)));
                 if flags_nav.no_ad_pages.load(Ordering::Relaxed) && !flags_nav.ad_ok.lock().is_ok_and(|t| t.is_some_and(|t| t.0 == id && t.1.elapsed() < Duration::from_secs(10))) {
                     let page = here.lock().map(|h| h.clone()).unwrap_or_default();
-                    if ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
+                    if under && !page.is_empty() && ads_nav.other_site(&u, &page) || ads_nav.ad_page(&u, if page.is_empty() { "https://bumpyerion.invalid/" } else { &page }) {
                         if let Ok(mut r) = ads_nav.refused.lock() {
                             r.clone_from(&u);
                         }
@@ -3222,6 +3258,9 @@ impl App {
                 }
                 // Blank windows (e.g. a Document PiP request) must not become empty tabs.
                 if !is_blank(&u) {
+                    if let Ok(mut t) = flags_new.opened.lock() {
+                        *t = Some((id, Instant::now()));
+                    }
                     let _ = ev_new.send_event(UserEvent::OpenUrl(id, u));
                 }
                 NewWindowResponse::Deny
@@ -4269,6 +4308,70 @@ impl App {
         }
     }
 
+    /// What to hide on the page that is there now. The address comes from the engine, not from the page.
+    fn tell_boxes(&self, id: u32) {
+        let Some(host) = self.page_view(id).and_then(|v| v.url().ok()).and_then(|u| store::host_of(&u)) else { return };
+        let none = Vec::new();
+        let list = self.settings.site_prefs.get(&host).map_or(&none, |p| &p.blocks);
+        let media = self.settings.media_ads && self.settings.adblock && !self.proxy.allows(&host);
+        if media || !list.is_empty() {
+            self.run_in_page(id, &format!("window.__bumpBoxes && window.__bumpBoxes({}, {media})", serde_json::json!(list)));
+        }
+    }
+
+    /// Every open page of this site hides the boxes it should, and shows the others again.
+    fn boxes_changed(&self, host: &str) {
+        let none = Vec::new();
+        let list = self.settings.site_prefs.get(host).map_or(&none, |p| &p.blocks);
+        let js = format!("window.__bumpBoxes && window.__bumpBoxes({}, {})", serde_json::json!(list), self.settings.media_ads && self.settings.adblock && !self.proxy.allows(host));
+        let sides = self.side.iter().chain(&self.low).chain(&self.kept).map(|s| (s.id, &s.url));
+        for (id, _) in self.tabs.iter().filter(|t| !t.private).map(|t| (t.id, &t.url)).chain(sides).filter(|(_, u)| store::host_of(u).as_deref() == Some(host)) {
+            self.run_in_page(id, &js);
+        }
+    }
+
+    /// The box you picked with "Block this". Without `sel`: undo the last one.
+    fn block_box(&mut self, id: u32, sel: Option<&str>) {
+        let Some(host) = self.page_view(id).and_then(|v| v.url().ok()).and_then(|u| store::host_of(&u)) else { return };
+        if let Some(s) = sel {
+            if self.block_want.take() != Some(id) || !control::valid_block(s) {
+                return;
+            }
+            // Nothing about private pages is kept: only this page hides it.
+            if self.tabs.iter().any(|t| t.id == id && t.private) {
+                self.run_in_page(id, &format!("window.__bumpBoxes && window.__bumpBoxes({}, {})", serde_json::json!([s]), self.settings.media_ads && self.settings.adblock));
+                self.block_last = Some((id, String::new(), String::new()));
+                self.set_status("Blocked until you leave this private page");
+                return self.push_state();
+            }
+            let p = self.settings.site_prefs.entry(host.clone()).or_default();
+            if p.blocks.len() >= control::BLOCKS_MAX {
+                self.set_status("That's a lot of boxes for one site. Show some again first");
+                return self.push_state();
+            }
+            if !p.blocks.iter().any(|b| b == s) {
+                p.blocks.push(s.to_string());
+            }
+            self.block_last = Some((id, host.clone(), s.to_string()));
+            self.set_status(format!("Blocked on {host}"));
+        } else {
+            let Some((_, h, s)) = self.block_last.take().filter(|b| b.0 == id) else { return };
+            if h.is_empty() {
+                return self.run_in_page(id, "window.__bumpBoxes && window.__bumpBoxes([], false)");
+            }
+            if h != host {
+                return;
+            }
+            if let Some(p) = self.settings.site_prefs.get_mut(&host) {
+                p.blocks.retain(|b| *b != s);
+            }
+            self.set_status("It's back");
+        }
+        self.boxes_changed(&host);
+        self.save_prefs();
+        self.push_state();
+    }
+
     /// Get a picture the page itself may not read.
     /// The toolbar can read every kind of picture (JPEG, WebP, ...) and gives a PNG back as `pic_png`.
     fn pic_to_png(&mut self, b: &[u8]) {
@@ -4970,13 +5073,8 @@ impl App {
     }
 
     /// The game timer: starts, or stops and saves.
-    fn game_time(&mut self, id: u32) {
-        self.playing = (id > 0).then(|| {
-            if self.games.is_empty() {
-                self.games = steam::games();
-            }
-            (id, self.games.iter().find(|g| g.id == id).map_or(format!("Game {id}"), |g| g.name.clone()), 0)
-        });
+    fn game_time(&mut self, id: u32, name: &str) {
+        self.playing = (id > 0).then(|| (id, name.to_string(), 0));
         store::save_json("play.json", &self.play);
     }
 
@@ -4995,14 +5093,16 @@ impl App {
         }
     }
 
-    /// A Steam game started or stopped: make room for it, then put things back.
-    fn game_changed(&mut self, id: u32) {
-        self.game_time(id);
-        if id > 0 && self.settings.game_mode {
+    /// A game started or stopped: make room for it, then put things back. `name`: of a game that isn't from Steam.
+    fn game_changed(&mut self, id: u32, mut name: String) {
+        if name.is_empty() && id > 0 {
             if self.games.is_empty() {
                 self.games = steam::games();
             }
-            let name = self.games.iter().find(|g| g.id == id).map_or("a Steam game".to_string(), |g| g.name.clone());
+            name = self.games.iter().find(|g| g.id == id).map_or("a Steam game".to_string(), |g| g.name.clone());
+        }
+        self.game_time(id, &name);
+        if id > 0 && self.settings.game_mode {
             let mut slept = 0;
             self.each_window(|a| {
                 let ids: Vec<u32> = a.tabs.iter().filter(|t| !a.keeps_awake(&t.url)).map(|t| t.id).collect();
@@ -5012,6 +5112,7 @@ impl App {
             self.set_status(format!("Game mode: {name}. {slept} tab(s) put to sleep"));
             self.game = Some((id, name));
         } else if self.game.take().is_some() {
+            games::back(&std::mem::take(&mut self.stepped));
             self.set_status("Game mode off. Everything is back to normal");
         } else {
             return;
@@ -6412,6 +6513,14 @@ impl App {
             self.focus_view(&format!("t{id}"));
             return;
         }
+        if k == "boxes" {
+            self.tell_boxes(id);
+            return;
+        }
+        if k == "block" || k == "block_undo" {
+            self.block_box(id, if k == "block" { msg["s"].as_str() } else { None });
+            return;
+        }
         if k == "ctx" {
             let part = self.side.iter().map(|s| (s.id, self.flipped)).chain(self.low.iter().map(|s| (s.id, true))).find(|p| p.0 == id);
             if self.locked || !input_just_now() || self.active != Some(id) && self.split != Some(id) && part.is_none() {
@@ -6429,7 +6538,7 @@ impl App {
             let n = |k: &str| msg[k].as_f64().unwrap_or(0.0) * zoom;
             let text = |k: &str, max: usize| msg[k].as_str().unwrap_or("").chars().take(max).collect::<String>();
             self.ctx_page = id;
-            let info = serde_json::json!({ "x": left + n("x"), "y": top + n("y"), "link": text("link", 4000), "img": text("img", 4000), "sel": text("sel", 2000), "side": part.is_some() });
+            let info = serde_json::json!({ "x": left + n("x"), "y": top + n("y"), "link": text("link", 4000), "img": text("img", 4000), "sel": text("sel", 2000), "side": part.is_some(), "block": true });
             let _ = self.chrome.evaluate_script(&format!("window.ferrox && window.ferrox.ctxMenu({info})"));
             return;
         }
@@ -6826,6 +6935,10 @@ impl App {
                     }
                     if let Some(b) = msg["warn_off"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().warn_off = b;
+                    }
+                    if msg["blocks"] == false {
+                        self.settings.site_prefs.entry(host.clone()).or_default().blocks.clear();
+                        self.boxes_changed(&host);
                     }
                     if let Some(b) = msg["type_off"].as_bool() {
                         self.settings.site_prefs.entry(host.clone()).or_default().type_off = b;
@@ -7401,12 +7514,14 @@ impl App {
             "site_reset" => {
                 let host = msg["host"].as_str().unwrap_or("").to_string();
                 self.settings.site_prefs.remove(&host);
+                self.boxes_changed(&host);
                 self.save_prefs();
                 self.type_tell();
                 self.certs_forget();
             }
             "site_reset_all" => {
-                self.settings.site_prefs.clear();
+                let hosts: Vec<String> = self.settings.site_prefs.drain().filter(|(_, p)| !p.blocks.is_empty()).map(|(h, _)| h).collect();
+                hosts.iter().for_each(|h| self.boxes_changed(h));
                 self.save_prefs();
                 self.type_tell();
                 self.certs_forget();
@@ -7630,6 +7745,16 @@ impl App {
                     copy_text(t);
                     self.set_status("Copied");
                     self.push_state();
+                }
+            }
+            // From the right-click menu: that box. From the privacy card: pick one.
+            "block_this" => {
+                if let Some(id) = if msg["pick"] == true { self.active } else { Some(self.ctx_page) } {
+                    self.block_want = Some(id);
+                    if let Some(v) = self.page_view(id) {
+                        let _ = v.evaluate_script(&format!("window.__bumpPick && window.__bumpPick({})", msg["pick"] != true));
+                        let _ = v.focus();
+                    }
                 }
             }
             "ctx_copy" => {
@@ -7958,6 +8083,12 @@ impl App {
                 }
                 if let Some(v) = msg["grammar"].as_bool() {
                     s.grammar = v;
+                }
+                if let Some(v) = msg["media_ads"].as_bool() {
+                    s.media_ads = v;
+                }
+                if let Some(v) = msg["backup_weekly"].as_bool() {
+                    s.backup_weekly = v;
                 }
                 if let Some(v) = msg["hide_nags"].as_bool() {
                     s.hide_nags = v;
@@ -8477,6 +8608,14 @@ impl App {
         let due = self.upd_look.map_or(self.ticks >= 12, |t| t.elapsed() >= Duration::from_secs(self.settings.update_every.clamp(1, 60) * 60));
         if due && self.settings.update_mode != "off" && self.game.is_none() {
             self.update_check(false, false);
+        }
+        if self.stepped.is_empty() && self.game.is_some() || self.game.is_some() && self.ticks % 15 == 0 {
+            self.stepped.extend(games::step_back());
+        }
+        if self.settings.backup_weekly && self.game.is_none() && self.ticks % 3600 == 60 {
+            self.settings.save();
+            let day = problems::when((store::now_secs() as i64 + self.tz_min * 60).max(0) as u64);
+            std::thread::spawn(move || store::weekly_backup(&store::backups_dir(), &day[..10]));
         }
         self.maybe_toast();
         self.next_note();
@@ -9906,10 +10045,10 @@ fn main() -> wry::Result<()> {
     let first_run = !store::config_dir().join("settings.json").exists();
     let mut settings = Settings::load();
     if first_run {
-        settings.seen_rev = revision(); // "What's new" is for people who update
+        settings.seen_rev = seen_number(); // "What's new" is for people who update
     }
-    let news_from = settings.seen_rev.min(revision());
-    settings.seen_rev = revision();
+    let news_from = settings.seen_rev.min(seen_number());
+    settings.seen_rev = seen_number();
     // Extensions can break the web engine. If the last start with them never finished, turn them off.
     let ext_mark = store::config_dir().join("extensions-starting");
     if ext_mark.exists() {
@@ -9985,15 +10124,15 @@ fn main() -> wry::Result<()> {
         });
     }
 
-    // Watch for Steam games, only on computers that have Steam.
-    if steam::root().is_some() {
+    // Watch for games. On Linux only Steam's.
+    if cfg!(windows) || steam::root().is_some() {
         let ev = events.clone();
         std::thread::spawn(move || {
-            let mut last = 0;
+            let (mut last, mut watch) = ((0, String::new()), games::Watch::default());
             loop {
-                let now = steam::running();
+                let now = watch.now();
                 if now != last {
-                    last = now;
+                    last = now.clone();
                     if ev.send_event(UserEvent::GameRunning(now)).is_err() {
                         break;
                     }
@@ -10106,7 +10245,7 @@ fn main() -> wry::Result<()> {
             if crashed {
                 n.push(alerts::Note { title: "Bumpyerion crashed last time".into(), text: "Settings > Updates can make a problem report.".into(), go: "Open Settings", no: "Later", act: alerts::Go::Settings, kind: "" });
             }
-            if news_from < revision() {
+            if news_from < seen_number() {
                 n.push(alerts::Note { title: format!("Updated to v{}", full_version()), text: "Bumpyerion has something new for you.".into(), go: "See what's new", no: "Close", act: alerts::Go::WhatsNew, kind: "new" });
             }
             n
@@ -10116,6 +10255,9 @@ fn main() -> wry::Result<()> {
         alerts: store::load_json("alerts.json"),
         games: Vec::new(),
         game: None,
+        stepped: Vec::new(),
+        block_want: None,
+        block_last: None,
         menu_at: None,
         vault,
         pending: None,
@@ -10734,7 +10876,7 @@ fn main() -> wry::Result<()> {
                     app.push_state();
                 }
                 UserEvent::Wishlist(g) => app.wish_got(g),
-                UserEvent::GameRunning(id) => app.game_changed(id),
+                UserEvent::GameRunning((id, name)) => app.game_changed(id, name),
                 UserEvent::ToastMsg(what) => {
                     app.toast_view = None;
                     let yes = what == "go";
