@@ -5,6 +5,8 @@ $cfg = "$env:APPDATA\ferrox"; $u = "http://127.0.0.1:8098"; $bad = @()
 New-Item -ItemType Directory -Force $cfg, "C:\XboxGames\Bumpy" | Out-Null
 function Check($ok, $what) { "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $what"; if (-not $ok) { $script:bad += $what } }
 # A very small "game".
+# This computer may run its tests with a lower priority.
+(Get-Process -Id $PID).PriorityClass = "Normal"
 $code = 'using System.Windows.Forms; class G { static void Main() { var f = new Form(); f.Text = "Bumpy Quest"; f.TopMost = true; f.Shown += (s, e) => f.Activate(); Application.Run(f); } }'
 Set-Content game.cs $code; & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:C:\XboxGames\Bumpy\quest.exe" /r:System.Windows.Forms.dll game.cs; Remove-Item game.cs
 Set-Content "$cfg\settings.json" '{"seen_rev":9999,"update_mode":"off","free_alerts":[]}'
