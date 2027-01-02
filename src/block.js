@@ -10,7 +10,7 @@
 
   // ---- what you blocked
   var keep = function () { if (sheet && document.adoptedStyleSheets.indexOf(sheet) < 0) document.adoptedStyleSheets = Array.from(document.adoptedStyleSheets).concat(sheet); };
-  def('__bumpBoxes', function (list, ads) {
+  var boxes = function (list, ads) {
     if (!sheet && list.length) sheet = new CSSStyleSheet();
     if (sheet) {
       while (sheet.cssRules.length) sheet.deleteRule(0);
@@ -18,7 +18,9 @@
       keep();
     }
     media = !!ads; if (media) soon();
-  });
+  };
+  def('__bumpBoxes', boxes);
+  if (cw) cw.addEventListener('message', function (e) { if (e.data && e.data.bump === 'boxes') boxes(e.data.a, e.data.b); });
 
   // ---- media ads
   var SIZES = ['728x90', '970x90', '970x250', '980x120', '930x180', '468x60', '234x60', '900x250', '950x90', '300x250', '336x280', '300x600', '300x1050', '160x600', '120x600', '240x400', '250x360', '580x400', '320x50', '320x100', '300x50', '300x100'];

@@ -4351,7 +4351,7 @@ impl App {
         let list = self.settings.site_prefs.get(&host).map_or(&none, |p| &p.blocks);
         let media = self.settings.media_ads && self.settings.adblock && !self.proxy.allows(&host);
         if media || !list.is_empty() {
-            self.run_in_page(id, &format!("window.__bumpBoxes && window.__bumpBoxes({}, {media})", serde_json::json!(list)));
+            self.tell_page(id, "boxes", serde_json::json!(list), media.into());
         }
     }
 
@@ -4359,10 +4359,10 @@ impl App {
     fn boxes_changed(&self, host: &str) {
         let none = Vec::new();
         let list = self.settings.site_prefs.get(host).map_or(&none, |p| &p.blocks);
-        let js = format!("window.__bumpBoxes && window.__bumpBoxes({}, {})", serde_json::json!(list), self.settings.media_ads && self.settings.adblock && !self.proxy.allows(host));
+        let (list, media) = (serde_json::json!(list), self.settings.media_ads && self.settings.adblock && !self.proxy.allows(host));
         let sides = self.side.iter().chain(&self.low).chain(&self.kept).map(|s| (s.id, &s.url));
         for (id, _) in self.tabs.iter().filter(|t| !t.private).map(|t| (t.id, &t.url)).chain(sides).filter(|(_, u)| store::host_of(u).as_deref() == Some(host)) {
-            self.run_in_page(id, &js);
+            self.tell_page(id, "boxes", list.clone(), media.into());
         }
     }
 
@@ -4375,7 +4375,7 @@ impl App {
             }
             // Nothing about private pages is kept: only this page hides it.
             if self.tabs.iter().any(|t| t.id == id && t.private) {
-                self.run_in_page(id, &format!("window.__bumpBoxes && window.__bumpBoxes({}, {})", serde_json::json!([s]), self.settings.media_ads && self.settings.adblock));
+                self.tell_page(id, "boxes", serde_json::json!([s]), (self.settings.media_ads && self.settings.adblock).into());
                 self.block_last = Some((id, String::new(), String::new()));
                 self.set_status("Blocked until you leave this private page");
                 return self.push_state();
@@ -4393,7 +4393,7 @@ impl App {
         } else {
             let Some((_, h, s)) = self.block_last.take().filter(|b| b.0 == id) else { return };
             if h.is_empty() {
-                return self.run_in_page(id, "window.__bumpBoxes && window.__bumpBoxes([], false)");
+                return self.tell_page(id, "boxes", serde_json::json!([]), false.into());
             }
             if h != host {
                 return;
@@ -4406,6 +4406,20 @@ impl App {
         self.boxes_changed(&host);
         self.save_prefs();
         self.push_state();
+    }
+
+    /// Something for `hide.js` or `block.js`. On Windows as a message: a script from outside counts as a click there, and a
+    /// video that waits for one would start.
+    fn tell_page(&self, id: u32, what: &str, a: Value, b: Value) {
+        let Some(v) = self.page_view(id) else { return };
+        #[cfg(windows)]
+        {
+            use wry::WebViewExtWindows;
+            let m = windows_core::HSTRING::from(serde_json::json!({ "bump": what, "a": a, "b": b }).to_string());
+            let _ = unsafe { v.webview().PostWebMessageAsJson(&m) };
+        }
+        #[cfg(not(windows))]
+        let _ = v.evaluate_script(&format!("(window.{0})&&window.{0}({a},{b})", if what == "hide" { "__bumpHide" } else { "__bumpBoxes" }));
     }
 
     /// Get a picture the page itself may not read.
@@ -6409,7 +6423,7 @@ impl App {
             let names = |k: &str| msg[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).take(8000).collect::<Vec<_>>());
             let css = self.proxy.hides(page, names("c").map(|c| (c, names("i").unwrap_or_default())));
             if !css.is_empty() {
-                self.run_in_page(id, &format!("window.__bumpHide && window.__bumpHide({})", Value::from(css)));
+                self.tell_page(id, "hide", css.into(), Value::Null);
             }
             return;
         }

@@ -554,6 +554,7 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 ## Block this, media ads, games, backups (v0.2.1.1)
 
 - `block.js` asks `boxes` at page start; the app answers with the selectors you blocked there and if media ads are to go. The address comes from the engine, so a page can't ask about other sites. A page can only name a box right after you chose "Block this" (`block_want`). Selectors are in `site_prefs.<host>.blocks`, at most 60, checked by `control::valid_block`. Private tabs: nothing is kept.
+- The app talks to `hide.js` and `block.js` with web messages (`tell_page`), never with a script: on Windows that counts as a click, and paused videos would start.
 - Media ads: a picture with exactly an ad size (also doubled) or a video or canvas of that size that links to another site, anything alone in a box with the word "Advertisement", or a stuck box with a picture link to another site. Not in search engines, and not when the link has a real text. Ads inside a video stream (YouTube, Twitch) can't be seen this way.
 - `games.rs`: Steam's number first, then the program in front (Windows): a folder that only holds games, Windows' own list (`GameConfigStore`), or a Java window named Minecraft. It lasts until that program ends. Our programs of normal priority go one lower and back again.
 - Junk tabs: a link that changes when pressed is put back, hidden forms and loose links count too, and a page that opened a tab can't go to another site itself within 1.2 s.
