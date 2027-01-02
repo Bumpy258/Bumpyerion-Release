@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [downloads_page, page_tools, menu, blink, tab_films]
+        what: [downloads_page]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

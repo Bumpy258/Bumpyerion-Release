@@ -8042,6 +8042,7 @@ impl App {
                 }
             }
             "dl_drag" => {
+                problems::log(&format!("drag asked {id:?} {:?}", id.and_then(|id| self.download_path(id)).map(|p| p.exists())));
                 if let Some(p) = id.and_then(|id| self.download_path(id)).filter(|p| p.exists()) {
                     drag_file(&self.window, &p);
                 }
@@ -9876,6 +9877,25 @@ fn launch_path(path: &std::path::Path) {
     }
 }
 
+/// Asks the mouse itself, not our window, if the button is still down.
+#[cfg(windows)]
+#[windows_core::implement(windows::Win32::System::Ole::IDropSource)]
+struct Dragging;
+
+#[cfg(windows)]
+impl windows::Win32::System::Ole::IDropSource_Impl for Dragging_Impl {
+    fn QueryContinueDrag(&self, esc: windows_core::BOOL, _keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS) -> windows_core::HRESULT {
+        use windows::Win32::{Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, S_OK}, UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON}};
+        // SAFETY: a plain question.
+        let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
+        if esc.as_bool() { DRAGDROP_S_CANCEL } else if down { S_OK } else { DRAGDROP_S_DROP }
+    }
+
+    fn GiveFeedback(&self, _: windows::Win32::System::Ole::DROPEFFECT) -> windows_core::HRESULT {
+        windows::Win32::Foundation::DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
 /// Drag a file out of the window, as if from its folder. The mouse button went down in the web engine's window, which is
 /// another program: for the time of the drag we share its view of the mouse, else Windows thinks no button is pressed.
 #[cfg(windows)]
@@ -9893,9 +9913,12 @@ fn drag_file(window: &Window, path: &std::path::Path) {
         let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return };
         let mut at = POINT::default();
         let _ = GetCursorPos(&mut at);
+        let way = std::env::var("FERROX_DRAG").unwrap_or_default();
         let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(WindowFromPoint(at), None));
-        let shared = other != 0 && other != me && AttachThreadInput(me, other, true).as_bool();
-        let r = SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, None::<&IDropSource>, DROPEFFECT_COPY);
+        let shared = way != "plain" && other != 0 && other != me && AttachThreadInput(me, other, true).as_bool();
+        let source: IDropSource = Dragging.into();
+        problems::log(&format!("drag starts {way}, shared {shared}"));
+        let r = if way == "own" || way == "plain" { SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, &source, DROPEFFECT_COPY) } else { SHDoDragDrop(Some(HWND(window.hwnd() as _)), &data, None::<&IDropSource>, DROPEFFECT_COPY) };
         if shared {
             let _ = AttachThreadInput(me, other, false);
         }
