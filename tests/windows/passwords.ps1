@@ -28,9 +28,18 @@ if (-not $saved) { "When it should ask:"; $asked; "After that:"; Look 0 0 1000 7
 $typed = Hit "/got-Hunter-22-secret"
 [W]::Click($h, 106, 187); Start-Sleep 3; [W]::Click($h, 140, 222); Start-Sleep 4
 $filled = Hit "/got-Hunter-22-secret"
+# Is it in a known leak? This asks the real list.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function All { [System.Windows.Automation.AutomationElement]::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } }
+[W]::Click($h, 700, 500); Start-Sleep 1; Write-Keys "^k"; Start-Sleep 1; Write-Keys "passwords"; Write-Keys "{ENTER}"; Start-Sleep 3
+$b = All | Where-Object { $_.Current.Name -eq "Check leaks" } | Select-Object -First 1
+if ($b) { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 7 }
+$leak = [regex]::Match(((All | ForEach-Object { $_.Current.Name }) -join " | "), "None of your 1 passwords are in a known leak|1 of 1 were in a known leak|The leak list didn't answer").Value; "Leak check: $leak"
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 "Passwords: second page $second, saved: $saved, typed $typed time(s), then filled in: $($filled -gt $typed)"
 if (-not $alive) { throw "Bumpyerion stopped" }
 if (-not $saved) { throw "The password was not saved" }
 if ($filled -le $typed) { throw "The password was not filled in" }
+
+if ($leak -notmatch "of your 1|1 of 1") { throw "The leak check gave no answer" }
