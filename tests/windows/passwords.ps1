@@ -34,7 +34,7 @@ function All { [System.Windows.Automation.AutomationElement]::FromHandle($h).Fin
 [W]::Click($h, 700, 500); Start-Sleep 1; Write-Keys "^k"; Start-Sleep 1; Write-Keys "passwords"; Write-Keys "{ENTER}"; Start-Sleep 3
 $b = All | Where-Object { $_.Current.Name -eq "Check leaks" } | Select-Object -First 1
 if ($b) { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 7 }
-$leak = [regex]::Match(((All | ForEach-Object { $_.Current.Name }) -join " | "), "None of your 1 passwords are in a known leak|1 of 1 were in a known leak|The leak list didn't answer").Value; "Leak check: $leak"
+$leak = [regex]::Match(((All | ForEach-Object { $_.Current.Name }) -join " | "), "None of your 1 passwords are in a known leak|1 of 1 were in a known leak|The leak list didn't answer").Value; "Leak check: $leak"; if (-not $leak) { "On screen: $((All | ForEach-Object { $_.Current.Name }) -join " | ")" }
 $alive = -not $p.HasExited
 Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 "Passwords: second page $second, saved: $saved, typed $typed time(s), then filled in: $($filled -gt $typed)"
