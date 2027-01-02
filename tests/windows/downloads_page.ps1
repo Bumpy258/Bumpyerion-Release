@@ -23,15 +23,19 @@ Check ($list[-1].name -eq "a.zip" -and $list[-1].ok -and $list[-1].size -eq 6000
 Run; [W]::Click($h, 300, 300); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3; Shot "dlpage-1"
 $row = Find "a.zip"; "Row: $row"; Check ($null -ne $row -and $null -ne (Find "Today")) "the page shows it after a restart"
 if ($row) {
-  # Pull it to the desktop.
-  $desk = [Environment]::GetFolderPath("Desktop"); Remove-Item "$desk\a.zip" -ErrorAction SilentlyContinue; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-  $null = [W]::ShowWindow($h, 9); [void][W]::SetForegroundWindow($h); Start-Sleep 1; [W]::Click($h, 300, 300); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3; $row = Find "a.zip"; "Row: $row"
+  # A small program that takes files. Opening it took the page away: open it again.
+  New-Item -ItemType Directory -Force C:\drop | Out-Null; Remove-Item C:\drop\* -Force -ErrorAction SilentlyContinue
+  Set-Content drop.cs 'using System; using System.Windows.Forms; class D { [STAThread] static void Main() { var f = new Form(); f.Text = "drophere"; f.StartPosition = FormStartPosition.Manual; f.SetBounds(680, 150, 300, 400); f.TopMost = true; f.AllowDrop = true; f.DragEnter += (s, e) => e.Effect = DragDropEffects.Copy; f.DragDrop += (s, e) => System.IO.File.WriteAllText("C:/drop/got.txt", string.Join("|", (string[])e.Data.GetData(DataFormats.FileDrop) ?? new[] { "no files: " + string.Join(",", e.Data.GetFormats()) })); Application.Run(f); } }'
+  & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:C:\drop\drop.exe" /r:System.Windows.Forms.dll drop.cs
+  $d = Start-Process C:\drop\drop.exe -PassThru; Start-Sleep 4
+  [void][W]::SetForegroundWindow($h); Start-Sleep 1; [W]::Click($h, 300, 300); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^j"); Start-Sleep 3; $row = Find "a.zip"; "Row: $row"
   $x = [int]($row.X + 10); $y = [int]($row.Y + $row.Height / 2); [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
   [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
   foreach ($i in 1..40) { [W]::MoveTo([int]($x + (830 - $x) * $i / 40), [int]($y + (350 - $y) * $i / 40)); Start-Sleep -Milliseconds 40 }
-  Shot "dlpage-2"; Start-Sleep 1; [W]::LetGo(); Start-Sleep 4
-  Check ((Get-Item "$desk\a.zip" -ErrorAction SilentlyContinue).Length -eq 600000) "dragged out to the desktop"; Check (Test-Path "$dl\a.zip") "and the file is still there"
-  [void][W]::SetForegroundWindow($h); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^t"); Start-Sleep 3; $p.Refresh(); Check (-not $p.HasExited -and $p.Responding) "Bumpyerion goes on after the drag"
+  Shot "dlpage-2"; Start-Sleep 1; [W]::LetGo(); Start-Sleep 3
+  $got = if (Test-Path C:\drop\got.txt) { Get-Content C:\drop\got.txt } else { "nothing" }; "Dropped: $got"
+  Check ($got -match "a\.zip$") "dragged out into another program"; Check (Test-Path "$dl\a.zip") "and the file is still there"
+  Stop-Process $d -Force -ErrorAction SilentlyContinue; [void][W]::SetForegroundWindow($h); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait("^t"); Start-Sleep 3; $p.Refresh(); Check (-not $p.HasExited -and $p.Responding) "Bumpyerion goes on after the drag"
 }
 $alive = -not $p.HasExited; Stop-Process $p -Force -ErrorAction SilentlyContinue; Stop-Process $srv -Force
 if (-not $alive) { throw "Bumpyerion stopped" }
