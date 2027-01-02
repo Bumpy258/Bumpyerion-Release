@@ -1353,13 +1353,13 @@
           <small class="dim">Shared bandwidth cap across all tabs.</small>
         </div>
         <div class="card"><h3>Game mode</h3>
-          <div class="row"><span>Make room for Steam games</span>${flagSw("game_mode")}</div>
+          <div class="row"><span>Make room for games</span>${flagSw("game_mode")}</div>
           <div class="row"><span>Internet cap while playing</span><select id="gnet">${[0, 512, 1024, 2048, 5120].map(v => opt(v, se.game_net_kbps == null ? 1024 : se.game_net_kbps, v ? (v >= 1024 ? (v / 1024) + " MB/s" : v + " KB/s") : "No cap")).join("")}</select></div>
-          <small class="dim">${S.game ? "On now: " + esc(S.game) + ". " : ""}When a Steam game starts, background tabs go to sleep, animations stop and Bumpyerion uses less internet. It all goes back to normal when you quit. Tabs playing sound and sites that never sleep stay awake.</small></div>
+          <small class="dim">${S.game ? "On now: " + esc(S.game) + ". " : ""}When a game starts, background tabs go to sleep, animations stop, and the game goes first for the processor and the internet. It all goes back to normal when you quit. ${S.platform === "windows" ? "Works with Steam, Minecraft, Roblox, Epic, Riot, Xbox and other games Windows knows." : "On Linux this works with Steam games."} Tabs playing sound and sites that never sleep stay awake.</small></div>
         <div class="card"><h3>Game timer</h3>${(() => { const p = S.play || {}, [day, week] = p.days || [[], []], sum = (l) => l.reduce((n, x) => n + x[1], 0), t = (s) => { const m = Math.floor(s / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
           return (p.now ? `<div class="row"><span>Playing now: ${esc(p.now[0])}</span><b>${t(p.now[1])}</b></div>` : "") + `<div class="row"><span>Today</span><b>${t(sum(day))}</b></div>` + day.map(x => `<div class="row"><small class="n">${esc(x[0])}</small><small>${t(x[1])}</small></div>`).join("") + `<div class="row"><span>Last 7 days</span><b>${t(sum(week))}</b></div>` + (week.length ? `<div class="row"><small class="n">Most: ${esc(week[0][0])}, ${t(week[0][1])}</small><button class="act" id="playclear">Clear</button></div>` : ""); })()}
           <div class="row"><span>Remind me to take a break</span><select id="breakmin">${[[0, "Never"], [30, "Every 30 min"], [60, "Every hour"], [90, "Every 1.5 hours"], [120, "Every 2 hours"]].map(([v, l]) => opt(v, se.break_min || 0, l)).join("")}</select></div>
-          <small class="dim">Counts Steam games while Bumpyerion is open, only on this computer. The reminder is a small box at the top of the screen. Games in real full screen hide it; then the taskbar button blinks.</small></div>
+          <small class="dim">Counts games while Bumpyerion is open, only on this computer. The reminder is a small box at the top of the screen. Games in real full screen hide it; then the taskbar button blinks.</small></div>
         <div class="card"><h3>Hot tabs killer</h3>
           <div class="row"><span>Sleep idle tabs after</span>
             <select id="idle">${[0, 5, 15, 30, 60].map(v => opt(v, se.idle_minutes, v ? v + " min" : "Never")).join("")}</select></div>
@@ -1492,7 +1492,7 @@
           <small class="dim">"Ask" means the site asks you first. Change these in Privacy and security. The web view remembers your answers per site; to forget them all, use Clean now in Bumpy Cleaner (it also signs you out).</small>
           <div class="row"><span></span><button class="act" id="gopriv">Open privacy settings</button></div></div>
         <div class="card"><h3>Sites with your own settings (${prefs.length})</h3>
-          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.warn_off ? "no warnings" : "", p.type_off ? "no typing help" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
+          ${prefs.length ? prefs.map(([host, p]) => `<div class="row"><span class="n" title="${esc(host)}">${esc(host)}</span><small class="dim">${[p.zoom ? Math.round(p.zoom * 100) + "%" : "", p.adblock_off ? "ads allowed" : "", p.tabs_ok ? "new tabs allowed" : "", p.warn_off ? "no warnings" : "", (p.blocks || []).length ? p.blocks.length + " blocked" : "", p.type_off ? "no typing help" : "", p.play_ok ? "videos start" : "", p.pip_ok ? "PiP button" : "", p.dark ? "dark" : "", p.cert_ok ? "not secure, allowed" : ""].filter(Boolean).join(", ")}</small><button class="act" data-sreset="${esc(host)}">Reset</button></div>`).join("") + `<div class="row"><span></span><button class="act" id="sresetall">Reset all</button></div>` : `<small class="dim">Zoom, dark look, ad-blocker choices and "Continue anyway" show up here.</small>`}</div>
         <div class="card"><h3>Never sleep these sites (${awake.length})</h3>
           ${awake.length ? awake.map(a => `<div class="row"><span class="n">${esc(a)}</span><button class="act" data-awake="${esc(a)}">Remove</button></div>`).join("") : `<small class="dim">Music, chat and meeting tabs can stay awake even when Bumpy Control sleeps others. Add the current site from its tab menu (right-click the tab) or below.</small>`}
           <div class="row"><input class="txt" id="awnew" placeholder="example.com" style="flex:1"><button class="act" id="awadd">Add</button></div></div>`;
@@ -1561,6 +1561,8 @@
           ${sp.cert_ok ? `<div class="row"><span>&#9888; Not secure, and you chose to continue</span><button class="act" data-certask>Ask me again</button></div>` : ""}
           <div class="row"><span>Pause ad blocker here</span><div class="switch ${sp.adblock_off ? "on" : ""}" data-sp="adblock_off"></div></div>
           <small class="dim">Pausing only stops blocking this site's own addresses; ads from other companies are still blocked.</small>
+          <div class="row"><span>Block a box on this page</span><button class="act" id="pickbox">Pick it</button></div>
+          ${(sp.blocks || []).length ? `<div class="row"><span>You blocked ${sp.blocks.length} here</span><button class="act" id="showbox">Show again</button></div>` : ""}
           <div class="row"><span>Videos may start by themselves</span><div class="switch ${sp.play_ok ? "on" : ""}" data-sp="play_ok"></div></div>
           <div class="row"><span>Show PiP button here</span><div class="switch ${sp.pip_ok ? "on" : ""}" data-sp="pip_ok"></div></div>
           <div class="row"><span>Let this site open new tabs</span><div class="switch ${sp.tabs_ok ? "on" : ""}" data-sp="tabs_ok"></div></div>
@@ -1572,6 +1574,7 @@
       html = `<h2>Privacy and security <span id="xp">&#10005;</span></h2>
         <div class="card"><h3>This page</h3><div class="row"><span>${esc(sec)}</span></div>
           <div class="row"><span>Ad and tracker blocker</span>${toggle(se.adblock, "adblock")}</div>
+          <div class="row"><span>Also picture, GIF and video ads the lists miss</span>${flagSw("media_ads")}</div>
           <div class="row"><span>Private tab</span><button class="act" id="gopt">New private tab</button></div>
           <small class="dim">Private tabs keep no history, never offer to save passwords, and discard cookies when closed. Ctrl+Shift+N.</small></div>
         ${siteCard}
@@ -1669,7 +1672,7 @@
           <div class="row"><input class="txt" id="mkname" maxlength="30" placeholder="Theme name" style="flex:1"><button class="act primary" id="mksave">Save</button></div>
           <small class="dim" id="mkmsg">Changes show right away. Start from any theme above, then save it under a new name. A theme you share takes its picture with it.</small></div>`;
     } else if (panel === "whatsnew") {
-      const rev = (v) => +String(v).split(".")[3] || 0, from = S.news_from == null ? 0 : S.news_from, tag = { new: "New", better: "Better", fixed: "Fixed" };
+      const rev = (v) => { const n = String(v).split(".").map(Number); return (n[2] || 0) * 1000 + (n[3] || 0); }, from = S.news_from == null ? 0 : S.news_from, tag = { new: "New", better: "Better", fixed: "Fixed" };
       html = `<h2><span class="big">What's new in Bumpyerion <b>v${esc(S.version || "")}.${esc(String(S.revision || 0))}</b></span><span id="xp">&#10005;</span></h2>` +
         NEWS.map((v, n) => { const mine = rev(v.v) > from; return `<details class="ver" ${mine || !n ? "open" : ""}><summary><b>v${esc(v.v)}</b><small>${esc(v.date)}</small>${mine ? `<i class="tag new">New for you</i>` : ""}</summary>` +
           v.items.map(x => `<div class="nwi"><span class="ic">${esc(x[1])}</span><div class="bd"><b>${esc(x[2])}</b> <i class="tag ${tag[x[0]] ? x[0] : "new"}">${tag[x[0]] || "New"}</i><small>${esc(x[3])}</small></div>${x[4] ? `<button class="act" data-goto="${esc(x[4])}">Try it</button>` : ""}</div>`).join("") + `</details>`; }).join("");
@@ -1796,8 +1799,10 @@
           <div class="row"><span>Look on this computer</span><button class="act" id="impfind">Find browsers</button></div>
           ${D.imp ? (D.imp.length ? D.imp.map(x => `<div class="row"><span>${esc(x.name)} <small class="dim">${x.n} bookmarks</small></span><button class="act primary" data-imp="${x.i}">Import</button></div>`).join("") : `<small class="dim">No supported browser found.</small>`) : ""}</div>
         <div class="card"><h3>Backup and restore</h3>
-          <p class="dim" style="margin-bottom:8px">Saves one file with your settings, bookmarks, workspaces, notes, reading list, page scripts and locked password vault. History, open tabs and the AI key are left out.</p>
+          <p class="dim" style="margin-bottom:8px">Saves one file with your settings, bookmarks, themes with their pictures, workspaces, notes, reading list, your words, page scripts and locked password vault. History, open tabs and the AI key are left out.</p>
           <div class="row"><button class="act primary" id="backup">Save a backup</button><button class="act" id="restore">Restore...</button></div>
+          <div class="row"><span>Also by itself, once a week</span>${flagSw("backup_weekly")}</div>
+          <small class="dim">The last four are kept in Documents, in "Bumpyerion backups".</small>
           <input type="file" id="restoref" accept=".json" style="display:none">
           <small class="dim keep">Restoring replaces what you have now, and the old files are kept beside the new ones as .old. Only restore files you made yourself. The vault needs the master password it had in the backup.</small></div>
         ${S.platform === "windows" ? `<div class="card"><h3>Extensions (experimental)</h3>
@@ -1950,7 +1955,7 @@
     if (q("#bigup")) q("#bigup").onclick = (e) => { e.target.textContent = "Updating..."; post({ cmd: "blocklist_update", force: true }); };
     if (q("#backup")) q("#backup").onclick = () => post({ cmd: "backup" });
     if (q("#restore")) q("#restore").onclick = () => q("#restoref").click();
-    if (q("#restoref")) q("#restoref").onchange = (e) => readFile(e.target.files[0], (txt) => post({ cmd: "restore", data: txt }));
+    if (q("#restoref")) q("#restoref").onchange = (e) => readFile(e.target.files[0], (txt) => post({ cmd: "restore", data: txt }), 250);
     if (q("#extsw")) q("#extsw").onclick = () => post({ cmd: "set", extensions: !se.extensions });
     if (q("#extdir")) q("#extdir").onclick = () => post({ cmd: "ext_folder" });
     el.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => { const [p, cat] = b.dataset.goto.split(":"); if (cat) post({ cmd: "set", set_cat: cat }); if (p === "welcome") tour = 0; togglePanel(p); });
@@ -2211,6 +2216,8 @@
     el.querySelectorAll("[data-warn]").forEach(s => s.onclick = () => post({ cmd: "set", warn: s.dataset.warn }));
     if (q("#warnw")) q("#warnw").onchange = (e) => post({ cmd: "set", warn_words: e.target.value });
     el.querySelectorAll("[data-wordsclr]").forEach(s => s.onclick = () => post({ cmd: "words_clear" }));
+    if (q("#pickbox")) q("#pickbox").onclick = () => { post({ cmd: "panel", open: false }); post({ cmd: "block_this", pick: true }); };
+    if (q("#showbox")) q("#showbox").onclick = () => post({ cmd: "site_pref", blocks: false });
     el.querySelectorAll("[data-certask]").forEach(s => s.onclick = () => post({ cmd: "site_pref", cert_ok: false }));
     el.querySelectorAll("[data-flag]").forEach(s => s.onclick = () => post({ cmd: "set", [s.dataset.flag]: !flag(s.dataset.flag) }));
     el.querySelectorAll("[data-sw=bmbar]").forEach(s => s.onclick = () => post({ cmd: "set", bookmarks_bar: se.bookmarks_bar === false }));
@@ -2305,9 +2312,9 @@
   }
 
   // ---- import helpers ----
-  function readFile(f, cb) {
+  function readFile(f, cb, mb = 14) {
     if (!f) return;
-    if (f.size > 14 * 1024 * 1024) { alert("That file is too large."); return; }
+    if (f.size > mb * 1024 * 1024) { alert("That file is too large."); return; }
     const r = new FileReader(); r.onload = () => cb(String(r.result || "")); r.readAsText(f);
   }
   function parseBookmarksHtml(txt) {
@@ -2587,6 +2594,7 @@
       add(...(a.can_back ? [{ l: "Back", i: "undo", k: "Alt+Left", run: () => post({ cmd: "shortcut", k: "back" }) }] : []), ...(a.can_forward ? [{ l: "Forward", i: "exit", k: "Alt+Right", run: () => post({ cmd: "shortcut", k: "forward" }) }] : []), { l: "Reload", i: "undo", k: "Ctrl+R", run: () => post({ cmd: "reload" }) });
       add({ l: "Bookmark this page", i: "star", k: "Ctrl+D", run: () => $("#star").onclick() }, { l: "Copy the address", i: "copy", run: () => post({ cmd: "copy_text", t: a.url || "" }) }, { l: "Print or save as PDF", i: "page", k: "Ctrl+P", run: () => runAction("print") }, { l: "Screenshot an area", i: "cam", k: "Ctrl+Shift+S", run: () => runAction("screenshot_area") });
     }
+    if (m.block) add({ l: "Block this", i: "shield", run: () => post({ cmd: "block_this" }) });
     ctxOpen(items, m.x, m.y);
   }
   // A list beside the menu. `from` makes it again after a switch was pressed.

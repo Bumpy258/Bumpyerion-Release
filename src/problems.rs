@@ -42,7 +42,7 @@ pub fn log(text: &str) {
 }
 
 /// "2026-12-24 21:55" from seconds since 1970.
-fn when(secs: u64) -> String {
+pub fn when(secs: u64) -> String {
     let (days, rest) = ((secs / 86400) as i64, secs % 86400);
     let z = days + 719468;
     let (era, doe) = (z.div_euclid(146097), z.rem_euclid(146097));

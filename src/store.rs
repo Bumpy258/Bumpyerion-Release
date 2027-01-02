@@ -45,8 +45,8 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Everything a backup holds. History and open tabs are left out on purpose.
-const BACKUP_FILES: [&str; 9] =
-    ["settings.json", "bookmarks.json", "workspaces.json", "userscripts.json", "habits.json", "reading.json", "pw_never.json", "corner.json", "vault.json"];
+const BACKUP_FILES: [&str; 10] =
+    ["settings.json", "words.json", "bookmarks.json", "workspaces.json", "userscripts.json", "habits.json", "reading.json", "pw_never.json", "corner.json", "vault.json"];
 
 /// One JSON file with your data. The vault stays encrypted; the AI key (plain text) is left out.
 pub fn make_backup() -> String {
@@ -63,7 +63,33 @@ pub fn make_backup() -> String {
         }
         files.insert(name.into(), v);
     }
-    serde_json::json!({ "ferrox_backup": 1, "files": files }).to_string()
+    let themes: Vec<String> = std::fs::read_dir(config_dir().join("themes")).into_iter().flatten().flatten().filter_map(|f| {
+        let name = f.file_name().to_string_lossy().to_string();
+        name.strip_suffix(".txt").map(theme_pic).filter(|d| !d.is_empty())
+    }).collect();
+    serde_json::json!({ "ferrox_backup": 1, "files": files, "themes": themes }).to_string()
+}
+
+/// A backup once a week, in Documents. The last four stay. `today`: "2027-01-02".
+pub fn weekly_backup(dir: &Path, today: &str) -> bool {
+    const NAME: &str = "Bumpyerion-backup-";
+    let mut old: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+        .map(|f| f.file_name().to_string_lossy().to_string())
+        .filter(|n| n.strip_prefix(NAME).and_then(|n| n.strip_suffix(".json")).is_some_and(|d| d.len() == 10 && d.bytes().all(|b| b.is_ascii_digit() || b == b'-')))
+        .collect();
+    old.sort();
+    let fresh = |n: &String| std::fs::metadata(dir.join(n)).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().map_or(true, |e| e.as_secs() < 7 * 86_400 - 3600));
+    if old.last().is_some_and(fresh) || write_atomic(&dir.join(format!("{NAME}{today}.json")), make_backup().as_bytes()).is_err() {
+        return false;
+    }
+    for n in old.iter().rev().skip(3) {
+        let _ = std::fs::remove_file(dir.join(n));
+    }
+    true
+}
+
+pub fn backups_dir() -> PathBuf {
+    downloads_dir().with_file_name("Documents").join("Bumpyerion backups")
 }
 
 fn backup_files(text: &str) -> Option<Vec<(&'static str, String)>> {
@@ -85,6 +111,9 @@ pub fn queue_restore(text: &str) -> bool {
 pub fn apply_restore() {
     let queued = config_dir().join("restore.json");
     let Ok(text) = std::fs::read_to_string(&queued) else { return };
+    for pic in serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["themes"].as_array().cloned()).unwrap_or_default().iter().take(200) {
+        let _ = save_theme_pic(pic.as_str().unwrap_or("")); // checks what it is
+    }
     for (name, json) in backup_files(&text).unwrap_or_default() {
         let path = config_dir().join(name);
         let _ = std::fs::rename(&path, path.with_file_name(format!("{name}.old")));
@@ -675,13 +704,29 @@ mod tests {
         // Backup and restore.
         save_json("settings.json", &serde_json::json!({ "theme": "ice", "ai_key": "sk-secret" }));
         save_json("bookmarks.json", &serde_json::json!([{ "title": "a", "url": "https://a.com" }]));
+        let pic = save_theme_pic("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB").unwrap();
+        save_json("words.json", &serde_json::json!(["bumpy"]));
         let backup = make_backup();
+        drop_theme_pics(&[]);
+        assert!(theme_pic(&pic).is_empty() && backup.contains("bumpy"));
+        let week = dir.join("weekly");
+        for d in ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"] {
+            write_atomic(&week.join(format!("Bumpyerion-backup-{d}.json")), b"{}").unwrap();
+        }
+        std::fs::write(week.join("Bumpyerion-backup-mine.json"), "x").unwrap();
+        assert!(!weekly_backup(&week, "2026-12-23"), "the last one is from this week");
+        std::fs::File::options().write(true).open(week.join("Bumpyerion-backup-2026-12-22.json")).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(8 * 86_400)).unwrap();
+        assert!(weekly_backup(&week, "2026-12-30"));
+        let mut left: Vec<String> = std::fs::read_dir(&week).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).collect();
+        left.sort();
+        assert_eq!(left, ["08", "15", "22", "30"].map(|d| format!("Bumpyerion-backup-2026-12-{d}.json")).into_iter().chain(["Bumpyerion-backup-mine.json".to_string()]).collect::<Vec<_>>());
         assert!(!backup.contains("sk-secret"));
         save_json("bookmarks.json", &serde_json::json!([]));
         assert!(!queue_restore("{}") && !queue_restore(r#"{"ferrox_backup":1,"files":{"../evil.json":1}}"#));
         assert!(queue_restore(&backup));
         apply_restore();
         assert_eq!(load_json::<Vec<Bookmark>>("bookmarks.json").len(), 1);
+        assert!(theme_pic(&pic).starts_with("data:image/png"), "theme pictures come back");
         assert_eq!(std::fs::read_to_string(config_dir().join("bookmarks.json.old")).unwrap(), "[]");
         assert!(!config_dir().join("restore.json").exists());
         let _ = std::fs::remove_dir_all(dir);

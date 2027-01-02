@@ -41,6 +41,8 @@ pub struct SitePref {
     pub type_off: bool,
     /// No warnings on this site.
     pub warn_off: bool,
+    /// Boxes you blocked here with "Block this" (CSS selectors).
+    pub blocks: Vec<String>,
     /// "Continue anyway" on the "Not secure" page: which certificate, or "http".
     pub cert_ok: String,
 }
@@ -294,13 +296,22 @@ pub fn valid_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
+pub const BLOCKS_MAX: usize = 60;
+
+/// One box of "Block this": a plain selector, never a whole page and never a rule of its own.
+pub fn valid_block(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 400 && !s.contains(['{', '}', ';', '<', ',', '@']) && !s.contains("/*") && !s.chars().any(char::is_control)
+        && !["html", "body", "*", ":root"].contains(&s.trim().to_ascii_lowercase().as_str())
+}
+
 pub fn clean_prefs(map: HashMap<String, SitePref>) -> HashMap<String, SitePref> {
     map.into_iter()
         .filter(|(h, p)| {
             !h.is_empty() && h.len() <= 253 && !h.contains(char::is_whitespace)
                 && (p.zoom == 0.0 || (0.3..=4.0).contains(&p.zoom))
-                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || p.type_off || p.warn_off || !p.cert_ok.is_empty())
+                && (p.zoom != 0.0 || p.adblock_off || p.dark || p.tabs_ok || p.play_ok || p.pip_ok || p.type_off || p.warn_off || !p.blocks.is_empty() || !p.cert_ok.is_empty())
                 && crate::tls::clean(&p.cert_ok)
+                && p.blocks.len() <= BLOCKS_MAX && p.blocks.iter().all(|b| valid_block(b))
         })
         .take(500)
         .collect()
@@ -461,6 +472,10 @@ pub struct Settings {
     pub cookie_banners: bool,
     /// Close messages that complain about the ad blocker.
     pub hide_nags: bool,
+    /// Picture, GIF and video ads that the filter lists miss.
+    pub media_ads: bool,
+    /// A backup by itself once a week.
+    pub backup_weekly: bool,
     /// The next word in grey while you type on websites, and the spelling and grammar check.
     pub predict: bool,
     pub grammar: bool,
@@ -597,6 +612,8 @@ impl Default for Settings {
             tab_spinner: true,
             cookie_banners: true,
             hide_nags: true,
+            media_ads: true,
+            backup_weekly: false,
             predict: true,
             grammar: false,
             warn: Vec::new(),
@@ -877,7 +894,7 @@ mod tests {
         assert_eq!(tool_bar_height(0), 30.0);
         assert_eq!(tool_bar_height(9), 78.0);
         assert!(!s.toolbar_icons);
-        assert!(s.mru_tabs && s.cookie_banners && s.hide_nags && s.music && s.tab_pics && !s.habits && s.habits_skip.is_empty());
+        assert!(s.mru_tabs && s.cookie_banners && s.hide_nags && s.media_ads && !s.backup_weekly && s.music && s.tab_pics && !s.habits && s.habits_skip.is_empty());
         assert!(s.awake_sites.is_empty() && s.appearance == "dark" && s.corner_bg.is_empty());
         assert_eq!(clean_hosts(vec!["WWW.YouTube.com".into(), "bad host".into(), "youtube.com".into(), "a/b".into()]), vec!["youtube.com".to_string()]);
         assert!(valid_color("#a0Ff12") && !valid_color("red") && !valid_color("#12345") && !valid_color("#12345g"));

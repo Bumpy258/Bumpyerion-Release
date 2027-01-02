@@ -540,7 +540,7 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 ## Themes with a picture (v0.2.0.50)
 
 - `Look` has `pic` (the first 16 letters of the picture's SHA-256), `wide`, `blur`, `dark`, `glass`, `font`, `round`, `tab`. `Look::clean` limits all of them, because themes come from friends.
-- The picture is a data: address in `themes/<pic>.txt`. It goes to our pages once (`themePic`, `__pic`), not with every update. Pictures no theme uses are deleted when Bumpyerion closes. A backup doesn't hold them, a shared theme file does.
+- The picture is a data: address in `themes/<pic>.txt`. It goes to our pages once (`themePic`, `__pic`), not with every update. Pictures no theme uses are deleted when Bumpyerion closes. Backups and shared theme files hold them.
 - `coloursOf` in ui.html picks colours from a 48x48 copy.
 
 ## Warnings on websites (v0.2.0.51)
@@ -550,3 +550,12 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - The lists hold no words for who people are (religion, race, origin, sex). `tests/ui/warn.js` checks that, and that everyday stories about people get no note.
 - "Not on this site" needs the key of this run and a real click, so a page can't turn it off.
 - The files of a release are `Bumpyerion-Setup.exe` and `Bumpyerion-linux-x86_64.tar.gz` (since v0.2.0.49). The updater takes any `*setup*.exe` and `*linux*x86_64*.tar.gz`; the folder inside the archive keeps its old name.
+
+## Block this, media ads, games, backups (v0.2.1.1)
+
+- `block.js` asks `boxes` at page start; the app answers with the selectors you blocked there and if media ads are to go. The address comes from the engine, so a page can't ask about other sites. A page can only name a box right after you chose "Block this" (`block_want`). Selectors are in `site_prefs.<host>.blocks`, at most 60, checked by `control::valid_block`. Private tabs: nothing is kept.
+- Media ads: a picture with exactly an ad size (also doubled) or a video or canvas of that size that links to another site, anything alone in a box with the word "Advertisement", or a stuck box with a picture link to another site. Not in search engines, and not when the link has a real text. Ads inside a video stream (YouTube, Twitch) can't be seen this way.
+- `games.rs`: Steam's number first, then the program in front (Windows): a folder that only holds games, Windows' own list (`GameConfigStore`), or a Java window named Minecraft. It lasts until that program ends. Our programs of normal priority go one lower and back again.
+- Junk tabs: a link that changes when pressed is put back, hidden forms and loose links count too, and a page that opened a tab can't go to another site itself within 1.2 s.
+- `seen_rev` holds patch * 1000 + revision, so "What's new" also shows when the last number starts at 1 again.
+- Backups hold theme pictures and your words. Weekly ones are in Documents, the last four.
