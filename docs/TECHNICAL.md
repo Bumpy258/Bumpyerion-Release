@@ -567,3 +567,9 @@ The first runs the Rust tests, the second clicks through the UI pages in a simul
 - Whole page: on Windows `Page.captureScreenshot` with `captureBeyondViewport` (at most 16000 high), after going down the page once for late pictures. On Linux the snapshot of the full document.
 - Send to phone: the `qrcodegen` crate makes the code in the program; nothing is sent.
 - Dragging a download out: `SHDoDragDrop` with a drop source that asks the mouse itself if the button is down, because the press went to the web engine's window (another process).
+
+## Translate, leaks, picture themes (v0.2.1.3)
+
+- Translate opens `translate.google.com/translate?u=…`, which shows the page on `*.translate.goog`. `privacy::original` turns that address back. Addresses inside your own network are refused. The panel `translate` tells what goes to Google before the first time.
+- Leak check: `vault::leaked` sends the first 5 of the 40 letters of the SHA-1 to api.pwnedpasswords.com and compares the rest here. Without a real answer it says so, never "all good".
+- `GALLERY` in ui.html draws the eight pictures on a canvas with fixed random numbers, so the program doesn't grow by the pictures. Themes from friends are the files in `gallery/` of the GitHub page, and go through the same checks as an opened file.
