@@ -27,7 +27,7 @@ foreach ($y in 254, 394) {
 $pics = (Test-Path "$env:USERPROFILE\Downloads\pic.png") -and (Test-Path "$env:USERPROFILE\Downloads\other.png")
 [W]::Click($h, 120, 160); [W]::Click($h, 120, 160); Start-Sleep 1; [W]::Right($h, 120, 160); Start-Sleep 2; [W]::Click($h, 190, 178); Start-Sleep 2; $word = Get-Clipboard
 Start-Process $exe -ArgumentList "http://127.0.0.1:8098/junk" -Wait; Start-Sleep 5
-[W]::Right($h, 140, 150); Start-Sleep 2; [W]::Click($h, 210, 246); Start-Sleep 2; $link = Get-Clipboard
+[W]::Right($h, 140, 150); Start-Sleep 2; [W]::Click($h, 210, 272); Start-Sleep 2; $link = Get-Clipboard
 # The second icon: "Open under One".
 [W]::Click($h, 22, 158); Start-Sleep 5; [W]::Right($h, 22, 196); Start-Sleep 2; $menu = Look 0 200 500 200; [W]::Click($h, 140, 229); Start-Sleep 6
 $up = Colour 300 350; $down = Colour 300 600; $page = Colour 1000 600

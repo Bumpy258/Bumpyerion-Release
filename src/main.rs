@@ -7842,7 +7842,7 @@ impl App {
                 let Some((id, url)) = self.active_tab().map(|t| (t.id, t.url.clone())) else { return };
                 let to = if let Some(back) = privacy::original(&url) {
                     back
-                } else if let Some(u) = privacy::translated(&url, &self.settings.translate_to) {
+                } else if let Some(u) = privacy::translated(&url, if self.settings.translate_to.is_empty() { "en" } else { &self.settings.translate_to }) {
                     if msg["to"].is_null() && !self.settings.translate_ok {
                         return self.show_panel("translate"); // the first time: what goes where
                     }
